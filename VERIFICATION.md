@@ -1,6 +1,6 @@
 # Weryfikacja
 
-Stan na 2026-11-28, wersja 3.0.0. Ten plik opisuje, co faktycznie zostało
+Stan na 2026-11-28, wersja 3.1.0. Ten plik opisuje, co faktycznie zostało
 sprawdzone i jak to powtórzyć, oraz czego nie sprawdzono.
 
 ## Format: walidator
@@ -20,10 +20,11 @@ oraz brak emoji w plikach tekstowych repozytorium.
 Wynik:
 
 ```
-[PASS] hedge-fund-blueprint  (181 lines)
+[PASS] ai-engineering  (156 lines)
+[PASS] hedge-fund-blueprint  (185 lines)
 [PASS] machine-learning  (138 lines)
 [PASS] python-programming  (135 lines)
-[PASS] quantitative-finance  (90 lines)
+[PASS] quantitative-finance  (104 lines)
 [PASS] senior-quantitative-developer  (99 lines)
 [PASS] senior-quantitative-researcher  (97 lines)
 [PASS] senior-quantitative-trader  (100 lines)
@@ -31,7 +32,7 @@ Wynik:
 [PASS] software-engineering  (127 lines)
 [PASS] no emoji in repository text files
 
-10 of 10 checks passed
+11 of 11 checks passed
 ```
 
 Manifest pluginu: `claude plugin validate .` kończy się `Validation passed`.
@@ -47,6 +48,8 @@ Manifest pluginu: `claude plugin validate .` kończy się `Validation passed`.
 | `machine-learning/references/tabular-recipes.md` | wykonanie na danych syntetycznych (scikit-learn, LightGBM, Optuna) | działa |
 | `machine-learning/references/pytorch-training.md` | trening małej sieci na CPU, zapis i odczyt checkpointu | strata walidacyjna 0,64 do 0,06 |
 | `machine-learning/references/production.md` | funkcja PSI wykonana; blok FastAPI tylko skompilowany | PSI 0,001 dla tej samej dystrybucji, 0,24 dla przesuniętej |
+| `quantitative-finance/references/market-making.md`, `volatility-and-options.md`, `filters-and-regimes.md` | wykonanie wszystkich bloków Python | symulacja market makera na 300 ziarnach: podobny średni wynik, odchylenie 6,9 kontra 13,2; Black-Scholes 10,4506 / 5,5735 i zerowa luka parytetu; filtr Kalmana śledzi dryfującą betę |
+| `ai-engineering/scripts/llm_math.py` | uruchomienie z asercjami | KV cache 6,7 GB i progi batcha 240 / 295 tokenów zgodne z liczbami z "How to Scale Your Model" |
 | zapytania DuckDB w `hedge-fund-blueprint/references/data.md` | wykonanie na małej tabeli | zwracają opisane wiersze |
 
 Środowisko: Python 3.13, numpy 2.5, pandas 3.0, cvxpy 1.9, scikit-learn 1.9,
@@ -104,6 +107,15 @@ czasowy po znacznikach czasu, PSI dla stałej cechy, klucz idempotencji.
 
 ## Czego nie sprawdzono
 
+- `ai-engineering` powstał z publicznie dostępnych materiałów: strony roadmapy, jej repozytorium, wersji
+  esejowej Hamminga, streszczeń rozdziałów udostępnionych przez autorów, spisów treści repozytoriów
+  towarzyszących oraz dwóch książek dostępnych w całości online (*Inference Engineering*, *How to Scale
+  Your Model*). Pełnych tekstów płatnych książek nie czytano.
+- Katalog projektów open source w `quantitative-finance` to zapis katalogu quantleak z 2026-11-28.
+  Licencji, aktywności ani jakości kodu repozytoriów nie sprawdzano.
+- Indeks hft.md jest generowany algorytmicznie; plany czytania zachowują jego kolejność pojęć,
+  a książki dobrano ręcznie z tej samej półki.
+- `ai-engineering` i nowych referencji quant nie testowano agentami.
 - Pozostałych ośmiu Skills nie testowano agentami (stara wersja kontra nowa).
   Ich przebudowa opiera się na wytycznych pisania Skills i na uruchomieniu kodu.
 - Trafności opisów (czy Skill uruchamia się wtedy, kiedy powinien) nie mierzono

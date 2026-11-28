@@ -1,6 +1,6 @@
 ---
 name: quantitative-finance
-description: Use when working on one quantitative finance or systematic trading problem - designing or checking a backtest, testing a signal or alpha idea, time-series statistics (stationarity, cointegration, mean-reversion half-life, GARCH volatility), factor regressions, portfolio construction (mean-variance, risk parity, Black-Litterman), risk measures (volatility, VaR, expected shortfall, drawdown), position sizing and Kelly, execution schedules, market impact, transaction cost analysis, or computing and interpreting performance numbers such as a Sharpe ratio. Triggers - pairs trading, momentum or mean-reversion strategies, walk-forward optimization, overfitting or look-ahead worries, slippage, order book analysis, "is this result real". For assembling a whole fund platform in build order, use hedge-fund-blueprint.
+description: Use when working on one quantitative finance or systematic trading problem - designing or checking a backtest, testing a signal or alpha idea, time-series statistics (stationarity, cointegration, half-life, GARCH), factor regressions, portfolio construction (mean-variance, risk parity, Black-Litterman), risk (VaR, expected shortfall, drawdown), position sizing and Kelly, execution and transaction costs, market making (Avellaneda-Stoikov, adverse selection, inventory), options (Black-Scholes, Greeks, implied volatility, delta hedging), Kalman filters and regime models, causal checks on a signal, choosing an open-source trading library or data source, or planning what to study for a quant goal. Triggers - pairs trading, momentum, mean reversion, walk-forward, overfitting, look-ahead, slippage, order book, "is this result real", "which backtester should I use", "what should I read to build X". For assembling a whole fund platform in build order, use hedge-fund-blueprint.
 ---
 
 # Quantitative Finance
@@ -70,14 +70,28 @@ net = gross - held.diff().abs().sum(axis=1) * cost_bps / 1e4
 
 ## References
 
-Read the one that matches the task; each has working code.
+Read the one that matches the task. The method files have working code.
 
 | File | Covers |
 |---|---|
-| `references/backtesting.md` | weight-based backtest with delay and costs, walk-forward splits, performance metrics, Sharpe haircut for multiple trials |
+| `references/backtesting.md` | weight-based backtest with delay, drift-aware turnover and costs, walk-forward splits, performance metrics, Sharpe haircut for multiple trials |
 | `references/statistics.md` | stationarity, cointegration and pairs, half-life, GARCH volatility, factor regressions with robust errors |
 | `references/portfolio-and-risk.md` | covariance shrinkage, mean-variance with constraints, risk parity, Black-Litterman, VaR and expected shortfall, Kelly sizing |
 | `references/execution.md` | implementation shortfall, impact model, TWAP and VWAP schedules, order book measures, transaction cost analysis |
+| `references/market-making.md` | spread decomposition, markouts, Avellaneda-Stoikov quotes, a simulator to compare quoting rules, what the model omits |
+| `references/volatility-and-options.md` | volatility estimators, Black-Scholes price and Greeks, implied volatility, parity checks, binomial tree, what delta hedging earns |
+| `references/filters-and-regimes.md` | Kalman filter for a moving hedge ratio, regime models and the smoothed-probability trap, causal checks for a signal |
+| `references/reading-plans.md` | what to learn in what order for 30 goals, with free books from the hft.md shelf |
+| `references/open-source-stack.md` | which open-source engine, backtester, data source or broker client to use for a job, adoption rules, and a catalog of about 195 projects |
+
+## Learning and tooling requests
+
+When the user asks what to study, start from `references/reading-plans.md`: find
+the goal, check which steps of the core sequence they can already explain, and
+teach from the first gap with a small coded example. When the user asks which
+library to use, start from `references/open-source-stack.md`, apply its adoption
+rules, and verify the project's current licence and activity before recommending
+it; that file records a directory listing, not an audit.
 
 ## Related skills
 

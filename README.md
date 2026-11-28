@@ -1,6 +1,6 @@
 # Claude Code Skills: quant finance, Python, software engineering, ML
 
-Dziewięć Skills dla Claude (Claude Code, claude.ai, API) w formacie
+Dziesięć Skills dla Claude (Claude Code, claude.ai, API) w formacie
 [Agent Skills](https://agentskills.io/specification). Każdy Skill to folder
 w `skills/` z plikiem `SKILL.md`, a część ma też `references/` i `scripts/`.
 
@@ -9,7 +9,8 @@ w `skills/` z plikiem `SKILL.md`, a część ma też `references/` i `scripts/`.
 | Skill | Kiedy Claude po niego sięga | Zawartość |
 |---|---|---|
 | `hedge-fund-blueprint` | budowa lub przegląd całej platformy funduszu systematycznego; pytania "co budować najpierw" i "czy to jest gotowe" | mapa czterech warstw, build sheet z bramkami "done when", cykl życia transakcji, trzy równania, 4 pliki referencyjne, 9 przetestowanych skryptów |
-| `quantitative-finance` | jeden problem quant: backtest, sygnał, statystyka szeregów, konstrukcja portfela, ryzyko, koszty transakcyjne | pięć pytań przed zaufaniem wynikowi, konwencje, wzory, 4 pliki referencyjne z działającym kodem |
+| `quantitative-finance` | jeden problem quant: backtest, sygnał, statystyka szeregów, portfel, ryzyko, koszty, market making, opcje, filtry i reżimy; wybór biblioteki open source; plan nauki | pięć pytań przed zaufaniem wynikowi, konwencje, wzory, 7 plików z działającym kodem, plany czytania dla 30 celów (półka hft.md), mapa około 195 projektów open source (quantleak) |
+| `ai-engineering` | budowa i ocena aplikacji na LLM (prompty, RAG, agenci, ewaluacja, finetuning, koszt i latencja), wyjaśnianie działania modeli, plan nauki AI dla inżyniera | kwintesencja AI Foundations Roadmap (learn.aiforswes.com) i jej 12 źródeł: drabina adaptacji, ewaluacja, 4 pliki referencyjne, kalkulator KV cache i roofline |
 | `senior-quantitative-developer` | infrastruktura tradingowa, latencja, odporność, gotowość produkcyjna | workflow pomiaru, reguły hot path, szablon raportu zmiany |
 | `senior-quantitative-researcher` | badanie i walidacja sygnału na poziomie instytucjonalnym | pre-rejestracja, pipeline, kryteria dowodu, szablon raportu badawczego |
 | `senior-systematic-trader` | prowadzenie strategii na żywo: TCA, canary, incydenty, uzgodnienia | rutyna dzienna, czytanie TCA, change request, playbook incydentów |
@@ -79,6 +80,8 @@ Skills uruchamiają się same na podstawie opisu. Wystarczy opisać zadanie:
 | "Dodaj type hints i testy do tego modułu" | `python-programming` |
 | "Zrób review tego PR" | `software-engineering` |
 | "Model świetny na walidacji, słaby na produkcji" | `machine-learning` |
+| "RAG czy finetuning? Jak to ocenić?" | `ai-engineering` |
+| "Co przeczytać, żeby zbudować bota market-making?" | `quantitative-finance` |
 
 Skill można też wywołać wprost, na przykład `/hedge-fund-blueprint`
 (po instalacji pluginem: `/quant-skills:hedge-fund-blueprint`).
@@ -91,6 +94,7 @@ Więcej przykładów: [EXAMPLES.md](EXAMPLES.md), [PROMPTS.md](PROMPTS.md),
 skills/
   hedge-fund-blueprint/     SKILL.md, references/, scripts/, evals/
   quantitative-finance/     SKILL.md, references/
+  ai-engineering/           SKILL.md, references/, scripts/
   senior-quantitative-developer/
   senior-quantitative-researcher/
   senior-systematic-trader/

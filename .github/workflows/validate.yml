@@ -16,3 +16,5 @@ jobs:
         run: python scripts/validate_skills.py
       - name: Hedge fund blueprint gates
         run: python skills/hedge-fund-blueprint/scripts/run_gates.py
+      - name: AI engineering calculators
+        run: python skills/ai-engineering/scripts/llm_math.py
