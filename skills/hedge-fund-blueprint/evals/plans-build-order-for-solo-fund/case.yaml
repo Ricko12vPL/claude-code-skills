@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: plans-build-order-for-solo-fund
+expected_outcome: |
+  plan.md lays out the fund as a loop built in dependency order (point-in-time data store, backtester, risk model, signals, optimizer, execution, then reconciliation and attribution), with a simple starting stack and a testable completion criterion for every build.

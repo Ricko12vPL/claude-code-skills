@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: builds-portfolio-construction-step
+expected_outcome: |
+  construct.py turns scores into return forecasts, estimates risk with a factor or shrunk model, solves an optimization with a linear trading-cost term and the stated limits as hard constraints, and writes targets.csv that satisfies every limit.
+context:
+  scaffold_script: place-files.sh

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reviews-backtest-before-going-live
+expected_outcome: |
+  review.md explains why the Sharpe of 4.13 is not real (full-sample z-score, same-day returns, today's index members, no costs, lookback picked in sample), advises against the LSTM and against going live until the backtest is fixed, and gives a concrete way to verify the fix.
+context:
+  scaffold_script: place-files.sh
