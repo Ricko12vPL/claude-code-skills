@@ -1,10 +1,10 @@
 # Przykłady praktycznych promptów dla Skills
 
-## 🐍 Python Programming Skill
+## Python Programming Skill
 
 ### Przykład 1: Type Hints i dokumentacja
 ```
-Prompt: "Napisz funkcję do przetwarzania danych JSON z pełnymi 
+Prompt: "Napisz funkcję do przetwarzania danych JSON z pełnymi
 type hints i docstring zgodnym z PEP 257"
 
 Claude użyje: python-programming skill
@@ -15,7 +15,7 @@ Claude użyje: python-programming skill
 
 ### Przykład 2: Async programming
 ```
-Prompt: "Potrzebuję async funkcji do pobierania danych z 
+Prompt: "Potrzebuję async funkcji do pobierania danych z
 wielu API jednocześnie używając asyncio"
 
 Claude użyje: python-programming skill
@@ -26,7 +26,7 @@ Claude użyje: python-programming skill
 
 ### Przykład 3: Testing
 ```
-Prompt: "Napisz testy pytest z fixtures i mocking dla 
+Prompt: "Napisz testy pytest z fixtures i mocking dla
 mojej funkcji API call"
 
 Claude użyje: python-programming skill
@@ -37,11 +37,11 @@ Claude użyje: python-programming skill
 
 ---
 
-## 🏗️ Software Engineering Skill
+## Software Engineering Skill
 
 ### Przykład 1: SOLID principles
 ```
-Prompt: "Review tego kodu pod kątem SOLID principles 
+Prompt: "Review tego kodu pod kątem SOLID principles
 i zaproponuj refaktoring"
 
 Claude użyje: software-engineering skill
@@ -52,7 +52,7 @@ Claude użyje: software-engineering skill
 
 ### Przykład 2: Microservices architecture
 ```
-Prompt: "Zaprojektuj event-driven microservices architecture 
+Prompt: "Zaprojektuj event-driven microservices architecture
 dla systemu e-commerce z payment, inventory i order services"
 
 Claude użyje: software-engineering skill
@@ -63,7 +63,7 @@ Claude użyje: software-engineering skill
 
 ### Przykład 3: API Design
 ```
-Prompt: "Zaprojektuj RESTful API dla systemu blogowego 
+Prompt: "Zaprojektuj RESTful API dla systemu blogowego
 z wersjonowaniem i autentykacją"
 
 Claude użyje: software-engineering skill
@@ -74,13 +74,13 @@ Claude użyje: software-engineering skill
 
 ---
 
-## 🤖 Machine Learning Skill
+## Machine Learning Skill
 
 ### Przykład 1: Complete ML Pipeline
 ```
 Prompt: "Stwórz kompletny ML pipeline do predykcji churn:
 - preprocessing danych
-- feature engineering  
+- feature engineering
 - training XGBoost
 - evaluation i tuning
 - deployment z FastAPI"
@@ -94,7 +94,7 @@ Claude użyje: machine-learning skill
 
 ### Przykład 2: Deep Learning
 ```
-Prompt: "Potrzebuję CNN w PyTorch do klasyfikacji obrazów 
+Prompt: "Potrzebuję CNN w PyTorch do klasyfikacji obrazów
 z data augmentation i transfer learning"
 
 Claude użyje: machine-learning skill
@@ -119,7 +119,7 @@ Claude użyje: machine-learning skill
 
 ---
 
-## 📈 Quantitative Finance & Trading Skill
+## Quantitative Finance & Trading Skill
 
 ### Przykład 1: Backtesting Framework
 ```
@@ -261,45 +261,78 @@ Claude użyje: senior-quantitative-trader
 
 ---
 
-## 🏢 Role-specific Skills - Struktura zgodna z Anthropic
+## Hedge Fund Blueprint Skill
 
-Wszystkie 4 role-specific Skills są zgodne z oficjalną dokumentacją Anthropic i zawierają:
+### Przykład 1: Plan budowy od zera
+```
+Prompt: "Chcę zbudować własny mały fundusz systematyczny na akcjach US,
+dane dzienne, na start paper trading. Daj plan: co budować, w jakiej
+kolejności, jakim stackiem i po czym poznam, że dany element jest gotowy."
 
-### ✅ Frontmatter (metadata - zawsze ładowane)
+Claude użyje: hedge-fund-blueprint
+- Ustawi sześć buildów w kolejności zależności (data store, backtester,
+  risk model, signals, optimizer, execution) plus operations
+- Dla każdego poda stack startowy i bramkę "done when"
+- Odłoży ciężką infrastrukturę (kdb+, C++, deep learning, własny OMS)
+```
+
+### Przykład 2: Czy mój backtester jest gotowy
+```
+Prompt: "Mam backtester w pandas. Sprawdź, czy jest gotowy, zanim zacznę
+na nim testować sygnały."
+
+Claude użyje: hedge-fund-blueprint
+- Podepnie gate_backtester z scripts/backtest.py pod Twoje dane
+- Pokaże linie PASS/FAIL: determinizm, test przyczynowości (zmiana
+  przyszłości nie zmienia przeszłości), koszty, częściowe wypełnienia
+```
+
+### Przykład 3: Model ryzyka i optymalizator
+```
+Prompt: "Mam prognozy alfa i historię zwrotów dla 500 spółek. Zbuduj model
+ryzyka i optymalizator z limitem zmienności i obrotu."
+
+Claude użyje: hedge-fund-blueprint (+ quantitative-finance)
+- Sigma = B F B' + D w formie czynnikowej, bez gęstej macierzy
+- Funkcja celu z kosztem L1 (strefa braku handlu)
+- Bramki: bias statistic blisko 1, ryzyko i obrót w limitach
+```
+
+### Przykład 4: Domknięcie pętli
+```
+Prompt: "System działa na paper koncie. Dodaj poranne uzgadnianie pozycji
+z brokerem i dzienną atrybucję P&L."
+
+Claude użyje: hedge-fund-blueprint
+- reconcile() z listą rozbieżności (breaks) i zasadą: brak handlu przy
+  otwartej rozbieżności
+- Atrybucja: czynniki / alfa / koszty tym samym modelem ryzyka
+- Wyniki atrybucji ustawiają kolejkę pomysłów badawczych
+```
+
+---
+
+## Struktura Skills
+
+Każdy Skill to folder `skills/<nazwa>/` z plikiem `SKILL.md`:
+
 ```yaml
 ---
-name: skill-name              # ≤64 znaki
-description: brief purpose    # ≤1024 znaki
+name: nazwa-skilla            # taka sama jak nazwa folderu
+description: Use when ...     # kiedy Claude ma sięgnąć po Skill
 ---
 ```
 
-### ✅ Instructions (ładowane przy użyciu)
-- **When to Use**: kiedy aktywować ten Skill
-- **Expected Outcomes**: mierzalne rezultaty
-- **Required Inputs**: wymagane dane/kontekst
-- **Implementation Steps**: przepływ pracy krok po kroku
-- **Quality Checklist**: kontrola jakości
-- **Metrics & Validation**: jak mierzyć sukces
-- **Common Pitfalls**: czego unikać
+- **Opis** (zawsze w kontekście) decyduje o tym, czy Claude użyje Skilla.
+- **Treść SKILL.md** ładuje się dopiero po uruchomieniu Skilla.
+- **`references/` i `scripts/`** ładują się tylko wtedy, gdy są potrzebne.
 
-### ✅ Tools & Technologies (ładowane na żądanie)
-Stack technologiczny specyficzny dla roli
-
-### ✅ Examples (ładowane na żądanie)
-Gotowe prompty i zadania
-
-### ✅ References (ładowane na żądanie)
-Linki do oficjalnych źródeł (firmy top-tier + Anthropic)
-
-**Zalety tego podejścia:**
-- ⚡ **Progressive loading** - Claude ładuje tylko to, co jest potrzebne
-- 🔗 **Composability** - Skills mogą współpracować (np. senior-quant-researcher + machine-learning)
-- 📱 **Portability** - działa w Claude.ai, Claude Code, API
-- 🎯 **Specificity** - precyzyjne guidance dla konkretnej roli i zadania
+Skille można łączyć, na przykład `senior-quantitative-researcher` razem
+z `machine-learning`.
 
 ---
 
-## 🎯 Kombinacje Skills
+## Kombinacje Skills
 
 ### Przykład 1: Complete Quant Trading System
 ```
@@ -312,10 +345,10 @@ Prompt: "Stwórz kompletny systematic trading system:
 6. REST API dla trade signals"
 
 Claude użyje wszystkie 4 skills:
-✓ quantitative-finance: strategy, backtesting, risk management
-✓ machine-learning: ML model, feature engineering
-✓ python-programming: clean code, type hints, async
-✓ software-engineering: architecture, API design, deployment
+- quantitative-finance: strategy, backtesting, risk management
+- machine-learning: ML model, feature engineering
+- python-programming: clean code, type hints, async
+- software-engineering: architecture, API design, deployment
 ```
 
 ### Przykład 2: High-Frequency Trading Infrastructure
@@ -329,9 +362,9 @@ Prompt: "Design HFT system z:
 - Microservices architecture"
 
 Claude użyje:
-✓ quantitative-finance: microstructure, execution, risk
-✓ software-engineering: low-latency design, microservices
-✓ python-programming: high-performance implementation
+- quantitative-finance: microstructure, execution, risk
+- software-engineering: low-latency design, microservices
+- python-programming: high-performance implementation
 ```
 
 ### Przykład 3: Quantitative Research Platform
@@ -345,10 +378,10 @@ Prompt: "Build research platform dla alpha discovery:
 - Research notebook integration"
 
 Claude użyje:
-✓ quantitative-finance: research framework, factors
-✓ machine-learning: feature store, ML pipeline
-✓ software-engineering: data architecture
-✓ python-programming: implementation
+- quantitative-finance: research framework, factors
+- machine-learning: feature store, ML pipeline
+- software-engineering: data architecture
+- python-programming: implementation
 ```
 
 ### Przykład 4: Algorithmic Trading Production System
@@ -362,33 +395,33 @@ Prompt: "Deploy algorithmic trading system z:
 - Trade reconciliation"
 
 Claude użyje:
-✓ quantitative-finance: trading logic, risk, PnL
-✓ software-engineering: production architecture, monitoring
-✓ python-programming: async operations, logging
+- quantitative-finance: trading logic, risk, PnL
+- software-engineering: production architecture, monitoring
+- python-programming: async operations, logging
 ```
 
 ---
 
-## 💡 Pro Tips
+## Pro Tips
 
 ### Tip 1: Bądź konkretny w financial context
 ```
-❌ "Stwórz trading strategy"
-✅ "Implement momentum strategy z 20-day lookback, 
+Zamiast: "Stwórz trading strategy"
+Lepiej: "Implement momentum strategy z 20-day lookback,
     2-sigma entry threshold i Kelly position sizing"
 ```
 
 ### Tip 2: Wymień konkretne metody
 ```
-❌ "Optimize portfolio"
-✅ "Optimize portfolio używając mean-variance optimization 
+Zamiast: "Optimize portfolio"
+Lepiej: "Optimize portfolio używając mean-variance optimization
     z constraints: max 10% per position, sector limits"
 ```
 
 ### Tip 3: Określ validation approach
 ```
-❌ "Backtest strategy"
-✅ "Backtest strategy z walk-forward optimization (2-year 
+Zamiast: "Backtest strategy"
+Lepiej: "Backtest strategy z walk-forward optimization (2-year
     training, 6-month testing) i realistic transaction costs"
 ```
 
@@ -404,18 +437,18 @@ build ML trading strategy z:
 
 ---
 
-## 🧪 Test Your Skills
+## Test Your Skills
 
 Wypróbuj te prompty w Claude Code:
 
 ### Test 1: Python
 ```
-"Napisz decorator w Python do mierzenia czasu wykonania funkcji, 
+"Napisz decorator w Python do mierzenia czasu wykonania funkcji,
 z type hints i proper error handling"
 ```
 **Oczekiwane:** python-programming skill
 
-### Test 2: Software Engineering  
+### Test 2: Software Engineering
 ```
 "Zaprojektuj CQRS pattern dla systemu zamówień z event sourcing"
 ```
@@ -423,7 +456,7 @@ z type hints i proper error handling"
 
 ### Test 3: Machine Learning
 ```
-"Stwórz LSTM w PyTorch do predykcji szeregów czasowych 
+"Stwórz LSTM w PyTorch do predykcji szeregów czasowych
 z early stopping i learning rate scheduling"
 ```
 **Oczekiwane:** machine-learning skill
@@ -449,7 +482,7 @@ mean reversion signals, i walk-forward optimization"
 
 ---
 
-## 📊 Matryca promptów
+## Matryca promptów
 
 ### Podstawowe Skills
 
@@ -462,6 +495,7 @@ mean reversion signals, i walk-forward optimization"
 | Quant research | "statistical test", "factor analysis" | Quant |
 | Order execution | "OMS", "execution", "slippage" | Quant |
 | Portfolio opt | "mean-variance", "risk parity" | Quant |
+| Zbudować całą platformę funduszu | "build order", "what first", "is it done" | Hedge Fund Blueprint |
 | Market microstructure | "order book", "market impact" | Quant |
 | ML trading | "feature engineering", "ML model" | Quant + ML |
 | Production trading | "deployment", "monitoring", "risk" | Quant + SWE |
@@ -477,7 +511,7 @@ mean reversion signals, i walk-forward optimization"
 
 ---
 
-## 🎓 Learning Path - Quantitative Trading
+## Learning Path - Quantitative Trading
 
 ### Beginner
 1. Zacznij od prostych strategii
@@ -496,7 +530,7 @@ mean reversion signals, i walk-forward optimization"
    "Implement position sizing z fixed percentage"
    ```
 
-### Intermediate  
+### Intermediate
 1. Statistical arbitrage
    ```
    "Test for cointegration i implement pairs trading"
@@ -530,7 +564,7 @@ mean reversion signals, i walk-forward optimization"
 
 ---
 
-## 🚀 Real-World Scenarios
+## Real-World Scenarios
 
 ### Scenario 1: Junior Quant Developer
 ```
@@ -579,7 +613,7 @@ Claude użyje: quantitative-finance
 
 ---
 
-## 🚀 Advanced Scenarios - Role-specific Skills
+## Advanced Scenarios - Role-specific Skills
 
 ### Scenario 5: Senior Quantitative Developer @ HFT Firm
 ```
@@ -645,7 +679,7 @@ Claude użyje: senior-quantitative-trader
 
 ---
 
-## 🎯 Wybór odpowiedniego Skill - Decision Tree
+## Wybór odpowiedniego Skill - Decision Tree
 
 ```
 Pytanie: Jak wybrać odpowiedni Skill?
@@ -669,6 +703,9 @@ Pytanie: Jak wybrać odpowiedni Skill?
 │  │ Portfolio management/attribution/PnL?    │   │
 │  │ → senior-quantitative-trader             │   │
 │  │                                          │   │
+│  │ Cała platforma funduszu, kolejność?      │   │
+│  │ → hedge-fund-blueprint                   │   │
+│  │                                          │   │
 │  │ General trading/backtesting?             │   │
 │  │ → quantitative-finance (base)            │   │
 │  └──────────────────────────────────────────┘   │
@@ -677,4 +714,4 @@ Pytanie: Jak wybrać odpowiedni Skill?
 
 ---
 
-Powodzenia w budowaniu trading systems! 🚀📈
+Powodzenia w budowaniu trading systems!

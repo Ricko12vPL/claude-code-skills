@@ -1,0 +1,18 @@
+name: validate
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml numpy pandas cvxpy
+      - name: Skill format
+        run: python scripts/validate_skills.py
+      - name: Hedge fund blueprint gates
+        run: python skills/hedge-fund-blueprint/scripts/run_gates.py

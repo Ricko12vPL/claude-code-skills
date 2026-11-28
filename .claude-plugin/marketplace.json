@@ -1,0 +1,14 @@
+{
+  "name": "ricko12vpl-skills",
+  "description": "Skills for quantitative finance and engineering",
+  "owner": {
+    "name": "Kacper Saks"
+  },
+  "plugins": [
+    {
+      "name": "quant-skills",
+      "source": "./",
+      "description": "Hedge fund blueprint, quantitative finance, senior quant role playbooks, Python, software engineering and machine learning skills"
+    }
+  ]
+}
