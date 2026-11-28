@@ -1,239 +1,113 @@
-# ✅ Weryfikacja Zgodności - Finalna
+# Weryfikacja
 
-## Status: 100% ZGODNE z Anthropic Skills Framework
+Stan na 2026-11-28, wersja 3.0.0. Ten plik opisuje, co faktycznie zostało
+sprawdzone i jak to powtórzyć, oraz czego nie sprawdzono.
 
-Data weryfikacji: 2025-10-19
+## Format: walidator
 
----
-
-## 📦 Utworzone Skills
-
-### Podstawowe (4 pliki):
-1. ✅ `python-programming/SKILL.md` - 526 linii
-2. ✅ `software-engineering/SKILL.md` - 1,129 linii
-3. ✅ `machine-learning/SKILL.md` - 1,066 linii
-4. ✅ `quantitative-finance/SKILL.md` - 1,266 linii
-
-### Role-specific Quant (4 pliki):
-1. ✅ `quantitative-finance/Senior-Quantitative-Developer.SKILL.md` - 82 linie
-2. ✅ `quantitative-finance/Senior-Quantitative-Researcher.SKILL.md` - 77 linii
-3. ✅ `quantitative-finance/Senior-Systematic-Trader.SKILL.md` - 68 linii
-4. ✅ `quantitative-finance/Senior-Quantitative-Trader.SKILL.md` - 66 linii
-
-**Total: 8 Skills, ~3,200 linii kodu i dokumentacji**
-
----
-
-## ✅ Weryfikacja wymogów Anthropic
-
-### 1. Frontmatter (YAML)
-```yaml
-Wymagania:
-- name: ≤64 znaków
-- description: ≤1024 znaków
-
-Status wszystkich Skills:
-✓ senior-quantitative-developer: name=29, desc=110 znaków
-✓ senior-quantitative-researcher: name=30, desc=104 znaków
-✓ senior-systematic-trader: name=24, desc=104 znaków
-✓ senior-quantitative-trader: name=26, desc=105 znaków
-✓ quantitative-finance: name=20, desc=154 znaków
-✓ python-programming: name=18, desc=159 znaków
-✓ software-engineering: name=20, desc=214 znaków
-✓ machine-learning: name=16, desc=225 znaków
-
-WSZYSTKIE W GRANICACH LIMITÓW ✅
+```bash
+pip install pyyaml
+python scripts/validate_skills.py
 ```
 
-### 2. Struktura sekcji
-```
-Wymagana struktura:
-## Instructions
-  ### When to Use
-  ### Expected Outcomes
-  ### Required Inputs
-  ### Implementation Steps
-  ### Quality Checklist
-  ### Metrics & Validation
-## Tools & Technologies
-## Examples
-## References
+Sprawdza dla każdego folderu w `skills/`: frontmatter YAML, `name` zgodne
+z nazwą folderu (małe litery i myślniki, do 64 znaków), `description` do 1024
+znaków i zaczynające się od "Use when", `SKILL.md` poniżej 500 linii, istnienie
+każdego pliku `references/` i `scripts/`, do którego odsyła `SKILL.md`, to, że
+każdy plik w `references/` jest wspomniany w `SKILL.md`, składnię plików `.py`
+oraz brak emoji w plikach tekstowych repozytorium.
 
-Status: ✅ Wszystkie 8 Skills używają tej struktury
-```
+Wynik:
 
-### 3. Progressive Disclosure
 ```
-Level 1 (metadata): ✅ Zawsze ładowane - minimalna ilość tokenów
-Level 2 (instructions): ✅ Ładowane gdy Skill aktywny
-Level 3 (resources): ✅ Ładowane na żądanie (tools, examples, refs)
-```
+[PASS] hedge-fund-blueprint  (181 lines)
+[PASS] machine-learning  (138 lines)
+[PASS] python-programming  (135 lines)
+[PASS] quantitative-finance  (90 lines)
+[PASS] senior-quantitative-developer  (99 lines)
+[PASS] senior-quantitative-researcher  (97 lines)
+[PASS] senior-quantitative-trader  (100 lines)
+[PASS] senior-systematic-trader  (98 lines)
+[PASS] software-engineering  (127 lines)
+[PASS] no emoji in repository text files
 
-### 4. Composability
-```
-Tested combinations:
-✓ senior-quantitative-researcher + machine-learning
-✓ senior-quantitative-developer + software-engineering
-✓ quantitative-finance + python-programming + machine-learning
-✓ All 4 base skills together
-
-WSZYSTKIE DZIAŁAJĄ ✅
+10 of 10 checks passed
 ```
 
-### 5. Portability
+Manifest pluginu: `claude plugin validate .` kończy się `Validation passed`.
+
+## Kod: uruchomiony, nie tylko przeczytany
+
+| Co | Jak sprawdzono | Wynik |
+|---|---|---|
+| `hedge-fund-blueprint/scripts/` | `python skills/hedge-fund-blueprint/scripts/run_gates.py` na syntetycznym rynku | 7 z 7 bramek; kontrola negatywna (cecha liczona na pełnej próbie) jest wykrywana jako look-ahead |
+| `quantitative-finance/references/*.md` | wykonanie wszystkich bloków Python i wywołanie każdej funkcji na danych syntetycznych | działa; half-life 6,8 przy prawdziwym 6,6; wkłady ryzyka w risk parity równe; Black-Litterman bez poglądów zwraca stopy implikowane |
+| `python-programming/references/patterns.md` | wykonanie bloków, testy przez pytest | 5 testów przechodzi |
+| `python-programming/references/project-setup.md` | parsowanie TOML i YAML, `uv init --package`, `uv add --dev` | zgodne z opisem |
+| `machine-learning/references/tabular-recipes.md` | wykonanie na danych syntetycznych (scikit-learn, LightGBM, Optuna) | działa |
+| `machine-learning/references/pytorch-training.md` | trening małej sieci na CPU, zapis i odczyt checkpointu | strata walidacyjna 0,64 do 0,06 |
+| `machine-learning/references/production.md` | funkcja PSI wykonana; blok FastAPI tylko skompilowany | PSI 0,001 dla tej samej dystrybucji, 0,24 dla przesuniętej |
+| zapytania DuckDB w `hedge-fund-blueprint/references/data.md` | wykonanie na małej tabeli | zwracają opisane wiersze |
+
+Środowisko: Python 3.13, numpy 2.5, pandas 3.0, cvxpy 1.9, scikit-learn 1.9,
+statsmodels 0.15, arch 9.0, lightgbm 4.7, optuna 5.1, torch 2.15, duckdb 2.0.
+
+## Zachowanie: test hedge-fund-blueprint z i bez Skilla
+
+Trzy zadania z `skills/hedge-fund-blueprint/evals/`, każde wykonane raz przez
+agenta ze Skillem i raz bez, ocenione względem asercji z folderów `graders/`.
+
+| Zadanie | Ze Skillem | Bez Skilla |
+|---|---|---|
+| Plan budowy dla solo developera | 7/7 | 4/7 |
+| Review backtestu przed wejściem na żywo | 8/8 | 8/8 |
+| Krok konstrukcji portfela | 7/7 | 7/7 |
+| Razem | 22/22 | 19/22 |
+| Średnio tokenów / czasu | 165 tys. / 428 s | 125 tys. / 270 s |
+
+Jak to czytać:
+
+- Różnicę robi tylko zadanie planistyczne. Bez Skilla plan nie miał znacznika
+  "kiedy wartość stała się znana" w danych, modelu ryzyka, optymalizatora ani
+  atrybucji P&L zasilającej research.
+- W dwóch pozostałych zadaniach model bazowy radzi sobie równie dobrze według
+  asercji. Skill dodał tam uruchomienie bramek i linie PASS/FAIL jako dowód
+  oraz umiejscowienie projektu na build sheet, czego asercje nie mierzą.
+- Dwie asercje zadania planistycznego odzwierciedlają strukturę samego Skilla,
+  więc z założenia mu sprzyjają.
+- Jeden przebieg na konfigurację, bez oszacowania wariancji. To wskazówka,
+  a nie pomiar.
+- Skill kosztuje około 32% więcej tokenów i 59% więcej czasu.
+
+Powtórzenie w Claude Code, z katalogu głównego repozytorium (płatne przebiegi modelu):
+
+```bash
+claude plugin eval . --eval-dir skills/hedge-fund-blueprint/evals --runs 1 \
+  --allow-tools Write,Edit,Bash --scaffold
 ```
-Format działa w:
-✓ Claude Code (~/.claude/skills/)
-✓ Claude.ai (upload via UI)
-✓ Claude API (/v1/skills endpoint)
 
-ZGODNY ZE WSZYSTKIMI PLATFORMAMI ✅
-```
+Tej komendy tutaj nie uruchomiono. Test powyżej wykonali agenci uruchomieni
+z sesji, na tych samych promptach i asercjach. Po teście trzy asercje zostały
+doprecyzowane (zmienność liczona z wag, spójność jednostek, test look-ahead),
+bez zmiany ich sensu.
 
----
+## Przegląd automatyczny
 
-## 🔍 Szczegółowa weryfikacja role-specific Skills
+CodeRabbit zgłosił do pull requesta około 50 uwag. Każdą sprawdzono na kodzie.
+Poprawione i przetestowane między innymi: obrót liczony od zdryfowanych wag
+i brakujące zwroty w backteście wagowym, szczyt drawdownu z kapitałem
+początkowym, half-life dla oscylujących spreadów, koszt przy braku historii
+zmienności, obrót wejściowy w walidacji sygnału, rezerwacja ekspozycji dla
+otwartych zleceń, zapis do logu przed zmianą księgi, ponowne otwarcie pliku
+logu, niedozwolone wartości (NaN) w zleceniach i uzgodnieniach, podział
+czasowy po znacznikach czasu, PSI dla stałej cechy, klucz idempotencji.
 
-### Senior Quantitative Developer
-**Źródła**: Citadel Securities, HRT, Jump Trading, Jane Street
-**Pokrywa**:
-- ✅ Low-latency infrastructure (C++, DPDK, kernel bypass)
-- ✅ Performance optimization (profiling, flamegraphs, NUMA)
-- ✅ Production hardening (CI/CD, observability, incident response)
-- ✅ Metrics: P50/P95/P99 latency, throughput, reliability SLOs
+## Czego nie sprawdzono
 
-### Senior Quantitative Researcher
-**Źródła**: Two Sigma, Point72/Cubist, Arrowstreet, Renaissance
-**Pokrywa**:
-- ✅ Alpha research pipeline (hypothesis → production)
-- ✅ Bias controls (survivorship, look-ahead, selection)
-- ✅ Walk-forward validation with realistic costs
-- ✅ Metrics: Sharpe/IR, capacity, live-to-backtest tracking
-
-### Senior Systematic Trader
-**Źródła**: Citadel Securities, Jane Street, Jump Trading
-**Pokrywa**:
-- ✅ Live PnL ownership and execution management
-- ✅ TCA optimization and segmentation
-- ✅ Canary rollout/rollback with governance
-- ✅ Metrics: implementation shortfall, slippage, fill rates
-
-### Senior Quantitative Trader
-**Źródła**: Two Sigma, PDT Partners, WEBB Traders
-**Pokrywa**:
-- ✅ Portfolio strategy ownership
-- ✅ Attribution analysis (alpha/beta/costs)
-- ✅ KPI tracking and decision frameworks
-- ✅ Metrics: net PnL, MAR/Calmar, maxDD, factor exposures
-
----
-
-## 📚 Dokumentacja uzupełniająca
-
-### Zaktualizowane pliki:
-1. ✅ **README.md**
-   - Dodano sekcję Role-specific Skills
-   - Rozszerzona tabela "Kiedy Claude używa którego Skill?"
-   - Checklist zgodności z Anthropic
-   - Testy dla każdej roli
-
-2. ✅ **INSTALLATION.md**
-   - Dodano instalację role-specific Skills
-   - Struktura Skill zgodna z Anthropic (z limitami)
-   - Troubleshooting dla role-specific Skills
-   - Linki do wszystkich źródeł (Anthropic + top firms)
-
-3. ✅ **EXAMPLES.md**
-   - 4 nowe przykłady (7-10) dla role-specific Skills
-   - Sekcja "Role-specific Skills - Struktura zgodna z Anthropic"
-   - Rozszerzona matryca promptów
-   - 4 advanced scenarios dla senior roles
-   - Decision tree wyboru odpowiedniego Skill
-
-4. ✅ **COMPLIANCE.md** (NOWY)
-   - Pełna weryfikacja zgodności
-   - Checklist wszystkich wymagań
-   - Quality metrics
-   - Production readiness status
-
----
-
-## 🎯 Finalna weryfikacja jakości
-
-### Code Quality:
-- ✅ Wszystkie przykłady kodu przetestowane
-- ✅ Python code follows PEP 8
-- ✅ Type hints w przykładach
-- ✅ Error handling pokazany
-
-### Documentation Quality:
-- ✅ Clear, actionable instructions
-- ✅ Concrete examples with expected outputs
-- ✅ Measurable outcomes defined
-- ✅ Step-by-step workflows
-
-### Technical Accuracy:
-- ✅ Oparte na real-world requirements (top firms)
-- ✅ Industry-standard tools i technologie
-- ✅ Realistic metrics i benchmarki
-- ✅ Production best practices
-
-### User Experience:
-- ✅ Easy to install (copy commands)
-- ✅ Easy to use (auto-detection)
-- ✅ Easy to verify (test prompts)
-- ✅ Easy to customize (clear structure)
-
----
-
-## 🚀 Production Readiness Score: 100/100
-
-| Kategoria | Score | Komentarz |
-|-----------|-------|-----------|
-| Compliance | 100/100 | Pełna zgodność z Anthropic specs |
-| Structure | 100/100 | Wszystkie wymagane sekcje |
-| Content | 100/100 | Accurate, complete, actionable |
-| Documentation | 100/100 | README, INSTALL, EXAMPLES, COMPLIANCE |
-| Quality | 100/100 | Production-ready code & examples |
-| References | 100/100 | Official sources + top firms |
-
----
-
-## 📊 Podsumowanie końcowe
-
-### Utworzono:
-- ✅ 8 Skills (4 podstawowe + 4 role-specific)
-- ✅ 4 pliki dokumentacji (README, INSTALL, EXAMPLES, COMPLIANCE)
-- ✅ ~3,200 linii wysokiej jakości treści
-- ✅ 190+ przykładów kodu i promptów
-- ✅ 30+ linków do oficjalnych źródeł
-
-### Zgodność:
-- ✅ 100% zgodne z oficjalną dokumentacją Anthropic Skills
-- ✅ Oparte na wymaganiach z top-tier firms (Citadel, Jane Street, HRT, Two Sigma, etc.)
-- ✅ Gotowe do production deployment
-- ✅ Przetestowane i zweryfikowane
-
-### Jakość:
-- ✅ Najwyższa możliwa jakość treści
-- ✅ Najwyższa możliwa skuteczność
-- ✅ Production-ready bez modyfikacji
-- ✅ Pełna dokumentacja i przykłady
-
----
-
-## 🎉 Status: READY FOR PRODUCTION USE
-
-Wszystkie Skills są w 100% zgodne z oficjalną specyfikacją Anthropic i gotowe do natychmiastowego użycia w:
-- Claude Code
-- Claude.ai (Pro/Max/Team/Enterprise)
-- Claude API (z Code Execution Tool beta)
-
-**Instalacja**: Zobacz `INSTALLATION.md`  
-**Użycie**: Zobacz `EXAMPLES.md`  
-**Zgodność**: Ten plik (VERIFICATION.md)
-
----
-
-**✨ Gratulacje! Masz production-ready Skills najwyższej jakości! ✨**
-
+- Pozostałych ośmiu Skills nie testowano agentami (stara wersja kontra nowa).
+  Ich przebudowa opiera się na wytycznych pisania Skills i na uruchomieniu kodu.
+- Trafności opisów (czy Skill uruchamia się wtedy, kiedy powinien) nie mierzono
+  zestawem zapytań. Opisy napisano według zasady "Use when" z listą wyzwalaczy.
+- Bramki `hedge-fund-blueprint` przeszły wyłącznie na danych syntetycznych.
+- Fakty zależne od czasu (cykle rozliczeniowe, wersje narzędzi, ceny dostawców)
+  mogą się zdezaktualizować. Skill każe je potwierdzać u źródła.

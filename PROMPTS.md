@@ -1,17 +1,19 @@
-# 🎯 Claude Code Skills - Complete Prompt Library
+# Claude Code Skills - Complete Prompt Library
 
 **400 Professional Prompts for 8 Skills**
 
+Prompts for the ninth skill, `hedge-fund-blueprint`, are in [EXAMPLES.md](EXAMPLES.md#hedge-fund-blueprint-skill).
+
 This comprehensive guide contains 50 carefully crafted prompts for each Skill, following prompt engineering best practices:
-- ✅ Clear, specific, and actionable
-- ✅ Context-aware
-- ✅ Expected outcomes defined
-- ✅ Measurable results
-- ✅ Production-ready scenarios
+- Clear, specific, and actionable
+- Context-aware
+- Expected outcomes defined
+- Measurable results
+- Production-ready scenarios
 
 ---
 
-## 📚 Table of Contents
+## Table of Contents
 
 1. [Python Programming](#1-python-programming-50-prompts) (50 prompts)
 2. [Software Engineering](#2-software-engineering-50-prompts) (50 prompts)
