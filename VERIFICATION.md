@@ -20,7 +20,7 @@ oraz brak emoji w plikach tekstowych repozytorium.
 Wynik:
 
 ```
-[PASS] hedge-fund-blueprint  (180 lines)
+[PASS] hedge-fund-blueprint  (181 lines)
 [PASS] machine-learning  (138 lines)
 [PASS] python-programming  (135 lines)
 [PASS] quantitative-finance  (90 lines)
@@ -40,7 +40,7 @@ Manifest pluginu: `claude plugin validate .` kończy się `Validation passed`.
 
 | Co | Jak sprawdzono | Wynik |
 |---|---|---|
-| `hedge-fund-blueprint/scripts/` | `python scripts/run_gates.py` na syntetycznym rynku | 7 z 7 bramek; kontrola negatywna (cecha liczona na pełnej próbie) jest wykrywana jako look-ahead |
+| `hedge-fund-blueprint/scripts/` | `python skills/hedge-fund-blueprint/scripts/run_gates.py` na syntetycznym rynku | 7 z 7 bramek; kontrola negatywna (cecha liczona na pełnej próbie) jest wykrywana jako look-ahead |
 | `quantitative-finance/references/*.md` | wykonanie wszystkich bloków Python i wywołanie każdej funkcji na danych syntetycznych | działa; half-life 6,8 przy prawdziwym 6,6; wkłady ryzyka w risk parity równe; Black-Litterman bez poglądów zwraca stopy implikowane |
 | `python-programming/references/patterns.md` | wykonanie bloków, testy przez pytest | 5 testów przechodzi |
 | `python-programming/references/project-setup.md` | parsowanie TOML i YAML, `uv init --package`, `uv add --dev` | zgodne z opisem |
@@ -79,12 +79,28 @@ Jak to czytać:
   a nie pomiar.
 - Skill kosztuje około 32% więcej tokenów i 59% więcej czasu.
 
-Powtórzenie w Claude Code (płatne przebiegi modelu):
+Powtórzenie w Claude Code, z katalogu głównego repozytorium (płatne przebiegi modelu):
 
 ```bash
-cd skills/hedge-fund-blueprint
-claude plugin eval . --allow-tools Write,Edit,Bash --scaffold
+claude plugin eval . --eval-dir skills/hedge-fund-blueprint/evals --runs 1 \
+  --allow-tools Write,Edit,Bash --scaffold
 ```
+
+Tej komendy tutaj nie uruchomiono. Test powyżej wykonali agenci uruchomieni
+z sesji, na tych samych promptach i asercjach. Po teście trzy asercje zostały
+doprecyzowane (zmienność liczona z wag, spójność jednostek, test look-ahead),
+bez zmiany ich sensu.
+
+## Przegląd automatyczny
+
+CodeRabbit zgłosił do pull requesta około 50 uwag. Każdą sprawdzono na kodzie.
+Poprawione i przetestowane między innymi: obrót liczony od zdryfowanych wag
+i brakujące zwroty w backteście wagowym, szczyt drawdownu z kapitałem
+początkowym, half-life dla oscylujących spreadów, koszt przy braku historii
+zmienności, obrót wejściowy w walidacji sygnału, rezerwacja ekspozycji dla
+otwartych zleceń, zapis do logu przed zmianą księgi, ponowne otwarcie pliku
+logu, niedozwolone wartości (NaN) w zleceniach i uzgodnieniach, podział
+czasowy po znacznikach czasu, PSI dla stałej cechy, klucz idempotencji.
 
 ## Czego nie sprawdzono
 

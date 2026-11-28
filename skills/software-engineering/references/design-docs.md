@@ -75,7 +75,7 @@ Rough numbers decide between designs long before a benchmark does.
 | Storage | rows per day x bytes per row x retention days, times 2 to 3 for indexes and replicas |
 | Availability 99.9% | about 43 minutes of downtime per month |
 | Availability 99.99% | about 4 minutes per month |
-| Chained dependencies | availabilities multiply: three services at 99.9% give about 99.7% |
+| Chained dependencies | availabilities multiply when failures are independent: three services at 99.9% give about 99.7%; a shared dependency (one database, one region) fails them together |
 
 Worked example: 2 million orders a day at 1 KB each is 2 GB a day, about 730 GB a
 year before indexes; average write rate 23 per second, peak perhaps 200. One

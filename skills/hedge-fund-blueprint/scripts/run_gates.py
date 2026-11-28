@@ -110,7 +110,7 @@ def gate_03(world: dict) -> tuple[bool, rm.FactorModel]:
     factor, full = rm.n_parameters(3000, 60)
     print(f"\n  factor model for 3,000 stocks and 60 factors: {factor:,} numbers instead of {full:,}")
     ok = report("03 Risk model - predicted volatility tracks realized volatility", rm.gate_risk_model(returns, books, n_factors=4))
-    return ok, rm.fit_pca_model(returns[-250:], 4)
+    return ok, rm.fit_pca_model(returns[-251:-1], 4)  # the last day is traded in gate 06, so it stays out of the fit
 
 
 def ridge_forecast(world: dict, train: np.ndarray, test: np.ndarray, penalty: float = 10.0) -> pd.DataFrame:
@@ -168,10 +168,11 @@ def gate_06(world: dict, target: np.ndarray) -> tuple[bool, ex.OrderManager, dic
             continue
         shares_volume = world["volume"].loc[day, asset] / price[asset]
         order = ex.Order(f"{day:%Y%m%d}-{asset}", asset, target[i] * capital / price[asset])
-        if manager.submit(order, f"{day:%Y-%m-%d}T14:30:00", price[asset], close[asset], shares_volume, marks):
+        # Orders trade in the closing auction of `day`: the decision used data up to `prev`.
+        if manager.submit(order, f"{day:%Y-%m-%d}T20:55:00", price[asset], close[asset], shares_volume, marks):
             continue
         quantity, fill_price, fee = broker.execute(order, price[asset], shares_volume, vol[asset])
-        manager.on_fill(order.order_id, quantity, fill_price, fee, f"{day:%Y-%m-%d}T14:30:05")
+        manager.on_fill(order.order_id, quantity, fill_price, fee, f"{day:%Y-%m-%d}T21:00:00")
         rows.append((asset, quantity, price[asset], fill_price, fee))
         dollars = pd.Series([quantity * price[asset]])
         bps = cost.cost_bps(dollars, pd.Series([world["volume"].loc[day, asset]]), pd.Series([vol[asset]]))
@@ -180,8 +181,9 @@ def gate_06(world: dict, target: np.ndarray) -> tuple[bool, ex.OrderManager, dic
     fills = pd.DataFrame(rows, columns=["asset", "quantity", "arrival", "price", "fee"])
     liquid = world["assets"][-1]
     probe = dict(asset=liquid, ref_price=price[liquid], last_close=close[liquid], adv_shares=world["volume"].loc[day, liquid] / price[liquid], marks=marks)
+    estimate_bps = estimate_dollars / notional * 1e4 if notional > 0 else 0.0  # no fills: the cost check fails, it does not crash
     ok = report("06 Execution - paper fills match the backtest's cost estimate",
-                ex.gate_execution(manager, fills, estimate_dollars / notional * 1e4, probe))
+                ex.gate_execution(manager, fills, estimate_bps, probe))
     return ok, manager, marks
 
 

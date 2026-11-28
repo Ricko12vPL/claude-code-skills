@@ -73,7 +73,7 @@ never been rehearsed is a hope, so rehearse it.
 
 | Event | First action |
 |---|---|
-| Stale or bad market data | stop new orders on affected instruments; do not trade on the last good price |
+| Stale or bad market data | stop new orders and cancel working orders on affected instruments; confirm each cancel, because fills can arrive meanwhile; do not trade on the last good price |
 | OMS or broker connection lost | assume open orders may still fill; reconcile from the broker's records before resuming |
 | Limit breach | reduce to inside the limit by the pre-agreed method; investigate afterwards |
 | Runaway order flow | kill switch first, analysis second |

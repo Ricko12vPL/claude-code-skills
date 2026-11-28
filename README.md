@@ -57,8 +57,9 @@ Albo przez skopiowanie folderów:
 
 ```bash
 git clone https://github.com/Ricko12vPL/claude-code-skills
-cp -r claude-code-skills/skills/* ~/.claude/skills/        # wszystkie projekty
-# lub: cp -r claude-code-skills/skills/* .claude/skills/   # tylko bieżący projekt
+mkdir -p ~/.claude/skills && cp -r claude-code-skills/skills/* ~/.claude/skills/   # wszystkie projekty
+# lub tylko bieżący projekt:
+# mkdir -p .claude/skills && cp -r claude-code-skills/skills/* .claude/skills/
 ```
 
 Szczegóły, claude.ai i rozwiązywanie problemów: [INSTALLATION.md](INSTALLATION.md).
@@ -101,7 +102,7 @@ scripts/validate_skills.py  walidator formatu
 .claude-plugin/             manifest pluginu i marketplace
 ```
 
-`SKILL.md` jest krótki (90 do 180 linii) i mówi, jak pracować. Kod i szczegóły
+`SKILL.md` jest krótki (około 90 do 180 linii) i mówi, jak pracować. Kod i szczegóły
 leżą w `references/` i ładują się tylko wtedy, gdy są potrzebne.
 
 ## Weryfikacja

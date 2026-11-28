@@ -48,8 +48,17 @@ changes between pages and gets slower with depth. Always cap `limit`.
 ## Idempotency
 
 For `POST` requests that create or charge, accept an `Idempotency-Key` header.
-Store the key with the result; a repeat with the same key returns the stored
-result instead of acting again. This is what makes client retries safe.
+A repeat with the same key returns the stored result instead of acting again,
+which is what makes client retries safe. Three details decide whether it works:
+
+- Claim the key atomically before acting (a unique constraint, inserted in the
+  same transaction as the state change), so two concurrent requests cannot both
+  proceed.
+- Pass the same key to the downstream provider (a payment API) so that it
+  deduplicates too. Otherwise a crash after the charge and before the local
+  write leads to a second charge on retry.
+- Record the claim as in progress, and on retry of an in-progress key look up
+  the outcome at the provider before deciding.
 
 ## Versioning
 
@@ -83,8 +92,10 @@ compatible with both.
 | 4 Switch reads | code reads the new shape | code |
 | 5 Contract | stop writing the old shape, then drop it | code, then schema |
 
-Each step is separately deployable and reversible. Renaming a column in one
-step breaks whichever version is not expecting it. On large tables, check that
+Steps 1 to 4 are each separately deployable and reversible. Step 5 is not: once
+the old column is dropped its data is gone. Run it only after a rollback window
+in which no deployed version reads the old shape, and take a backup first.
+Renaming a column in one step breaks whichever version is not expecting it. On large tables, check that
 the migration does not take a long lock (adding an index concurrently, adding a
 constraint as not-valid then validating).
 

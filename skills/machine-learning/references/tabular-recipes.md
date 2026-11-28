@@ -43,22 +43,30 @@ category it never saw. `min_frequency` folds rare categories together.
 from sklearn.model_selection import GroupKFold, TimeSeriesSplit
 
 group_folds = GroupKFold(n_splits=5)                       # pass groups=customer_id to cross_validate
-time_folds = TimeSeriesSplit(n_splits=5, gap=7)            # gap = label horizon, in rows
+time_folds = TimeSeriesSplit(n_splits=5, gap=7)            # gap is counted in ROWS, not in time
+
+
+def time_split(frame: pd.DataFrame, time_column: str, test_start, horizon: pd.Timedelta):
+    """Train on rows whose label window ends before the test period starts."""
+    when = frame[time_column]
+    return frame[when + horizon < pd.Timestamp(test_start)], frame[when >= pd.Timestamp(test_start)]
 ```
 
-With `TimeSeriesSplit` the rows must already be sorted by time, and `gap` must
-cover the label horizon: a 7-day-ahead label means the last 7 training rows
-overlap the test period.
+`TimeSeriesSplit` needs rows sorted by time, and its `gap` only matches the label
+horizon when there is exactly one row per time step. With several rows per day
+(many customers, many assets) a gap of 7 rows covers minutes, so split on the
+timestamp instead, as `time_split` does: a training row is kept only if its label
+is fully known before the test period begins.
 
 ## LightGBM with early stopping
 
 ```python
 import lightgbm as lgb
-from sklearn.model_selection import train_test_split
 
 
-def fit_lgbm(X: pd.DataFrame, y: pd.Series, seed: int = 0) -> lgb.LGBMClassifier:
-    X_train, X_valid, y_train, y_valid = train_test_split(X, y, test_size=0.2, stratify=y, random_state=seed)
+def fit_lgbm(X_train: pd.DataFrame, y_train: pd.Series, X_valid: pd.DataFrame, y_valid: pd.Series,
+             seed: int = 0) -> lgb.LGBMClassifier:
+    """The caller makes the split, so it can be stratified, by group or by time as the data requires."""
     model = lgb.LGBMClassifier(
         n_estimators=5000, learning_rate=0.03, num_leaves=31, min_child_samples=20,
         subsample=0.8, subsample_freq=1, colsample_bytree=0.8, random_state=seed, verbose=-1,
@@ -68,10 +76,12 @@ def fit_lgbm(X: pd.DataFrame, y: pd.Series, seed: int = 0) -> lgb.LGBMClassifier
     return model                                            # model.best_iteration_ is the tree count used
 ```
 
-Set the tree count high and let early stopping choose it. The rows used for
-early stopping have been seen by the model selection process, so they cannot
-also be the final test set. LightGBM takes pandas `category` columns directly;
-one-hot encoding them first usually hurts.
+Set the tree count high and let early stopping choose it. Build the validation
+set the same way the test set is built (by group, or later in time); a random
+validation split on grouped or time-ordered data makes early stopping pick too
+many trees. The rows used for early stopping have been seen by the model
+selection process, so they cannot also be the final test set. LightGBM takes
+pandas `category` columns directly; one-hot encoding them first usually hurts.
 
 ## Optuna
 
@@ -80,8 +90,8 @@ import optuna
 from sklearn.model_selection import cross_val_score
 
 
-def tune(X: pd.DataFrame, y: pd.Series, n_trials: int = 50, seed: int = 0) -> dict:
-    folds = StratifiedKFold(n_splits=4, shuffle=True, random_state=seed)
+def tune(X: pd.DataFrame, y: pd.Series, cv, groups=None, n_trials: int = 50, seed: int = 0) -> dict:
+    """cv is the splitter that matches the data: StratifiedKFold, GroupKFold (with groups) or TimeSeriesSplit."""
 
     def objective(trial: optuna.Trial) -> float:
         model = lgb.LGBMClassifier(
@@ -94,7 +104,7 @@ def tune(X: pd.DataFrame, y: pd.Series, n_trials: int = 50, seed: int = 0) -> di
             reg_lambda=trial.suggest_float("reg_lambda", 1e-3, 10.0, log=True),
             random_state=seed, verbose=-1,
         )
-        return cross_val_score(model, X, y, cv=folds, scoring="average_precision").mean()
+        return cross_val_score(model, X, y, cv=cv, groups=groups, scoring="average_precision").mean()
 
     study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed))
     study.optimize(objective, n_trials=n_trials)
@@ -121,7 +131,9 @@ def threshold_for_precision(y_true, scores, min_precision: float) -> float:
     """Lowest threshold whose precision on validation data meets the target (maximises recall)."""
     precision, _, thresholds = precision_recall_curve(y_true, scores)
     ok = np.where(precision[:-1] >= min_precision)[0]
-    return float(thresholds[ok[0]]) if len(ok) else 1.0
+    if len(ok) == 0:
+        raise ValueError(f"no threshold reaches precision {min_precision}; best is {precision[:-1].max():.3f}")
+    return float(thresholds[ok[0]])
 ```
 
 Calibrate when the probability itself is used (expected value, ranking across

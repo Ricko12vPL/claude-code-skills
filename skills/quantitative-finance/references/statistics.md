@@ -57,8 +57,10 @@ def pair_spread(y: pd.Series, x: pd.Series) -> dict:
 def half_life(series: pd.Series) -> float:
     y = series.dropna()
     lagged, change = y.shift(1).iloc[1:], y.diff().iloc[1:]
-    b = sm.OLS(change, sm.add_constant(lagged)).fit().params.iloc[1]
-    return np.inf if b >= 0 else -np.log(2) / np.log1p(b)
+    phi = 1 + sm.OLS(change, sm.add_constant(lagged)).fit().params.iloc[1]   # AR(1) coefficient
+    if abs(phi) >= 1:
+        return np.inf                                  # no mean reversion
+    return 0.0 if phi == 0 else -np.log(2) / np.log(abs(phi))   # abs: a negative phi oscillates as it decays
 ```
 
 The half-life sets the scale of everything else: the lookback for the z-score

@@ -40,7 +40,10 @@ produces equals the value in the research panel.
 
 Features computed over a whole panel at once (a z-score using the full-sample
 mean, a scaler fitted before the split) leak the future. The backtester gate
-catches this class of bug by scrambling the future and checking the past.
+catches this class of bug by scrambling the future and checking the past. That
+test is evidence about features only. Trading on the same bar the signal was
+computed from is a separate error, and the simulator rules it out by design:
+a decision made at the close of day t is worked on day t+1.
 
 ## Backtester (Build 02)
 

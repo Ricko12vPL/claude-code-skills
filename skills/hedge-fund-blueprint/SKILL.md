@@ -82,8 +82,8 @@ Gate for each build, all in `scripts/`:
 | 06 | `execution.gate_execution` | log replays to the live book; oversized order rejected; kill switch works; paper cost within tolerance of the backtest |
 | Ops | `operations.gate_operations` | book matches broker; planted break caught; attribution sums to the day's return |
 
-`python scripts/run_gates.py` runs all of them on a synthetic market in about 20
-seconds. It needs numpy, pandas and cvxpy. Use it to see how each gate is called,
+`python scripts/run_gates.py`, run from this skill's folder, executes all of them
+on a synthetic market in about 20 seconds. It needs numpy, pandas and cvxpy. Use it to see how each gate is called,
 then copy the modules into the project and point the gates at real data. The demo
 passing proves the reference code works, nothing about the user's fund.
 
@@ -147,7 +147,8 @@ k = sigma_target / sigma_predicted
 ```
 
 Scale the whole book to a risk target. Aim for 10% volatility with a forecast of
-8% and every position grows by k = 1.25. Cap `k`.
+8% and every position grows by k = 1.25. Cap `k`, and check that position and
+turnover limits still hold after scaling.
 
 ## What goes wrong
 

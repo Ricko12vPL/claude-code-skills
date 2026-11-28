@@ -33,7 +33,8 @@ state: dict = {}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    state["model"] = joblib.load("model.joblib")           # load once, at startup
+    artifact = joblib.load("model.joblib")                  # saved as {"model": pipeline, "version": "..."}
+    state["model"], state["version"] = artifact["model"], artifact["version"]
     yield
 
 
@@ -54,11 +55,12 @@ class Prediction(BaseModel):
 @app.post("/predict")
 def predict(features: Features) -> Prediction:
     frame = pd.DataFrame([features.model_dump()])
-    return Prediction(probability=float(state["model"].predict_proba(frame)[0, 1]), model_version="2026-11-28")
+    return Prediction(probability=float(state["model"].predict_proba(frame)[0, 1]), model_version=state["version"])
 ```
 
-Validate inputs at the boundary with ranges, return the model version with every
-prediction, and log request, prediction and version so outcomes can be joined
+Validate inputs at the boundary with ranges, return the version stored in the
+loaded artifact with every prediction (a hard-coded string goes stale on the
+first rollback), and log request, prediction and version so outcomes can be joined
 later. Use a plain `def` endpoint for CPU-bound inference so it runs in the
 thread pool and does not block the event loop.
 
@@ -91,6 +93,8 @@ import numpy as np
 def psi(expected, actual, bins: int = 10) -> float:
     """Population stability index of `actual` against `expected` (numeric feature)."""
     edges = np.unique(np.quantile(expected, np.linspace(0, 1, bins + 1)))
+    if len(edges) < 2:                                      # constant baseline: one bin for it, one for anything else
+        edges = np.array([-np.inf, edges[0], np.nextafter(edges[0], np.inf), np.inf])
     edges[0], edges[-1] = -np.inf, np.inf
     e = np.histogram(expected, edges)[0] / len(expected)
     a = np.histogram(actual, edges)[0] / len(actual)

@@ -31,7 +31,10 @@ event appended to a log. Nothing is edited. The book at any moment is the result
 replaying the log up to that moment.
 
 - Timestamps come from the event source, never from the code that replays the log.
-- Each event carries the hash of the previous one, so tampering and gaps show.
+- Each event carries the hash of the previous one, so edits and gaps inside the
+  log show. A chain cannot show that its tail was cut off or that all of it was
+  rewritten, so copy the latest hash each day to a place the writer cannot change
+  (the administrator's file, a separate account) and compare it on replay.
 - A correction is a new event that reverses the old one. The mistake stays visible.
 
 This gives three things for free: an audit trail, the ability to rebuild state

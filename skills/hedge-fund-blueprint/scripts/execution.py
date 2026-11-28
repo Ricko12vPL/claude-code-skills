@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -71,23 +72,38 @@ class Book:
 
 def pre_trade_check(
     order: Order, ref_price: float, last_close: float, adv_shares: float, book: Book,
-    marks: dict[str, float], limits: Limits, kill_switch: bool, seen_ids: set[str],
+    marks: Mapping[str, float], limits: Limits, kill_switch: bool, seen_ids: set[str],
+    open_quantity: Mapping[str, float] | None = None,
 ) -> list[str]:
-    """Reasons to reject. An empty list means the order may be sent."""
+    """Reasons to reject. An empty list means the order may be sent.
+
+    open_quantity is the signed unfilled quantity of orders already accepted, per asset.
+    It is counted as if it will fill, so two orders cannot each pass alone and breach
+    a limit together.
+    """
+    if not np.isfinite(order.quantity) or order.quantity == 0:
+        return ["order quantity is not a finite non-zero number"]
     reasons = []
-    notional = abs(order.quantity) * ref_price
-    new_position = book.positions.get(order.asset, 0.0) + order.quantity
-    gross = sum(abs(q) * marks.get(a, 0.0) for a, q in book.positions.items() if a != order.asset)
+    exposure = dict(book.positions)
+    for asset, quantity in (open_quantity or {}).items():
+        exposure[asset] = exposure.get(asset, 0.0) + quantity
+    others = {a: q for a, q in exposure.items() if a != order.asset and q != 0}
+    unmarked = sorted(a for a in others if not np.isfinite(marks.get(a, np.nan)) or marks[a] <= 0)
     if kill_switch:
         reasons.append("kill switch is on")
     if order.order_id in seen_ids:
         reasons.append("duplicate order id")
     if order.asset in limits.restricted:
         reasons.append("asset is on the restricted list")
+    if unmarked:  # a position without a price would count as zero exposure
+        reasons.append(f"no valid mark for held assets: {unmarked[:5]}")
     if not np.isfinite(ref_price) or ref_price <= 0:
         reasons.append("no valid reference price")
         return reasons
-    if abs(ref_price / last_close - 1.0) > limits.price_collar:
+    notional = abs(order.quantity) * ref_price
+    new_position = exposure.get(order.asset, 0.0) + order.quantity
+    gross = sum(abs(q) * marks[a] for a, q in others.items() if a not in unmarked)
+    if not np.isfinite(last_close) or abs(ref_price / last_close - 1.0) > limits.price_collar:
         reasons.append("reference price is outside the collar")
     if notional > limits.max_order_notional:
         reasons.append("order notional above limit")
@@ -101,25 +117,37 @@ def pre_trade_check(
 
 
 class EventLog:
-    """Append-only log. Each event carries the hash of the one before it."""
+    """Append-only log. Each event carries the hash of the one before it.
+
+    The chain shows edits and gaps inside the log. It cannot show that the last
+    events were cut off, or that everything was rewritten and re-hashed, so store
+    the latest hash (`head`) somewhere the log's writer cannot change.
+    """
 
     def __init__(self, path: str | Path | None = None):
         self.events: list[dict] = []
         self.path = Path(path) if path else None
-        self._last = "0" * 64
+        if self.path and self.path.exists() and self.path.stat().st_size > 0:
+            self.events = [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+            if not self.verify():
+                raise ValueError(f"{self.path} is not a valid event chain; refusing to append to it")
+
+    @property
+    def head(self) -> str:
+        return self.events[-1]["hash"] if self.events else "0" * 64
 
     @staticmethod
     def _hash(body: dict) -> str:
         return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
     def append(self, ts: str, kind: str, payload: dict) -> dict:
-        body = {"seq": len(self.events), "ts": ts, "kind": kind, "payload": payload, "prev": self._last}
+        body = {"seq": len(self.events), "ts": ts, "kind": kind, "payload": payload, "prev": self.head}
         event = {**body, "hash": self._hash(body)}
-        self.events.append(event)
-        self._last = event["hash"]
-        if self.path:
+        if self.path:  # durable first: if this write fails, memory is unchanged
             with self.path.open("a") as handle:
                 handle.write(json.dumps(event, sort_keys=True) + "\n")
+                handle.flush()
+        self.events.append(event)
         return event
 
     def verify(self) -> bool:
@@ -150,8 +178,21 @@ class OrderManager:
         self.orders: dict[str, Order] = {}
         self.kill_switch = False
 
+    def open_quantity(self) -> dict[str, float]:
+        """Signed unfilled quantity of accepted orders, per asset."""
+        working: dict[str, float] = {}
+        for order in self.orders.values():
+            if order.status in (Status.ACCEPTED, Status.PARTIALLY_FILLED):
+                working[order.asset] = working.get(order.asset, 0.0) + order.quantity - order.filled
+        return working
+
+    def cancel(self, order_id: str, ts: str) -> None:
+        self.log.append(ts, "cancel", {"order_id": order_id})
+        self.orders[order_id].move_to(Status.CANCELED)
+
     def submit(self, order: Order, ts: str, ref_price: float, last_close: float, adv_shares: float, marks: dict[str, float]) -> list[str]:
-        reasons = pre_trade_check(order, ref_price, last_close, adv_shares, self.book, marks, self.limits, self.kill_switch, set(self.orders))
+        reasons = pre_trade_check(order, ref_price, last_close, adv_shares, self.book, marks, self.limits,
+                                  self.kill_switch, set(self.orders), self.open_quantity())
         self.log.append(ts, "order", {"order_id": order.order_id, "asset": order.asset, "quantity": order.quantity, "ref_price": ref_price})
         self.orders.setdefault(order.order_id, order)
         if reasons:
@@ -165,11 +206,17 @@ class OrderManager:
 
     def on_fill(self, order_id: str, quantity: float, price: float, fee: float, ts: str) -> None:
         order = self.orders[order_id]
-        order.filled += quantity
-        done = abs(order.filled) >= abs(order.quantity) - 1e-9
-        order.move_to(Status.FILLED if done else Status.PARTIALLY_FILLED)
-        self.book.apply_fill(order.asset, quantity, price, fee)
+        if not all(np.isfinite(v) for v in (quantity, price, fee)):
+            raise ValueError(f"order {order_id}: fill has a non-finite quantity, price or fee")
+        filled = order.filled + quantity
+        target = Status.FILLED if abs(filled) >= abs(order.quantity) - 1e-9 else Status.PARTIALLY_FILLED
+        if target not in ALLOWED.get(order.status, set()):
+            raise ValueError(f"order {order_id}: a fill is not allowed in state {order.status.value}")
+        # Log first. If the append raises, the order and the book are untouched and still match the log.
         self.log.append(ts, "fill", {"order_id": order_id, "asset": order.asset, "quantity": quantity, "price": price, "fee": fee})
+        order.filled = filled
+        order.move_to(target)
+        self.book.apply_fill(order.asset, quantity, price, fee)
 
 
 class PaperBroker:
@@ -212,7 +259,7 @@ def gate_execution(
         and all(abs(rebuilt.positions.get(a, 0.0) - q) < 1e-9 for a, q in manager.book.positions.items())
     )
     checks = [
-        Check("event log hash chain is intact", manager.log.verify(), f"{len(manager.log.events)} events"),
+        Check("event log hash chain is intact", manager.log.verify(), f"{len(manager.log.events)} events, head {manager.log.head[:12]}"),
         Check("book rebuilt from the log equals the live book", same_book),
     ]
 

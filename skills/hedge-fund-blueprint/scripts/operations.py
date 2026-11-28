@@ -24,7 +24,8 @@ def reconcile(internal: Mapping[str, float], external: Mapping[str, float], tole
         index=pd.Index(assets, name="asset"),
     )
     table["difference"] = table["internal"] - table["external"]
-    return table[table["difference"].abs() > tolerance]
+    broken = ~np.isfinite(table["difference"]) | (table["difference"].abs() > tolerance)  # a NaN balance is a break
+    return table[broken]
 
 
 def attribute_pnl(weights: np.ndarray, returns: np.ndarray, model: FactorModel, cost: float = 0.0) -> dict[str, float]:
@@ -50,7 +51,7 @@ def gate_operations(
 ) -> list[Check]:
     """Books match the broker, a planted break is caught, and attribution adds up."""
     breaks = reconcile(internal, broker)
-    asset = next(iter(internal))
+    asset = next(iter(internal), "PROBE")  # an all-cash book still gets a planted break
     planted = reconcile(internal, {**broker, asset: broker.get(asset, 0.0) + 100.0})
     parts = attribute_pnl(weights, returns, model, cost)
     direct = float(weights @ returns) - cost

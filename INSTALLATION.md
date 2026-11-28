@@ -72,18 +72,20 @@ W Claude Code zapytaj "What skills are available?" albo wpisz `/` i poszukaj
 nazwy Skilla. Potem daj zadanie, które powinno go uruchomić, na przykład:
 "Chcę zbudować mały fundusz systematyczny. Co budować najpierw?".
 
-Demo bramek:
+Demo bramek, ze sklonowanego repozytorium (działa niezależnie od sposobu instalacji):
 
 ```bash
 pip install numpy pandas cvxpy
-python ~/.claude/skills/hedge-fund-blueprint/scripts/run_gates.py
+python claude-code-skills/skills/hedge-fund-blueprint/scripts/run_gates.py
 ```
 
 Oczekiwany koniec wyjścia: `7 of 7 gates passed on synthetic data`.
 
 ## Aktualizacja
 
-- Plugin: `/plugin marketplace update ricko12vpl-skills`, potem ponowna instalacja lub `/reload-plugins`.
+- Plugin: najpierw `claude plugin marketplace update ricko12vpl-skills` (odświeża katalog), potem
+  `claude plugin update quant-skills@ricko12vpl-skills` (aktualizuje zainstalowany plugin) i nowa sesja.
+  Nowa wersja pojawia się po podbiciu pola `version` w `.claude-plugin/plugin.json`.
 - Kopia folderów: `git pull` w sklonowanym repozytorium i ponowne `cp -r`.
 
 ## Migracja z wersji 2.x

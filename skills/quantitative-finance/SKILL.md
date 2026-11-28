@@ -31,7 +31,7 @@ Ask them in this order; the early ones invalidate everything after them.
 |---|---|---|
 | Returns | simple returns across assets, log returns across time | portfolio return is a weighted sum of simple returns; log returns add over time |
 | Sharpe | arithmetic mean over standard deviation, times sqrt(periods) | using the compounded return in the numerator understates it and mixes definitions |
-| Excess return | subtract the cash rate for funded books; not for dollar-neutral books | a dollar-neutral book already earns cash on its collateral |
+| Excess return | subtract the cash rate from any return that includes interest on cash or collateral; trading P&L of a dollar-neutral book that excludes that interest is already an excess return | interest earned on collateral is not skill |
 | Annualizing | sqrt(252) only when daily returns are close to uncorrelated | autocorrelation makes sqrt-time scaling wrong in either direction |
 | Execution | a signal from the close of day t trades no earlier than the next bar | same-bar fills are the most common look-ahead |
 | Volatility | exponentially weighted, short half-life for variance | volatility clusters; flat windows react late |
@@ -55,7 +55,7 @@ Ask them in this order; the early ones invalidate everything after them.
 ```python
 # Same-bar execution: the weight uses the close it is about to earn
 pnl = (weights * returns).sum(axis=1)             # wrong
-pnl = (weights.shift(1) * returns).sum(axis=1)    # decided at t, earns from t to t+1
+pnl = (weights.shift(1) * returns).sum(axis=1)    # needs a fill at the close of t; shift(2) if the signal uses that close
 
 # Full-sample scaling: every row sees the future mean and std
 z = (x - x.mean()) / x.std()                                          # wrong

@@ -23,7 +23,7 @@ Target Python 3.11 or later unless the project says otherwise.
 | Project and dependencies | `pyproject.toml`, `uv` for environments and locking | `setup.py`, bare `requirements.txt` |
 | Layout | `src/<package>/`, `tests/` beside it | package at the repository root |
 | Format and lint | `ruff format` and `ruff check` | separate black, isort, flake8 |
-| Types | built-in generics (`list[str]`), `X | None`, `collections.abc` for parameters | `typing.List`, `Optional`, `Union` |
+| Types | built-in generics (`list[str]`), `X \| None`, `collections.abc` for parameters | `typing.List`, `Optional`, `Union` |
 | Records | `@dataclass(frozen=True, slots=True)` | dicts with string keys, hand-written `__init__` |
 | Untrusted input | Pydantic model at the boundary | manual `isinstance` chains |
 | Fixed choices | `enum.StrEnum` | string constants |
@@ -106,7 +106,7 @@ Generators keep memory flat for large streams; lists are faster for small ones.
 
 | Trap | What happens | Fix |
 |---|---|---|
-| `def f(x, items=[])` | the default list is shared across calls | `items: list | None = None`, create inside |
+| `def f(x, items=[])` | the default list is shared across calls | `items: list \| None = None`, create inside |
 | Closures in a loop (`lambda: i`) | all see the final `i` | bind it: `lambda i=i: i` |
 | `is` for value comparison | works for small ints and some strings by accident | `==` for values, `is` only for `None` and sentinels |
 | Modifying a list while iterating it | skipped elements | iterate over a copy or build a new list |

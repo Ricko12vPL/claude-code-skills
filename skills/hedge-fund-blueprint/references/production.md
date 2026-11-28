@@ -86,6 +86,11 @@ Scale the whole book to a volatility target. Aiming for 10% with a book the risk
 model puts at 8% gives k = 1.25, and every position grows by a quarter. Cap `k`:
 a model that suddenly reads low risk is more often wrong than the market is calm.
 
+Scaling after the optimizer can push a position past its cap or the book past its
+turnover limit. Either put the volatility target inside the optimizer (as a limit,
+with risk aversion set to reach it), or clip `k` so that every hard limit still
+holds after scaling, and re-run the limits on the scaled book.
+
 ## Risk checks: pre-trade limits
 
 Independent of the optimizer, run on every order, by code that does not share the

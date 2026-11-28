@@ -101,11 +101,14 @@ class ConfigError(Exception):
 
 def load_config(path: Path) -> dict[str, object]:
     try:
-        return json.loads(path.read_text())
+        data = json.loads(path.read_text())
     except FileNotFoundError as err:
         raise ConfigError(f"config file not found: {path}") from err
     except json.JSONDecodeError as err:
         raise ConfigError(f"{path} is not valid JSON (line {err.lineno})") from err
+    if not isinstance(data, dict):                    # valid JSON is not yet a valid config
+        raise ConfigError(f"{path} must contain a JSON object, got {type(data).__name__}")
+    return data
 ```
 
 The caller catches one meaningful exception, and `from err` keeps the cause.

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️]")
 LINK = re.compile(r"`((?:references|scripts)/[\w./-]+)`")
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__"}
 TEXT_SUFFIXES = {".md", ".py", ".json", ".yaml", ".yml", ".toml", ".sh", ".txt"}
 MAX_NAME, MAX_DESCRIPTION, MAX_BODY_LINES = 64, 1024, 500
 
@@ -74,7 +75,10 @@ def check_skill(folder: Path) -> list[str]:
 def check_emoji() -> list[str]:
     hits = []
     for file in sorted(ROOT.rglob("*")):
-        if ".git" in file.parts or not file.is_file() or file.suffix not in TEXT_SUFFIXES or file == Path(__file__).resolve():
+        parts = file.relative_to(ROOT).parts
+        if any(part in SKIP_DIRS or part.endswith("-workspace") for part in parts) or "evals/results" in file.as_posix():
+            continue                                    # local and generated files are not part of the repository
+        if not file.is_file() or file.suffix not in TEXT_SUFFIXES or file == Path(__file__).resolve():
             continue
         for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if EMOJI.search(line):

@@ -44,7 +44,7 @@ def long_short_returns(forecast: pd.DataFrame, forward_returns: pd.DataFrame, co
     centered = forecast.sub(forecast.mean(axis=1), axis=0)
     weights = centered.div(centered.abs().sum(axis=1), axis=0).fillna(0.0)
     gross = (weights * forward_returns).sum(axis=1)
-    turnover = weights.diff().abs().sum(axis=1).fillna(weights.abs().sum(axis=1))
+    turnover = weights.diff().abs().sum(axis=1, min_count=1).fillna(weights.abs().sum(axis=1))  # first row = entry trade
     return pd.DataFrame({"gross": gross, "turnover": turnover, "net": gross - turnover * cost_bps / 1e4})
 
 
@@ -54,7 +54,9 @@ def sharpe(returns: pd.Series, periods_per_year: int = 252) -> float:
 
 
 def deflated_sharpe(returns: pd.Series, n_trials: int, trial_sharpe_std: float | None = None) -> float:
-    """Probability the true Sharpe is above zero after `n_trials` attempts (Bailey and Lopez de Prado).
+    """Deflated Sharpe ratio (Bailey and Lopez de Prado): a 0-to-1 confidence that the observed
+    Sharpe beats what the best of `n_trials` no-skill strategies would show. It is a significance
+    score under the sampling distribution, not a posterior probability.
 
     trial_sharpe_std is the spread of per-period Sharpe ratios across the variants
     you tried. Without it the sampling error of a zero-skill strategy is used.

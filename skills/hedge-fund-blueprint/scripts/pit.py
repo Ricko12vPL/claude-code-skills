@@ -49,7 +49,7 @@ def universe_asof(membership: pd.DataFrame, when) -> list[str]:
 def digest(frame: pd.DataFrame) -> str:
     """Order-independent fingerprint of a snapshot. Store it the day the snapshot is made."""
     canon = frame.sort_values(list(frame.columns), kind="stable").reset_index(drop=True)
-    payload = canon.to_csv(index=False, float_format="%.12g", date_format="%Y-%m-%dT%H:%M:%S")
+    payload = canon.to_csv(index=False, float_format="%.17g", date_format="%Y-%m-%dT%H:%M:%S.%f")  # lossless for float64
     return hashlib.sha256(payload.encode()).hexdigest()
 
 

@@ -11,6 +11,7 @@ my-project/
 ├── src/
 │   └── my_project/
 │       ├── __init__.py
+│       ├── cli.py          # defines main(), the console entry point
 │       └── core.py
 └── tests/
     └── test_core.py
@@ -72,6 +73,7 @@ imports, `B` catches likely bugs, `UP` modernises syntax for the target version,
 
 ```bash
 uv init --package my-project      # new project with src/ layout
+cd my-project                     # the commands below act on the project in the current directory
 uv add httpx pydantic             # runtime dependency, updates pyproject.toml and uv.lock
 uv add --dev pytest ruff mypy     # development group
 uv sync                           # create or update .venv from the lockfile

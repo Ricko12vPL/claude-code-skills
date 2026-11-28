@@ -13,16 +13,26 @@ import numpy as np
 import pandas as pd
 
 def backtest_weights(weights: pd.DataFrame, prices: pd.DataFrame,
-                     cost_bps: float = 5.0, delay: int = 1) -> pd.DataFrame:
-    """delay=1: trade at the close the signal was computed from (needs a signal
-    ready before the close). delay=2: trade at the next day's close (strict)."""
+                     cost_bps: float = 5.0, delay: int = 2) -> pd.DataFrame:
+    """delay=2: a weight computed from the close of day t is traded at the close of t+1 (strict).
+    delay=1: traded at the same close it was computed from; valid only for signals ready before the close."""
     returns = prices.pct_change(fill_method=None)
-    held = weights.shift(delay)                       # what is actually in the book
+    held = weights.shift(delay).fillna(0.0)           # the book that earns each day's return
+    missing = (held != 0) & returns.isna()
+    missing.iloc[0] = False
+    if missing.any().any():                           # a gap or delisting must not count as a 0% return
+        day, asset = missing.stack()[lambda m: m].index[0]
+        raise ValueError(f"position in {asset} on {day} has no return; supply a final (delisting) return")
     gross = (held * returns).sum(axis=1)
-    turnover = held.fillna(0.0).diff().abs().sum(axis=1)
+    drifted = (held * (1 + returns.fillna(0.0))).div(1 + gross, axis=0).shift(1).fillna(0.0)
+    turnover = (held - drifted).abs().sum(axis=1)     # trade from where the book drifted to, not from the old target
     net = gross - turnover * cost_bps / 1e4
     return pd.DataFrame({"gross": gross, "turnover": turnover, "net": net})
 ```
+
+Turnover is measured from the drifted book. Two assets held 50/50 that move +10%
+and -10% sit at 55/45, so rebalancing to an unchanged 50/50 target still trades
+10% of the book; `held.diff()` would call that zero.
 
 Report gross and net side by side. A strategy whose net is a small fraction of its
 gross is a bet on the cost estimate, and that estimate is the least certain input.
@@ -54,7 +64,7 @@ def performance(returns: pd.Series, periods: int = 252) -> dict:
     r = returns.dropna()
     years = len(r) / periods
     growth = (1 + r).cumprod()
-    drawdown = growth / growth.cummax() - 1
+    drawdown = growth / growth.cummax().clip(lower=1.0) - 1   # the peak includes starting capital
     sharpe = r.mean() / r.std(ddof=1) * np.sqrt(periods)
     return {
         "cagr": growth.iloc[-1] ** (1 / years) - 1,
@@ -73,8 +83,10 @@ or 70% and be selling tail risk. Read it with the skew.
 
 ## Sharpe haircut for multiple trials
 
-The probability that the true Sharpe is above zero, after allowing for the number
-of variants tried (deflated Sharpe ratio, Bailey and Lopez de Prado).
+A 0-to-1 confidence that the observed Sharpe beats what the best of `n_trials`
+no-skill variants would show (deflated Sharpe ratio, Bailey and Lopez de Prado).
+It is a significance score under the sampling distribution of the Sharpe ratio,
+not a posterior probability that the strategy works.
 
 ```python
 from statistics import NormalDist

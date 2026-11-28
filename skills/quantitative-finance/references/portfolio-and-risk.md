@@ -33,7 +33,10 @@ def mean_variance(mu: np.ndarray, cov: np.ndarray, risk_aversion: float = 5.0,
     if long_only:
         constraints.append(w >= 0)
     objective = cp.Maximize(mu @ w - risk_aversion / 2 * cp.quad_form(w, cp.psd_wrap(cov)))
-    cp.Problem(objective, constraints).solve()
+    problem = cp.Problem(objective, constraints)
+    problem.solve()
+    if problem.status not in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE):    # e.g. 9 assets cannot sum to 1 under a 10% cap
+        raise ValueError(f"no portfolio satisfies the constraints: {problem.status}")
     return w.value
 ```
 
@@ -83,8 +86,8 @@ def black_litterman(cov: np.ndarray, market_weights: np.ndarray, P: np.ndarray, 
 ```
 
 With no views (or views equal to what the market implies) the result is the
-implied return vector, so the optimizer hands back the market portfolio. That is
-the point: the portfolio moves away from the benchmark only as far as the views
+implied return vector, so an optimizer with the same risk aversion and no binding
+constraints hands back the market portfolio. That is the point: the portfolio moves away from the benchmark only as far as the views
 justify.
 
 ## VaR and expected shortfall

@@ -31,11 +31,14 @@ class CostModel:
     impact_coef: float = 0.5  # impact = coef * daily vol * sqrt(trade / daily volume)
     max_participation: float = 0.05  # largest share of a day's volume one order may take
     min_commission: float = 0.0  # dollars per order; on a small account this minimum is most of the cost
+    fallback_vol: float = 0.02  # daily vol assumed while there is too little history to estimate one
 
     def cost_bps(self, trade_dollars: pd.Series, volume_dollars: pd.Series, daily_vol: pd.Series) -> pd.Series:
         traded = trade_dollars.abs()
         participation = (traded / volume_dollars).fillna(0.0)
-        impact = self.impact_coef * daily_vol.fillna(daily_vol.median()) * 1e4 * np.sqrt(participation)
+        median = daily_vol.median()
+        vol = daily_vol.fillna(median if np.isfinite(median) else self.fallback_vol)  # never NaN: a NaN cost is summed as zero
+        impact = self.impact_coef * vol * 1e4 * np.sqrt(participation)
         floor = (self.min_commission / traded.where(traded > 0) * 1e4).fillna(0.0)
         return self.half_spread_bps + np.maximum(self.commission_bps, floor) + impact
 
@@ -129,13 +132,20 @@ def gate_backtester(
     checks.append(Check("trades pay costs", (not traded) or float(first.costs.sum()) > 0, f"total cost {first.costs.sum():,.0f}"))
 
     # An order far larger than the market must be cut to the participation cap, not filled in full.
-    asset = dollar_volume.iloc[1].idxmin()
+    tradable = dollar_volume.iloc[1].where(prices.iloc[1].notna() & (dollar_volume.iloc[1] > 0)).dropna()
+    if tradable.empty:
+        checks.append(Check("an order larger than the market is only partly filled", False, "no tradable asset on the second day to probe with"))
+        return checks
+    asset = tradable.idxmin()
     whale = run_backtest(
         prices.iloc[:3], dollar_volume.iloc[:3], lambda history: pd.Series({asset: 1.0}), cost,
-        capital=float(dollar_volume.iloc[1][asset]) * 10,
+        capital=float(tradable[asset]) * 10,
     )
+    if whale.fills.empty:
+        checks.append(Check("an order larger than the market is only partly filled", False, "the probe order produced no fill"))
+        return checks
     fill = whale.fills.iloc[0]
-    limit = cost.max_participation * dollar_volume.iloc[1][asset] / prices.iloc[1][asset]
+    limit = cost.max_participation * tradable[asset] / prices.iloc[1][asset]
     capped = abs(fill["filled"]) <= limit * (1 + 1e-9) and abs(fill["filled"]) < abs(fill["requested"])
     checks.append(Check("an order larger than the market is only partly filled", capped, f"asked {fill['requested']:,.0f} shares, got {fill['filled']:,.0f}"))
     return checks

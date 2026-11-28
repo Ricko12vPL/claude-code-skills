@@ -39,12 +39,15 @@ file can be traced and backed out by appending corrections.
 |---|---|---|
 | Daily close | exchange close plus your ingestion delay | using the close to trade at that same close |
 | Fundamentals | filing acceptance time, or vendor delivery if later | using fiscal period end; that is weeks too early |
-| Analyst estimates | time the revision was published | consensus snapshots rebuilt later with revised members |
+| Analyst estimates | the later of publication time and delivery to you | consensus snapshots rebuilt later with revised members |
 | Alt data (text, web, card spend) | the time your pipeline first stored it | vendor history backfilled after the fact looks cleaner than what a live feed delivered |
 | Index membership | announcement or effective date, whichever you could act on | today's constituents applied to the past |
 
-For any vendor history you did not collect yourself, treat the first-seen date as
-unknown: lag it conservatively and start recording your own `known_at` from day one.
+For history you did not collect yourself, buy the vendor's point-in-time (vintage)
+files where they exist. A plain history holds today's values, restatements included,
+and no lag turns a 2024 restatement of a 2020 figure into what was known in 2020.
+Where only a plain history exists, lag it conservatively, label every result built
+on it as not point-in-time, and start recording your own `known_at` from day one.
 The honest live record replaces the vendor backfill as it accumulates.
 
 ## Universe and identifiers
@@ -53,8 +56,9 @@ The honest live record replaces the vendor backfill as it accumulates.
 - Store listing intervals (`start`, `end`). A dead company stays in the table forever.
   Dropping delisted names inflates every long-only result, because the survivors are
   the ones that went up.
-- Give delisted assets a final price that reflects what a holder received (merger
-  cash, or the last traded price for a bankruptcy), so the backtester books the loss.
+- Give delisted assets a final value equal to what a holder actually received:
+  merger cash or shares, later distributions, or zero when the shares were
+  cancelled. The last traded price of a bankrupt company overstates it.
 
 ## Corporate actions
 
