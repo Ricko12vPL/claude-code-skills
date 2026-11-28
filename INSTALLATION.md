@@ -9,7 +9,7 @@
 
 ## Claude Code: plugin
 
-Instaluje wszystkie dziewięć Skills i pozwala je aktualizować.
+Instaluje wszystkie dziesięć Skills i pozwala je aktualizować.
 
 ```
 /plugin install quant-skills --marketplace Ricko12vPL/claude-code-skills
@@ -63,7 +63,7 @@ zip -r hedge-fund-blueprint.zip hedge-fund-blueprint -x "*/evals/*"
 
 ```bash
 ls ~/.claude/skills/
-# hedge-fund-blueprint  machine-learning  python-programming  quantitative-finance
+# ai-engineering  hedge-fund-blueprint  machine-learning  python-programming  quantitative-finance
 # senior-quantitative-developer  senior-quantitative-researcher
 # senior-quantitative-trader  senior-systematic-trader  software-engineering
 ```

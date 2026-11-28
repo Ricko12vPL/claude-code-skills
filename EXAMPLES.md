@@ -312,6 +312,41 @@ Claude użyje: hedge-fund-blueprint
 
 ---
 
+## AI Engineering Skill
+
+### Przykład 1: RAG czy finetuning
+```
+Prompt: "Nasz asystent wsparcia myli się w szczegółach produktu. Finetuning
+czy RAG? I jak sprawdzić, że jest lepiej?"
+
+Claude użyje: ai-engineering
+- Najpierw zestaw ewaluacyjny z prawdziwych pytań
+- Brak wiedzy naprawia retrieval, zachowanie naprawia finetuning
+- Osobny pomiar retrievalu (recall@k) i generacji
+```
+
+### Przykład 2: Koszt i latencja serwowania
+```
+Prompt: "Serwujemy model 13B na H100, kontekst 8k. Ile żądań naraz i jaki
+koszt na milion tokenów?"
+
+Claude użyje: ai-engineering
+- scripts/llm_math.py: rozmiar KV cache, próg batcha, czas kroku dekodowania
+- Dźwignie: krótsze wyjścia, prefix caching, batching, kwantyzacja
+```
+
+### Przykład 3: Plan nauki
+```
+Prompt: "Jestem backend developerem. Co czytać i w jakiej kolejności, żeby
+wejść w AI?"
+
+Claude użyje: ai-engineering
+- AI Foundations Roadmap: 12 źródeł w 5 warstwach, ścieżka pod cel
+- Budowanie od zera zamiast samego czytania
+```
+
+---
+
 ## Struktura Skills
 
 Każdy Skill to folder `skills/<nazwa>/` z plikiem `SKILL.md`:
