@@ -252,7 +252,8 @@ def shell_form(command):
             out.append(" ; ")
         else:
             quote = c if c in "'\"" else None
-            comment = c == "#" and (not out or out[-1][-1:] in " \t;&|()")
+            # a `#` starts a comment only at the start of a word: after nothing, a separator, or unescaped blank
+            comment = c == "#" and (not out or out[-1] == " ; " or (len(out[-1]) == 1 and out[-1] in " \t;&|()"))
             if not comment:
                 out.append(c)
         i += 1
@@ -423,7 +424,7 @@ def handed_code(words):
     return None
 
 
-def reaches_control(command, cwd, project_dir, places=None, depth=0):
+def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=None):
     """Does a path in this command, wildcards and `cd` included, land on the run markers or the inbox, or move the desk away?
 
     Code handed to eval or to `sh -c` is read the same way: eval in the same shell, so a `cd` inside it carries on.
@@ -449,7 +450,12 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0):
         except (ValueError, TypeError):
             return None
 
+    checked = set() if checked is None else checked   # (word, directory, mover) already looked at, across nested code
+
     def reached(word, here, mover=False):
+        if (word, here, mover) in checked:
+            return None
+        checked.add((word, here, mover))
         for path in [resolve(word, here)] + _expand(word, here):
             if (path + os.sep).startswith(runs):
                 return "it touches the markers that tell the guard a routine run is unattended"
@@ -480,11 +486,17 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0):
                 why = reached(word, here, mover)
                 if why:
                     return why
-        starts = () if name else ((words,) if not loose else
-                                  (words[k:] for k, w in enumerate(words) if w == "eval" or os.path.basename(w) in SHELLS))
+        if name:
+            starts = ()
+        elif not loose:
+            starts = (words,)
+        else:   # the first eval and the first shell: the code after either holds every later one, read on recursion
+            firsts = (next((k for k, w in enumerate(words) if match(w)), None)
+                      for match in (lambda w: w == "eval", lambda w: os.path.basename(w) in SHELLS))
+            starts = [words[k:] for k in firsts if k is not None]
         for handed in filter(None, map(handed_code, starts)):
             kind, body = handed
-            why = reaches_control(body, places[-1], project_dir, places if kind == "eval" else list(places), depth + 1)
+            why = reaches_control(body, places[-1], project_dir, places if kind == "eval" else list(places), depth + 1, checked)
             if why:
                 return why
         if not name:

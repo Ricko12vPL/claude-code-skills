@@ -40,6 +40,12 @@ class Oracle(unittest.TestCase):
         for shell in SHELLS:
             self.assertIn(["vercel", "deploy", "--prod"], self.run_in(shell, "ls $(vercel deploy --prod)").ran, shell)
 
+    def test_the_sandbox_directory_is_not_writable_by_others(self):
+        import stat
+        with difftest.Sandbox() as box:
+            self.assertFalse(os.stat(box.root).st_mode & (stat.S_IWGRP | stat.S_IWOTH))
+            self.assertEqual(box.observe(SHELLS[0], "git status").ran, [["git", "status"]])
+
     def test_a_shell_or_wrapper_runs_the_command_it_is_given(self):
         for shell in SHELLS:
             for command, inner in (("bash -c 'git pu$(printf sh) origin main'", ["git", "push", "origin", "main"]),
@@ -355,6 +361,24 @@ class FoundByTheDifferentialTest(unittest.TestCase):
             start = time.monotonic()
             guard.control_reason("Bash", {"command": command}, project, project)
             self.assertLess(time.monotonic() - start, 1)
+
+
+    def test_an_escaped_space_before_a_hash_does_not_start_a_comment(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec"))
+            open(os.path.join(project, ".exec", "inbox.jsonl"), "w").close()
+            for command in ("echo a\\ #x; cp README.md .exec/inb*", "echo a\\\t#x; cp README.md .exec/inb*"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
+        self.assertIn("push-main", guard.classify("Bash", {"command": "echo a\\ #x; git push origin main"}, ()))
+
+    def test_many_shell_or_eval_words_read_loosely_are_checked_quickly(self):
+        import time
+        with tempfile.TemporaryDirectory() as project:
+            for word in ("bash", "eval", "sh -c"):
+                command = "echo $'x' " + (word + " ") * 16000
+                start = time.monotonic()
+                guard.control_reason("Bash", {"command": command}, project, project)
+                self.assertLess(time.monotonic() - start, 2, word)
 
 
 if __name__ == "__main__":

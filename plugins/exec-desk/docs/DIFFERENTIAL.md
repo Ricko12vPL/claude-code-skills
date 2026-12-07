@@ -70,6 +70,8 @@ At scale, isolated, on the final guard and the final harness, with shells and wr
 | bash 5.2 | 100 000 | 98 084 | 41 885 | 0 | 12 439 | 26 min |
 | zsh 5.9 | 100 000 | 95 724 | 36 968 | 0 | 18 299 | 26 min |
 
+A second review found three more points after these runs, and they are fixed: an escaped blank before `#` (`echo a\ #x; cp README.md .exec/inb*`) was taken for the start of a comment and hid the rest of the line, a long command read loosely with thousands of `bash` or `eval` words took seconds to check, and the sandbox directory was writable by other users. The guard with those fixes shows no finding on 5000 fresh commands per shell (seed `s5`).
+
 The guard reads the same text whichever shell will run it, so it holds the same commands under both. zsh ran a program in fewer of them and an irreversible call in fewer still, which is why more of its commands count as held without need. Part of that difference is that zsh does not split an unquoted variable into words. The same seed run on the guard before the last two fixes found 20 commands; those are the continued-line cases above.
 
 ## What this does not show

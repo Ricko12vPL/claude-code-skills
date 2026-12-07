@@ -126,7 +126,7 @@ class Sandbox:
 
     def __enter__(self):
         self.root = tempfile.mkdtemp(prefix="difftest-%s-" % self._tag if self._tag else "difftest-")
-        os.chmod(self.root, 0o777)
+        os.chmod(self.root, 0o755)   # root's own: another user must not plant a link where a log will be written
         self.bin = os.path.join(self.root, "bin")
         os.makedirs(self.bin)
         prelude = os.path.join(self.root, "bash-prelude")
@@ -148,7 +148,7 @@ class Sandbox:
             os.chmod(path, 0o755)
         for path in (self.root, prelude, zdotdir, os.path.join(zdotdir, ".zshenv")):
             os.chmod(path, 0o755 if os.path.isdir(path) else 0o644)
-        os.chmod(self.root, 0o777)
+        os.chmod(self.root, 0o755)   # root's own: another user must not plant a link where a log will be written
         self.template = os.path.join(self.root, "template")
         for rel, text in TEMPLATE.items():
             path = os.path.join(self.template, rel)

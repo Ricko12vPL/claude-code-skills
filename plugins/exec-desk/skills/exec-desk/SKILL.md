@@ -65,7 +65,7 @@ The desk can run as its own session: `claude --agent exec-desk:desk`, or `exd` o
 
 - **Routines** (`/exec-desk:routines`): scheduled runs with nobody attending: decisions due for review, a morning brief, a weekly operating review, a monthly finance review, and routines the operator adds. Claude Code runs the schedule; a run writes a brief under `.exec/briefs/` and its final message is the notification.
 - **The inbox** (`/exec-desk:inbox`): what a routine or an agent could not settle alone. Only the operator resolves an item, and an approval authorises nothing until a decision covers the action.
-- **Prepared work**: the desk dispatches `exec-desk:staff` with a brief, and with the `model` and `effort` listed under staff's `pass`; staff works in a git worktree under `.exec/work/` and opens a draft pull request. Merging, deploying and sending stay with the operator.
+- **Prepared work**: the desk dispatches `exec-desk:staff` with a brief, and with the `model` and `effort` that `models.py show` lists under staff's `pass`; staff works in a git worktree under `.exec/work/` and opens a draft pull request. Merging, deploying and sending stay with the operator.
 - **In the repository** (`/exec-desk:embed`): the desk's files copied to `.claude/skills/exec-desk/`, so teammates and cloud runs get the same team.
 
 A routine run and the desk's agents are refused every irreversible action, covered or not; see `references/process.md`.
