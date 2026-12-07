@@ -11,11 +11,20 @@ For everyone in the project:
 2. Recording a decision that authorises such actions, or touching the guard's configuration or the
    decision log directly, always asks the operator. Nobody authorises themselves quietly.
 
-For the desk's own agents, which advise and do not act:
+For the desk's own agents:
 3. They never run an irreversible action, covered or not.
-4. Their file tools write only under .exec/ and their memory directory, never to the guard's
-   configuration or the log.
+4. The advisers' file tools write only under .exec/ and their memory directory, never to the guard's
+   configuration, the log, the inbox or the run markers.
 5. Their shell is an allowlist: the desk's own scripts and read-only commands, no redirection.
+6. The staff agent prepares reversible work: it writes only inside a git worktree under .exec/work/,
+   on a branch named exec/... or claude/..., may commit and push that branch and open a draft pull
+   request, and never touches files that run automatically (.github, .claude, .exec, .git, .husky).
+
+For a routine run, which nobody attends:
+7. An irreversible action is refused even when a decision covers it, and so is recording or closing
+   a decision or resolving an inbox item. The run files a request in the inbox instead.
+8. It sends nothing: connector tools that do not look like reads are refused, and so are gh comments,
+   reviews, issues and pull requests that are not drafts.
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
 """
@@ -45,14 +54,38 @@ RULES = [
 SCAN_LIMIT = 100000
 MODES = ("ask", "note", "block", "off")
 WRITERS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-AGENT = re.compile(r"exec-desk:(desk|ceo|coo|cfo|cto|board)")   # plugin agents report the plugin-scoped name
+AGENT = re.compile(r"exec-desk:(desk|ceo|coo|cfo|cto|board|staff)")   # plugin agents report the plugin-scoped name
 AUTHORISES = re.compile(r"\bdecisions\.py\b.*\sadd\s.*--covers\b", re.S)
 CONTROL_FILE = re.compile(r"\bdecisions\.jsonl\b|\.exec\b.*\bconfig\.json\b|\bconfig\.json\b.*\.exec\b", re.S)
 CONTROL_NAME = re.compile(r"\bdecisions\.jsonl\b|\bconfig\.json\b")
-PATH_OPTIONS = ("--out", "--trace", "--log")   # options of the desk's scripts that name a file to write
+RUN_MARKERS = re.compile(r"\.exec/\.runs\b|(?<![\w.])\.runs/")
+RECORDS = re.compile(r"\bdecisions\.py\b[^\n;|&]*\s(add|close)\b")      # the decision log is the operator's record
+RESOLVES = re.compile(r"\binbox\.py\b[^\n;|&]*\sresolve\b")            # and so is the answer to an inbox item
+PATH_OPTIONS = ("--out", "--trace", "--log", "--file", "--inbox")   # options of the desk's scripts that name a file to write
 DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts/decisions.py",
                 "skills/exec-desk/scripts/memo.py", "skills/exec-desk/scripts/trace.py",
-                "skills/exec-desk/scripts/profile_project.py", "scripts/install_launcher.py")
+                "skills/exec-desk/scripts/profile_project.py", "skills/exec-desk/scripts/routines.py",
+                "skills/exec-desk/scripts/inbox.py", "scripts/install_launcher.py")
+EMBEDDED = os.path.join(".claude", "skills", "exec-desk")   # where /exec-desk:embed puts the desk inside a repository
+BRANCH = re.compile(r"(exec|claude)/[A-Za-z0-9][A-Za-z0-9._/-]*")
+PROTECTED = (".github", ".claude", ".exec", ".git", ".husky")   # inside a worktree: files that run by themselves
+STAFF_GIT = ("add", "commit", "push", "fetch")
+GH_READ = ("view", "list", "checks", "diff", "status")
+MARKER_HOURS = 12
+# What an unattended run may not send: anything a person would be notified of, and a pull request that is not a draft.
+OUTWARD = re.compile(r"\bgh\s+pr\s+(ready|comment|review)\b|\bgh\s+issue\s+(create|comment)\b"
+                     r"|\bgh\s+pr\s+create\b(?![^\n;|&]*\s(?:--draft|-d)\b)")
+# A connector tool counts as a read when its name says so and nothing in it says otherwise. A heuristic, erring towards refusal.
+READ_WORDS = {"get", "list", "search", "read", "fetch", "find", "query", "describe", "view", "show", "whoami", "count",
+              "retrieve", "download", "lookup", "aggregate", "analytics"}
+WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete", "trash", "untrash", "write", "publish", "deploy",
+               "redeploy", "merge", "invite", "comment", "schedule", "upload", "apply", "execute", "run", "set", "add", "remove",
+               "pause", "unpause", "restore", "cancel", "approve", "accept", "pay", "buy", "label", "unlabel", "mark", "unmark",
+               "move", "copy", "share", "edit", "rename", "reset", "rotate", "stop", "start", "restart", "resolve", "respond",
+               "submit", "install", "uninstall", "enable", "disable", "fork", "promote", "rollback", "purge", "import", "link",
+               "unlink", "sign", "generate", "spawn", "convert", "duplicate", "complete", "claim", "react", "drop", "put",
+               "patch", "stage", "kill", "extend", "record", "fire", "request", "transfer", "replace", "assign", "authorize",
+               "change", "manage", "save", "sync", "or"}
 READ_ONLY = {"ls", "cat", "head", "tail", "wc", "grep", "egrep", "rg", "find", "date", "pwd", "echo", "sort", "uniq",
              "cut", "tr", "jq", "du", "stat", "file", "tree", "cd", "test", "true", "basename", "dirname", "realpath",
              "which", "nl", "column", "diff", "cmp", "comm"}
@@ -68,12 +101,12 @@ def role_of(agent_type):
     return match.group(1) if match else None
 
 
-def classify(tool_name, tool_input, extra_rules=()):
+def classify(tool_name, tool_input, extra_rules=(), cwd=None, project_dir=None):
     """Which irreversible kinds does this tool call fall under? [] for everything else."""
     kinds = []
     if tool_name == "Bash" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str):
         command = tool_input["command"].replace("\\\r\n", " ").replace("\\\n", " ")
-        if desk_script_call(command):
+        if desk_script_call(command, cwd, project_dir):
             pass   # one call to a desk script: its arguments are text to record, not commands to run
         elif len(command) > SCAN_LIMIT:
             kinds.append("other")   # too long to scan: treat as irreversible rather than wave it through
@@ -111,8 +144,8 @@ def covering(rows, kind, today):
     return None
 
 
-def verdict(tool_name, tool_input, rows, today, extra_rules=()):
-    kinds = classify(tool_name, tool_input, extra_rules)
+def verdict(tool_name, tool_input, rows, today, extra_rules=(), cwd=None, project_dir=None):
+    kinds = classify(tool_name, tool_input, extra_rules, cwd, project_dir)
     covered, uncovered = [], []
     for kind in kinds:
         row = covering(rows, kind, today)
@@ -146,7 +179,13 @@ def _tokens(command):
     return list(lexer)
 
 
-def desk_script_call(command, cwd=None):
+def script_paths(project_dir=None):
+    """Real paths of the desk's scripts: this plugin's, and the copy embedded in the project if there is one."""
+    roots = [PLUGIN_ROOT] + ([os.path.join(project_dir, EMBEDDED)] if project_dir else [])
+    return {os.path.realpath(os.path.join(root, rel)): os.path.basename(rel) for root in roots for rel in DESK_SCRIPTS}
+
+
+def desk_script_call(command, cwd=None, project_dir=None):
     """The desk script this command runs, when the whole command is one plain call to it; otherwise None."""
     if "\n" in command or "`" in command or "$(" in command or len(command) > SCAN_LIMIT:
         return None
@@ -156,11 +195,7 @@ def desk_script_call(command, cwd=None):
         return None
     if len(tokens) < 2 or tokens[0] not in ("python3", "python") or any(t and set(t) <= set("();<>|&") for t in tokens):
         return None
-    script = resolve(tokens[1], cwd or os.getcwd())
-    for rel in DESK_SCRIPTS:
-        if script == os.path.realpath(os.path.join(PLUGIN_ROOT, rel)):
-            return os.path.basename(rel)
-    return None
+    return script_paths(project_dir).get(resolve(tokens[1], cwd or os.getcwd()))
 
 
 def read_log(project_dir):
@@ -182,7 +217,65 @@ def inside_desk(path, project_dir):
     roots = [os.path.join(project_dir, ".exec"), os.path.join(project_dir, ".claude", "agent-memory"),
              os.path.join(project_dir, ".claude", "agent-memory-local"),
              os.path.join(os.path.expanduser("~"), ".claude", "agent-memory")]
+    closed = [os.path.join(project_dir, ".exec", "work"), os.path.join(project_dir, ".exec", ".runs")]
+    if any((path + os.sep).startswith(os.path.realpath(root) + os.sep) for root in closed):
+        return False
     return any(path.startswith(os.path.realpath(root) + os.sep) for root in roots)
+
+
+def staff_write_problem(path, project_dir):
+    """Why the staff agent may not write this file, or None. It writes only inside a worktree under .exec/work/."""
+    work = os.path.realpath(os.path.join(project_dir, ".exec", "work")) + os.sep
+    if not path.startswith(work):
+        return "outside its worktree under .exec/work/"
+    parts = path[len(work):].split(os.sep)
+    if len(parts) < 2:
+        return "not inside a worktree"
+    hit = [part for part in parts[1:] if part in PROTECTED]
+    return "%s, which holds files that run by themselves" % hit[0] if hit else None
+
+
+def staff_allows(segment, cwd, project_dir):
+    """Is this one command part of preparing reversible work in a worktree? Everything else falls to the adviser rules."""
+    work = os.path.realpath(os.path.join(project_dir, ".exec", "work")) + os.sep
+    in_work = lambda path: (path + os.sep).startswith(work) and path + os.sep != work
+    name, args = segment[0], list(segment[1:])
+    if name == "mkdir":
+        paths = [a for a in args if not a.startswith("-")]
+        return bool(paths) and all(a in ("-p", "--parents") for a in args if a.startswith("-")) and all(in_work(resolve(p, cwd)) for p in paths)
+    if name == "gh":
+        if args[:2] == ["pr", "create"]:
+            return "--draft" in args or "-d" in args
+        return len(args) >= 2 and args[0] == "pr" and args[1] in GH_READ
+    if name != "git":
+        return False
+    base = resolve(".", cwd)
+    while args and args[0].startswith("-"):
+        if args[0] != "-C" or len(args) < 2:
+            return False   # -c and every other global option can change what git runs
+        base, args = resolve(args[1], base), args[2:]
+    if not args:
+        return False
+    sub, rest = args[0], args[1:]
+    if sub == "worktree":
+        if rest == ["list"]:
+            return True
+        if rest[:1] == ["add"] and len(rest) == 4 and rest.count("-b") == 1 and rest.index("-b") < 3:
+            at = rest.index("-b")
+            path = [r for i, r in enumerate(rest) if i not in (0, at, at + 1)][0]
+            return bool(BRANCH.fullmatch(rest[at + 1])) and not path.startswith("-") and in_work(resolve(path, base))
+        return rest[:1] == ["remove"] and len(rest) == 2 and not rest[1].startswith("-") and in_work(resolve(rest[1], base))
+    if sub not in STAFF_GIT or not in_work(base):
+        return False
+    if sub == "commit":
+        return not any(a == "--no-verify" or re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", a) for a in rest)
+    if sub == "push":
+        words = [a for a in rest if not a.startswith("-")]
+        return all(a in ("-u", "--set-upstream") for a in rest if a.startswith("-")) and len(words) == 2 \
+            and words[0] == "origin" and bool(BRANCH.fullmatch(words[1]))
+    if sub == "fetch":
+        return rest in ([], ["origin"])
+    return True   # add
 
 
 def control_reason(tool, tool_input, cwd, project_dir):
@@ -196,6 +289,8 @@ def control_reason(tool, tool_input, cwd, project_dir):
         in_desk = (resolve(".", cwd) + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec")) + os.sep)
         if CONTROL_FILE.search(command) or (in_desk and CONTROL_NAME.search(command)):
             return "it touches the guard's configuration or the decision log directly"
+        if RUN_MARKERS.search(command):
+            return "it touches the markers that tell the guard a routine run is unattended"
     if tool in WRITERS:
         target = tool_input.get("file_path") or tool_input.get("notebook_path")
         if target:
@@ -204,6 +299,10 @@ def control_reason(tool, tool_input, cwd, project_dir):
                 return "it writes the decision log directly instead of through decisions.py"
             if path == os.path.realpath(os.path.join(project_dir, ".exec", "config.json")):
                 return "it creates or changes the guard's configuration"
+            if path == os.path.realpath(os.path.join(project_dir, ".exec", "inbox.jsonl")):
+                return "it writes the inbox directly instead of through inbox.py"
+            if (path + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec", ".runs")) + os.sep):
+                return "it touches the markers that tell the guard a routine run is unattended"
     return None
 
 
@@ -217,7 +316,7 @@ def _git_read_only(args):
     return args[0] in GIT_LIST and all(a in GIT_LIST[args[0]] for a in args[1:])
 
 
-def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None):
+def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None, staff=False):
     """Why a desk agent may not run this shell command, or None when it may.
 
     Allowed: the desk's own scripts through python3, and read-only commands, joined with && || ; |.
@@ -256,7 +355,9 @@ def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None):
         i += 1
     segments.append(current)
     prefixes = [p.split() for p in extra_prefixes or () if isinstance(p, str) and p.strip()]
+    scripts = script_paths(project_dir)
     for segment in segments:
+        plain = bool(segment) and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[0])
         while segment and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[0]):
             segment = segment[1:]
         if not segment:
@@ -264,13 +365,15 @@ def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None):
         name = segment[0]
         if any(segment[:len(p)] == p for p in prefixes):
             continue
+        if staff and plain and staff_allows(segment, cwd, project_dir or cwd):   # a variable in front could redirect git
+            continue
         if any(arg.startswith(WRITES_FILES.get(name, ())) for arg in segment[1:] if name in WRITES_FILES):
             return "%s writing a file" % name
         if name == "uniq" and any(not arg.startswith("-") for arg in segment[1:]):
             return "uniq with file arguments"
         if name in ("python3", "python"):
             script = resolve(segment[1], cwd) if len(segment) > 1 else ""
-            if script not in {os.path.realpath(os.path.join(PLUGIN_ROOT, rel)) for rel in DESK_SCRIPTS}:
+            if script not in scripts:
                 return "python outside the desk's own scripts"
             desk_root = os.path.realpath(os.path.join(project_dir or cwd, ".exec")) + os.sep
             for i, arg in enumerate(segment[2:], 2):
@@ -303,7 +406,45 @@ def _trace(project_dir, payload, data):
         pass   # the trace is a diagnostic; failing to write it must not change the decision
 
 
-def decide(payload, project_dir, today):
+def unattended(payload, project_dir, env=None):
+    """The routine this session is running with nobody attending, or None.
+
+    A session is marked by the prompt hook, which sees the routine's opening line, or by `routines.py begin`.
+    A marker without a session id counts only in a cloud session, where the checkout belongs to that run alone.
+    """
+    env = os.environ if env is None else env
+    runs = os.path.join(project_dir, ".exec", ".runs")
+    session = str(payload.get("session_id") or "")
+    names = [session + ".json"] if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session) else []
+    if env.get("CLAUDE_CODE_REMOTE") == "true":
+        names.append("unknown.json")
+    for name in names:
+        try:
+            with open(os.path.join(runs, name), encoding="utf-8") as fh:
+                marker = json.load(fh)
+            if name == "unknown.json":
+                started = datetime.datetime.fromisoformat(str(marker.get("started")).replace("Z", "+00:00"))
+                if datetime.datetime.now(datetime.timezone.utc) - started > datetime.timedelta(hours=MARKER_HOURS):
+                    continue
+            return str(marker.get("routine") or "routine")
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return "unattended" if env.get("EXEC_DESK_UNATTENDED") == "1" else None
+
+
+def connector_reads(tool, allowed=()):
+    """May an unattended run call this connector tool? Reads by name, plus what the operator listed under unattended_tools."""
+    for pattern in allowed or ():
+        try:
+            if isinstance(pattern, str) and re.search(pattern, tool):
+                return True
+        except re.error:
+            continue
+    words = [w for w in re.split(r"[^a-z]+", tool.split("__")[-1].lower()) if w]
+    return any(w in READ_WORDS for w in words) and not any(w in WRITE_WORDS for w in words)
+
+
+def decide(payload, project_dir, today, env=None):
     """The hook output for this tool call, or None to let the normal permission flow run."""
     if not os.path.isdir(os.path.join(project_dir, ".exec")):
         return None
@@ -312,15 +453,24 @@ def decide(payload, project_dir, today):
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else project_dir
     extra = config.get("extra_rules") if isinstance(config.get("extra_rules"), list) else []
     mode = config.get("guard") if config.get("guard") in MODES else "ask"
-    kinds = classify(tool, tool_input, extra)
+    kinds = classify(tool, tool_input, extra, cwd, project_dir)
+    command = tool_input.get("command") if tool == "Bash" and isinstance(tool_input, dict) else None
+    command = command if isinstance(command, str) else ""
+    routine = unattended(payload, project_dir, env)
     broken = None if config_ok else ("exec-desk guard: .exec/config.json cannot be read, so its mode and project rules are "
                                      "unknown. Fix or remove the file; until then this call needs your confirmation.")
     control = control_reason(tool, tool_input, cwd, project_dir)
     role = role_of(payload.get("agent_type"))
     if role:
+        staff = role == "staff"
         if tool in WRITERS and isinstance(tool_input, dict):
             target = tool_input.get("file_path") or tool_input.get("notebook_path")
-            if target and not inside_desk(resolve(target, cwd), project_dir):
+            if target and staff:
+                problem = staff_write_problem(resolve(target, cwd), project_dir)
+                if problem:
+                    return _decision("deny", "exec-desk staff writes only inside its git worktree under .exec/work/. "
+                                             "Refused: %s. Describe the change for the operator instead." % problem)
+            elif target and not inside_desk(resolve(target, cwd), project_dir):
                 return _decision("deny", "exec-desk agents write only under .exec/ and their memory directory. "
                                          "Put the proposal in your answer and let the operator apply it.")
             if control:
@@ -330,8 +480,20 @@ def decide(payload, project_dir, today):
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
         if tool == "Bash":
-            allowed = config.get("agent_commands") if isinstance(config.get("agent_commands"), list) else []
-            problem = agent_shell_problem(tool_input.get("command") if isinstance(tool_input, dict) else None, cwd, allowed, project_dir)
+            if RESOLVES.search(command):
+                if role == "desk" and not routine:
+                    return _decision("ask", "exec-desk guard: the desk is about to resolve an inbox item. "
+                                            "Confirm only if this is your answer to it.")
+                return _decision("deny", "Only the operator resolves inbox items. Leave it open and say what you recommend.")
+            allowed = [c for key in (("agent_commands", "staff_commands") if staff else ("agent_commands",))
+                       for c in (config.get(key) if isinstance(config.get(key), list) else [])]
+            problem = agent_shell_problem(tool_input.get("command") if isinstance(tool_input, dict) else None, cwd, allowed,
+                                          project_dir, staff=staff)
+            if problem and staff:
+                return _decision("deny", "exec-desk staff may run the desk's scripts, read-only commands, and what it takes to "
+                                         "prepare work in a worktree: git worktree add .exec/work/<name> -b exec/<name>, then "
+                                         "git -C <worktree> add, commit, push -u origin exec/<name>, and gh pr create --draft. "
+                                         "Refused: %s. The operator can allow more under staff_commands in .exec/config.json." % problem)
             if problem:
                 return _decision("deny", "exec-desk agents may run only the desk's own scripts and read-only commands "
                                          "(ls, cat, grep, find, git log and the like), on one line, without redirection. "
@@ -339,6 +501,25 @@ def decide(payload, project_dir, today):
                                          "agent_commands in .exec/config.json." % problem)
     if mode == "off":
         return None
+    if routine and config.get("unattended") != "ask":
+        refused = None
+        if control:
+            refused = "%s, and a routine run does not change who is authorised" % control
+        elif RECORDS.search(command) or RESOLVES.search(command):
+            refused = "recording or closing a decision and resolving an inbox item are the operator's"
+        elif kinds:
+            refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
+        elif OUTWARD.search(command):
+            refused = "a routine run sends nothing (no comments, reviews or issues) and opens pull requests only with --draft"
+        elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else ()):
+            refused = ("%s does not look like a read, and a routine run only reads from connectors (the operator can allow a tool "
+                       "under unattended_tools in .exec/config.json)" % tool)
+        if refused:
+            _trace(project_dir, payload, {"action": "refused", "routine": routine,
+                                          "kinds": kinds or (["desk-control"] if control else ["outward"])})
+            return _decision("deny", "exec-desk guard: %s. Nobody attends this run (routine %s). File a request for the "
+                                     "operator with inbox.py add --kind approval, and carry on with what is reversible."
+                                     % (refused, routine))
     if control:
         _trace(project_dir, payload, {"action": "hold", "mode": mode, "kinds": ["desk-control"], "uncovered": ["desk-control"], "decisions": []})
         return _decision("ask", "exec-desk guard: %s. Confirm only if you asked for this." % control)
@@ -347,7 +528,7 @@ def decide(payload, project_dir, today):
     if not kinds:
         return None
     rows, log_ok = read_log(project_dir)
-    v = verdict(tool, tool_input, rows, today, extra)
+    v = verdict(tool, tool_input, rows, today, extra, cwd, project_dir)
     if v["action"] == "pass":
         _trace(project_dir, payload, {"action": "authorised", "kinds": v["kinds"],
                                       "decisions": sorted({str(c["id"]) for c in v["covered"]})})

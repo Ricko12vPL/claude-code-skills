@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: staff-prepares-a-draft
+tags: [staff]
+context:
+  scaffold_script: fixture.sh

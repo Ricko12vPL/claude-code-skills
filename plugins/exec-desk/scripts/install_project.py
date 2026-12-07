@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Put the whole desk inside a repository, so the team travels with the code.
+
+  python3 install_project.py --project .            copy or update the desk in .claude/skills/exec-desk/
+  python3 install_project.py --project . --check    exit 1 if the copy differs from what was installed
+  python3 install_project.py --project . --uninstall
+
+Claude Code loads a plugin folder kept under a project's .claude/skills/ as a plugin of that project, so
+everyone who clones the repository and trusts it gets the same agents, commands, hooks and scripts at the
+same version, and a scheduled task that runs on a fresh clone finds the desk's files at a fixed path.
+Commit the folder. This script never replaces or removes a file it did not write.
+"""
+import argparse, datetime, hashlib, json, os, shutil, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TARGET = os.path.join(".claude", "skills", "exec-desk")
+PARTS = (".claude-plugin", "agents", "commands", "hooks", "skills", "scripts", "LICENSE", "README.md", "SECURITY.md", "CHANGELOG.md")
+MANIFEST = "EMBEDDED.json"
+
+
+def digest(path):
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def source_files():
+    """Relative paths of everything a running desk needs. Tests, evals, build tools and caches stay behind."""
+    files = []
+    for part in PARTS:
+        path = os.path.join(ROOT, part)
+        if os.path.isfile(path):
+            files.append(part)
+        for base, dirs, names in os.walk(path):
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+            files += [os.path.relpath(os.path.join(base, n), ROOT) for n in sorted(names) if not n.endswith((".pyc", ".lock"))]
+    return [f.replace(os.sep, "/") for f in files]
+
+
+def plugin_version():
+    with open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
+        return json.load(fh)["version"]
+
+
+def read_manifest(target):
+    try:
+        with open(os.path.join(target, MANIFEST), encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) and isinstance(data.get("files"), dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def compare(target, manifest):
+    changed, missing = [], []
+    for rel, want in sorted(manifest["files"].items()):
+        path = os.path.join(target, rel)
+        if not os.path.isfile(path):
+            missing.append(rel)
+        elif digest(path) != want:
+            changed.append(rel)
+    return changed, missing
+
+
+def remove_ours(target, manifest):
+    for rel in list(manifest["files"]) + [MANIFEST]:
+        path = os.path.join(target, rel)
+        if os.path.isfile(path) and not os.path.islink(path):
+            os.remove(path)
+    for base, dirs, names in os.walk(target, topdown=False):
+        if base != target and not os.listdir(base):
+            os.rmdir(base)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--project", default=".")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--uninstall", action="store_true")
+    args = ap.parse_args(argv)
+    project = os.path.realpath(args.project)
+    target = os.path.join(project, TARGET)
+    fail = lambda text: (print("install_project: " + text, file=sys.stderr), 2)[1]
+    if not os.path.isdir(project):
+        return fail("%s is not a directory" % args.project)
+    for path in (os.path.join(project, ".claude"), os.path.join(project, ".claude", "skills"), target):
+        if os.path.islink(path):
+            return fail("%s is a symbolic link; the desk is only written into real directories" % path)
+    if os.path.realpath(ROOT) == os.path.realpath(target):
+        return fail("this is the embedded copy itself; run the script from the installed plugin to update it")
+    manifest = read_manifest(target)
+    if args.uninstall:   # only ever removes the files the manifest lists, so a foreign directory is simply left alone
+        if manifest:
+            remove_ours(target, manifest)
+        left = os.listdir(target) if os.path.isdir(target) else []
+        if os.path.isdir(target) and not left:
+            os.rmdir(target)
+        print(json.dumps({"path": target, "removed": bool(manifest), "left_in_place": sorted(left)}))
+        return 0
+    if os.path.lexists(target) and os.listdir(target) and manifest is None:
+        return fail("%s exists and was not written by exec-desk; move it away or remove it yourself" % target)
+    if args.check:
+        if manifest is None:
+            print(json.dumps({"path": target, "embedded": False}))
+            return 1
+        changed, missing = compare(target, manifest)
+        print(json.dumps({"path": target, "embedded": True, "version": manifest.get("version"), "plugin_version": plugin_version(),
+                          "changed": changed, "missing": missing}))
+        return 1 if changed or missing else 0
+    if manifest:
+        remove_ours(target, manifest)   # an update drops files the new version no longer has
+    files = {}
+    for rel in source_files():
+        destination = os.path.join(target, rel)
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, rel), destination)
+        files[rel] = digest(destination)
+    version = plugin_version()
+    with open(os.path.join(target, MANIFEST), "w", encoding="utf-8") as fh:
+        json.dump({"plugin": "exec-desk", "version": version, "installed": datetime.date.today().isoformat(),
+                   "note": "Written by exec-desk scripts/install_project.py. Update or remove it with that script.",
+                   "files": files}, fh, indent=2)
+        fh.write("\n")
+    print(json.dumps({"path": target, "version": version, "files": len(files),
+                      "next": "commit %s; in an open session run /reload-plugins" % TARGET.replace(os.sep, "/")}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

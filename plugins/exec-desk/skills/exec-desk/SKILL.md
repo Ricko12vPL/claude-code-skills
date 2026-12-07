@@ -1,11 +1,20 @@
 ---
 name: exec-desk
-description: Use when someone needs a business or project decision examined from several executive angles - whether to build, ship, price, hire, cut, pivot or stop something; when they ask for a CEO, COO, CFO, CTO or board view; when they want runway, unit economics, break-even or return on equity calculated; when they want a decision recorded with an owner and a review date, or past decisions scored; or when they ask to set up an executive desk for a project. Triggers - "should we", "is it worth", "what would a CFO say", "board review", "decision log", "runway", "pre-mortem", "PR/FAQ".
+description: Use when someone needs a business or project decision examined from several executive angles - whether to build, ship, price, hire, cut, pivot or stop something; when they ask for a CEO, COO, CFO, CTO or board view; when they want runway, unit economics, break-even or return on equity calculated; when they want a decision recorded with an owner and a review date, or past decisions scored; when they ask for a morning brief, a weekly or monthly review, what is waiting for them, or to schedule what the desk does on its own; or when they ask to set up an executive desk for a project. Triggers - "should we", "is it worth", "what would a CFO say", "board review", "decision log", "runway", "pre-mortem", "PR/FAQ", "morning brief", "what did I miss", "inbox".
 ---
 
 # Exec Desk
 
-Four roles examine a decision independently, an independent board attacks the result, and a person decides. Every decision is logged with what is expected to happen and when to check, so the desk and each role can be scored later.
+Four roles examine a decision independently, an independent board attacks the result, and a person decides. Every decision is logged with what is expected to happen and when to check, so the desk and each role can be scored later. Between conversations the desk keeps watch through routines, leaves what needs a person in an inbox, and can prepare reversible work as a draft.
+
+## Where you are running
+
+| Where | What you have | What to do differently |
+|---|---|---|
+| Claude Code, in a project with `.exec/` | agents, hooks, scripts, the project's files | nothing; follow the loop |
+| A scheduled run that opens with `[exec-desk routine: <id>]` | the same, with nobody attending | follow `references/routines/_shared.md` and the routine's playbook; never the loop below |
+| The Claude app's tasks with the project's files | agents and scripts; hooks where the app runs them | follow the loop; check memos yourself with `memo.py` if nothing bounces them |
+| A chat with no project files | this skill's text and scripts only: no agents, no hooks, no `.exec/` | write each role's memo yourself, one at a time, then the board's; give the decision as text, with the exact `decisions.py add` command for the operator to run in the project. Do not say anything was logged, guarded or scheduled |
 
 ## Sort the request first
 
@@ -43,12 +52,23 @@ Skip roles that have nothing to say: a naming question does not need a CFO memo.
 | `scripts/decisions.py` | `add`, `list`, `close`, `review-due`, `verify`, `score` on `.exec/decisions.jsonl` |
 | `scripts/memo.py` | `validate` a role memo, or a board memo with `--kind board`, against the fixed format |
 | `scripts/trace.py` | `mark` the start and end of a run; `stats` and `show` on `.exec/trace.jsonl` |
+| `scripts/routines.py` | `init`, `list`, `add`, `set`, `remove`, `timezone`, `prompt`, `plan`, `begin`, `end` on `.exec/routines.json` |
+| `scripts/inbox.py` | `add`, `list`, `resolve`, `count` on `.exec/inbox.jsonl`: what waits for the operator |
 
 Example: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/finance.py" runway --cash 120000 --monthly-burn 20000`.
 
 ## Working beside the main session
 
-The desk can run as its own session: `claude --agent exec-desk:desk`, or `exd` once `/exec-desk:setup` has installed the launcher. The two sessions share only the `.exec/` directory. In a project that has one (it is created by `/exec-desk:init`), the plugin's hooks hold an irreversible action in any session until a logged decision covers it; `.exec/config.json` sets the mode (`ask`, `note`, `block`, `off`) and project-specific rules.
+The desk can run as its own session: `claude --agent exec-desk:desk`, or `exd` once `/exec-desk:setup` has installed the launcher (`exd -r` also makes that session reachable from the Claude app). The two sessions share only the `.exec/` directory. In a project that has one (it is created by `/exec-desk:init`), the plugin's hooks hold an irreversible action in any session until a logged decision covers it; `.exec/config.json` sets the mode (`ask`, `note`, `block`, `off`) and project-specific rules.
+
+## What the desk does on its own
+
+- **Routines** (`/exec-desk:routines`): scheduled runs with nobody attending: decisions due for review, a morning brief, a weekly operating review, a monthly finance review, and routines the operator adds. Claude Code runs the schedule; a run writes a brief under `.exec/briefs/` and its final message is the notification.
+- **The inbox** (`/exec-desk:inbox`): what a routine or an agent could not settle alone. Only the operator resolves an item, and an approval authorises nothing until a decision covers the action.
+- **Prepared work**: the desk dispatches `exec-desk:staff` with a brief; staff works in a git worktree under `.exec/work/` and opens a draft pull request. Merging, deploying and sending stay with the operator.
+- **In the repository** (`/exec-desk:embed`): the desk's files copied to `.claude/skills/exec-desk/`, so teammates and cloud runs get the same team.
+
+A routine run and the desk's agents are refused every irreversible action, covered or not; see `references/process.md`.
 
 ## References
 
@@ -56,7 +76,9 @@ The desk can run as its own session: `claude --agent exec-desk:desk`, or `exd` o
 |---|---|
 | `references/roles/_shared.md` | always: ground rules and the memo format |
 | `references/roles/ceo.md`, `coo.md`, `cfo.md`, `cto.md`, `board.md` | writing that role's memo without subagents |
-| `references/roles/desk.md` | coordinating a run yourself: sorting requests, recording, calibration |
+| `references/roles/desk.md` | coordinating a run yourself: sorting requests, recording, calibration, the inbox, prepared work |
+| `references/roles/staff.md` | preparing reversible work without the staff agent |
+| `references/routines/_shared.md` and the playbook named after the routine | running a routine, scheduled or with `/exec-desk:run` |
 | `references/adaptation.md` | the project type or stage is unclear, or the profile needs explaining |
 | `references/templates.md` | a PR/FAQ, narrative memo, decision memo, objectives, weekly review, pre-mortem or postmortem is needed |
 | `references/process.md` | setting up the weekly, monthly and quarterly rhythm, autonomy levels, or the guard configuration |

@@ -9,9 +9,10 @@ Afterwards, in any project where the exec-desk plugin is enabled:
 
   exd                   talk to the desk in this terminal
   exd -s                open the desk in a tmux pane beside this one
+  exd -r                also reach this desk session from the Claude app or claude.ai/code (Remote Control)
   exd "should we ...?"  start with a question
 
-The launcher is four lines of shell around `claude --agent exec-desk:desk`. This script never
+The launcher is a few lines of shell around `claude --agent exec-desk:desk`. This script never
 replaces a file it did not write.
 """
 import argparse, json, os, re, sys
@@ -21,8 +22,13 @@ TEMPLATE = """#!/bin/sh
 %s - written by the exec-desk plugin (scripts/install_launcher.py). Delete this file to remove it.
 #   {name}             talk to the desk in this terminal
 #   {name} -s          open the desk in a tmux pane beside this one (this terminal when not in tmux)
+#   {name} -r          also reach this desk session from the Claude app or claude.ai/code (Remote Control)
 #   {name} "question"  start with a question
 AGENT="exec-desk:desk"
+if [ "$1" = "-r" ]; then
+  shift
+  exec claude --agent "$AGENT" --remote-control "Exec Desk" "$@"
+fi
 if [ "$1" = "-s" ]; then
   shift
   if [ -n "$TMUX" ] && command -v tmux >/dev/null 2>&1; then

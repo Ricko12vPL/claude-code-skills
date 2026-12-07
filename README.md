@@ -3,7 +3,7 @@
 Two Claude Code plugins in one marketplace:
 
 - **`quant-skills`**: ten Skills for quantitative finance, AI engineering, Python, software engineering and machine learning, in the [Agent Skills](https://agentskills.io/specification) format. They also work on claude.ai and through the API.
-- **`exec-desk`**: an executive desk that runs beside your working session. A coordinator, four role agents and an independent board examine a decision, a guard holds irreversible actions until a logged decision covers them, and every decision is scored on how it turned out.
+- **`exec-desk`**: an executive desk that runs beside your working session and keeps watch when you are away. A coordinator, four role agents and an independent board examine a decision; routines run on a schedule and leave what needs you in an inbox; a staff agent prepares draft pull requests; a guard holds irreversible actions until a logged decision covers them; and every decision is scored on how it turned out.
 
 ## Skills
 
@@ -85,7 +85,7 @@ A Skill can also be called by name, for example `/hedge-fund-blueprint` (after a
 
 ## Exec Desk
 
-An executive desk for any project. It runs in its own terminal beside the session where you build the product. A coordinator takes your question, four role agents (CEO, COO, CFO, CTO) write independent position memos, an independent board challenges them, and you decide. Every decision goes into a log with an owner, an expected outcome and a review date, so the desk and each role can be scored later on how things turned out. The desk adapts to the project it is enabled in.
+An executive desk for any project. It runs in its own terminal beside the session where you build the product. A coordinator takes your question, four role agents (CEO, COO, CFO, CTO) write independent position memos, an independent board challenges them, and you decide. Every decision goes into a log with an owner, an expected outcome and a review date, so the desk and each role can be scored later on how things turned out. Between conversations it runs routines on a schedule, under your own Claude subscription, and can prepare reversible work as a draft. The desk adapts to the project it is enabled in.
 
 Install it into one project, from that project's directory:
 
@@ -99,19 +99,24 @@ Then, once, in a Claude Code session in that project:
 ```
 /exec-desk:init      # profile the project and confirm it; creates .exec/
 /exec-desk:setup     # install the three-letter launcher, exd
+/exec-desk:embed     # optional: copy the whole desk into the repository
+/exec-desk:routines  # optional: schedule what the desk does on its own
 ```
 
-From then on, open a second terminal in the project and type `exd`.
+From then on, open a second terminal in the project and type `exd`. `exd -r` also makes that session reachable from the Claude app.
 
 What it does beyond giving advice:
 
 - **Holds irreversible actions.** In a project with a `.exec/` directory, a guard recognises common irreversible commands by pattern: production deploys, pushes to main, migrations run with Supabase, Prisma or Alembic, recursive deletes. In its default mode, `ask`, it stops such a command for your confirmation unless an open decision in the log covers it. The other modes are `note` (remark on it and let it through), `block` (refuse it) and `off`. Recording an authorisation asks you first, except when the guard is off.
 - **Has limits you should know.** A command the patterns do not recognise is not held: a project's own deploy script, or `python manage.py migrate`, passes until you add a rule for it in `.exec/config.json`. A session that was already open when the plugin was installed has no guard until it runs `/reload-plugins` or restarts. See "Limits worth knowing" in the [architecture notes](plugins/exec-desk/docs/ARCHITECTURE.md).
-- **Confines its own agents.** The desk's agents advise. Their file tools write only under `.exec/` and the agent-memory directories of the project and the user, and their shell runs only the desk's scripts and read-only commands. A hook enforces this, not a prompt.
+- **Works while you are away.** Routines are scheduled tasks of Claude Code, in the cloud or on your computer: decisions due for review, a morning brief, a weekly operating review, a monthly finance review, and routines you write yourself. A run writes a brief, files what needs you in an inbox and ends with a short message that reaches you as a notification. In an unattended run the guard refuses, rather than asks about, anything irreversible, any entry in the decision log and any answer to an inbox item.
+- **Prepares, never ships.** Ask for a change and the staff agent makes it in its own git worktree, on its own branch, and opens a draft pull request. It cannot touch your checkout, the default branch, or files that run by themselves. Merging, deploying and sending stay with you.
+- **Travels with the repository.** `/exec-desk:embed` copies the desk into `.claude/skills/exec-desk/`, so teammates and scheduled runs on a fresh clone get the same team at the same version. Turned on for your Claude account, the same plugin also loads in the Claude app.
+- **Confines its own agents.** The advisers' file tools write only under `.exec/` and the agent-memory directories of the project and the user, and their shell runs only the desk's scripts and read-only commands. A hook enforces this, not a prompt.
 - **Checks its own output.** Every memo must keep a fixed format with a confidence and a source on each reason; a memo that breaks it is sent back once.
 - **Keeps score.** The decision log is append-only and hash-chained. When you close a decision with its outcome, the log computes a Brier score for the log and for each role.
 
-What it is not: a hosted, always-on agent. It runs on your machine, only while a Claude Code session is open, and it has no computer or accounts of its own. It needs `python3` (3.9 or newer) on the PATH.
+What it is not: a hosted agent with a computer and accounts of its own. No process stays awake: Claude Code starts each routine, at most once an hour in the cloud, and a run cannot drive a browser or sign in anywhere. It reaches outside services only through the connectors you include in a scheduled task. Scheduled runs in the cloud and in the desktop app have not been verified end to end in this release; see the changelog. It needs `python3` (3.9 or newer) on the PATH.
 
 Details: [plugins/exec-desk/README.md](plugins/exec-desk/README.md). Design: [plugins/exec-desk/docs/ARCHITECTURE.md](plugins/exec-desk/docs/ARCHITECTURE.md). Threat model: [plugins/exec-desk/SECURITY.md](plugins/exec-desk/SECURITY.md). Exec Desk is released under the MIT licence.
 

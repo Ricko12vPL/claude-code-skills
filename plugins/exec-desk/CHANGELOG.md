@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0
+
+The desk works when nobody is looking, and prepares work without ever acting irreversibly.
+
+Added
+- Routines: `.exec/routines.json` lists what the desk does on its own. Four ship with it (decisions due for review, a morning brief, a weekly operating review, a monthly finance review) and the operator adds, changes and removes them freely. `routines.py` keeps the list and writes each prompt; `/exec-desk:routines` creates the matching scheduled tasks in Claude Code (cloud, desktop or `/loop`), which run under the operator's subscription.
+- Playbooks for unattended runs in `references/routines/`: one set of rules for every run and one playbook per built-in routine.
+- The inbox: `inbox.py` and `/exec-desk:inbox`. Routines and agents file approvals, reviews, drafts, briefs and notes; only the operator resolves them.
+- A `staff` agent that prepares reversible work from a brief: a change in its own git worktree under `.exec/work/`, on a branch named `exec/<name>`, and a draft pull request. Its report has a fixed format and is checked like a memo.
+- A `UserPromptSubmit` hook that recognises a routine run by the first line of its prompt and marks the session as unattended.
+- `/exec-desk:embed` and `scripts/install_project.py`: the whole desk copied into `.claude/skills/exec-desk/` in a repository, with a manifest of hashes, an update, a check and an uninstall.
+- `/exec-desk:run <id>` to run a routine attended; `exd -r` to reach the desk session from the Claude app through Remote Control.
+- Three behaviour cases: a routine proposes and records nothing, a routine refuses the irreversible, staff prepares a draft.
+
+Changed
+- The guard: in an unattended run it denies every irreversible action even when a decision covers it, every decision-log entry, every inbox answer, every change to the configuration, the logs or the run markers, connector tools that do not look like reads, and `gh` comments, reviews, issues and non-draft pull requests. The desk's advisers can no longer write into staff worktrees or run markers. Scripts in an embedded copy of the desk count as the desk's own.
+- `.exec/` is now meant to be committed, with `.exec/.gitignore` keeping the trace, lock files, worktrees and run markers out.
+- The session band also shows what waits in the inbox and how many routines are on.
+- The skill says how to behave in each place it can load: a project session, a scheduled run, the Claude app's tasks, and a chat without project files.
+
+Not verified in this release: a scheduled run in the cloud or the desktop app, whether a cloud run loads the hooks of an embedded plugin, Remote Control with `--agent`, and the three new behaviour cases, which call the model.
+
 ## 0.2.0
 
 The desk becomes a separate assistant that runs beside the working session.

@@ -1,0 +1,510 @@
+"""0.3.0: routines, the operator's inbox, unattended runs, the staff agent, and the desk embedded in a repository."""
+import json, os, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "skills", "exec-desk", "scripts")
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
+sys.path.insert(0, SCRIPTS)
+import decisions, guard, session  # noqa: E402
+
+TODAY = "2026-12-07"
+BUILT_IN = ["review-due", "morning-brief", "weekly-review", "finance-review"]
+
+
+def script(name):
+    return os.path.join(SCRIPTS, name)
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def read_lines(path):
+    with open(path, encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def covering_decision():
+    return {"type": "decision", "id": "D-0001", "date": TODAY, "title": "Ship", "decision": "Deploy v2", "owner": "ana",
+            "proposed_by": "cto", "reversible": False, "expected": "No rollback within a week", "confidence": 0.8,
+            "review": "2026-12-14", "covers": ["deploy-prod"], "valid_until": "2026-12-31", "dissent": []}
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = os.path.realpath(self.tmp.name)
+        os.makedirs(os.path.join(self.dir, ".exec"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_script(self, name, *args, env=None):
+        out = subprocess.run([sys.executable, script(name), *args], capture_output=True, text=True, cwd=self.dir,
+                             env=dict(os.environ, **(env or {})))
+        return out.returncode, out.stdout.strip(), out.stderr.strip()
+
+    def ok(self, name, *args, env=None):
+        code, out, err = self.run_script(name, *args, env=env)
+        self.assertEqual(code, 0, err or out)
+        try:
+            return json.loads(out)
+        except ValueError:
+            return out   # the prompt command prints text, everything else prints JSON
+
+    def config(self, **values):
+        with open(os.path.join(self.dir, ".exec", "config.json"), "w", encoding="utf-8") as fh:
+            json.dump(values, fh)
+
+    def payload(self, tool="Bash", tool_input=None, command=None, **extra):
+        if command is not None:
+            tool_input = {"command": command}
+        return {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": self.dir, "session_id": "s1",
+                "tool_input": tool_input if tool_input is not None else {"command": "vercel deploy --prod"}, **extra}
+
+    def decide(self, env=None, **kwargs):
+        return guard.decide(self.payload(**kwargs), self.dir, TODAY, env=env or {})
+
+    def verdict(self, env=None, **kwargs):
+        out = self.decide(env=env, **kwargs)
+        return None if out is None else out["hookSpecificOutput"].get("permissionDecision")
+
+
+class Routines(Project):
+    def test_init_writes_the_four_built_in_routines_once(self):
+        self.ok("routines.py", "init", "--timezone", "Europe/Warsaw")
+        rows = self.ok("routines.py", "list")
+        self.assertEqual([r["id"] for r in rows], BUILT_IN)
+        self.assertTrue(all(r["enabled"] and r["where"] == "cloud" and r["problem"] is None for r in rows))
+        self.ok("routines.py", "set", "--id", "morning-brief", "--cron", "5 6 * * 1-5")
+        self.ok("routines.py", "init", "--timezone", "UTC")   # a second init keeps what the operator changed
+        stored = read_json(os.path.join(self.dir, ".exec", "routines.json"))
+        self.assertEqual(stored["timezone"], "Europe/Warsaw")
+        self.assertEqual([r["cron"] for r in stored["routines"] if r["id"] == "morning-brief"], ["5 6 * * 1-5"])
+
+    def test_the_operator_adds_changes_and_removes_routines(self):
+        self.ok("routines.py", "init")
+        self.ok("routines.py", "add", "--id", "churn-watch", "--title", "Churn watch", "--cron", "17 8 * * 1",
+                "--prompt", "List customers who cancelled last week and what they said.")
+        self.ok("routines.py", "set", "--id", "finance-review", "--enabled", "no")
+        self.ok("routines.py", "remove", "--id", "weekly-review")
+        rows = {r["id"]: r for r in self.ok("routines.py", "list")}
+        self.assertEqual(sorted(rows), ["churn-watch", "finance-review", "morning-brief", "review-due"])
+        self.assertFalse(rows["finance-review"]["enabled"])
+        self.assertEqual(rows["churn-watch"]["prompt"], "List customers who cancelled last week and what they said.")
+        self.assertEqual([p["id"] for p in self.ok("routines.py", "plan")], ["review-due", "morning-brief", "churn-watch"])
+
+    def test_bad_input_is_refused_with_a_reason(self):
+        self.ok("routines.py", "init")
+        cases = [("add", "--id", "review-due", "--title", "Again", "--cron", "1 1 * * *", "--prompt", "x"),      # duplicate
+                 ("add", "--id", "Bad Id", "--title", "T", "--cron", "1 1 * * *", "--prompt", "x"),
+                 ("add", "--id", "fast", "--title", "T", "--cron", "*/5 * * * *", "--prompt", "x"),              # more than hourly
+                 ("add", "--id", "fast", "--title", "T", "--cron", "0,30 * * * *", "--prompt", "x"),
+                 ("add", "--id", "short", "--title", "T", "--cron", "1 1 * *", "--prompt", "x"),
+                 ("add", "--id", "words", "--title", "T", "--cron", "1 1 * * mon", "--prompt", "x"),
+                 ("add", "--id", "empty", "--title", "T", "--cron", "1 1 * * *"),                                # neither playbook nor prompt
+                 ("add", "--id", "nobook", "--title", "T", "--cron", "1 1 * * *", "--playbook", "no-such-playbook"),
+                 ("add", "--id", "two-lines", "--title", "A\nB", "--cron", "1 1 * * *", "--prompt", "x"),
+                 ("set", "--id", "no-such", "--enabled", "no"), ("remove", "--id", "no-such"),
+                 ("timezone", "Not/A Zone!")]
+        for args in cases:
+            code, out, err = self.run_script("routines.py", *args)
+            self.assertEqual(code, 2, args)
+            self.assertTrue(err, args)
+        self.assertEqual(len(self.ok("routines.py", "list")), 4)
+
+    def test_a_routine_inside_one_session_may_run_more_often_than_hourly(self):
+        self.ok("routines.py", "init")
+        self.ok("routines.py", "add", "--id", "ci-watch", "--title", "CI watch", "--cron", "*/10 * * * *", "--where", "session",
+                "--prompt", "Check whether CI on main is red.")
+        self.assertIsNone({r["id"]: r for r in self.ok("routines.py", "list")}["ci-watch"]["problem"])
+
+    def test_the_prompt_is_self_contained_and_marked(self):
+        self.ok("routines.py", "init", "--timezone", "Europe/Warsaw")
+        text = self.ok("routines.py", "prompt", "--id", "morning-brief", "--root", ".claude/skills/exec-desk")
+        self.assertTrue(text.startswith("[exec-desk routine: morning-brief]\n"))
+        for needle in (".claude/skills/exec-desk/skills/exec-desk/references/routines/_shared.md",
+                       ".claude/skills/exec-desk/skills/exec-desk/references/routines/morning-brief.md",
+                       ".claude/skills/exec-desk/skills/exec-desk/scripts/routines.py", "begin --id morning-brief", "Nobody"):
+            self.assertIn(needle, text)
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "skills", "exec-desk", "references", "routines", "_shared.md")))
+        for name in BUILT_IN:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "skills", "exec-desk", "references", "routines", name + ".md")), name)
+
+    def test_a_custom_prompt_is_passed_as_the_operator_s_task(self):
+        self.ok("routines.py", "init")
+        self.ok("routines.py", "add", "--id", "churn-watch", "--title", "Churn watch", "--cron", "17 8 * * 1",
+                "--prompt", "List customers who cancelled last week.")
+        text = self.ok("routines.py", "prompt", "--id", "churn-watch", "--root", ".claude/skills/exec-desk")
+        self.assertIn("List customers who cancelled last week.", text)
+        self.assertIn("_shared.md", text)
+        self.assertNotIn("routines/churn-watch.md", text)
+
+    def test_without_the_desk_in_the_repository_the_prompt_says_how_to_find_it(self):
+        self.ok("routines.py", "init")
+        text = self.ok("routines.py", "prompt", "--id", "review-due")
+        self.assertIn("exec-desk skill", text)
+        plan = self.ok("routines.py", "plan")
+        self.assertFalse(plan[0]["embedded"])
+        self.assertIn("embed", plan[0]["warning"])
+
+    def test_the_plan_names_each_scheduled_task_and_carries_the_time_zone(self):
+        self.ok("routines.py", "init", "--timezone", "Europe/Warsaw")
+        os.makedirs(os.path.join(self.dir, ".claude", "skills", "exec-desk", ".claude-plugin"))
+        with open(os.path.join(self.dir, ".claude", "skills", "exec-desk", ".claude-plugin", "plugin.json"), "w") as fh:
+            fh.write("{}")
+        plan = self.ok("routines.py", "plan")
+        first = plan[0]
+        self.assertEqual(first["name"], "Exec Desk: Decisions due for review")
+        self.assertRegex(first["cron"], r"^CRON_TZ=Europe/Warsaw \d+ \d+ \* \* \*$")
+        self.assertTrue(first["embedded"])
+        self.assertIsNone(first["warning"])
+        self.assertIn(".claude/skills/exec-desk/skills/exec-desk/references/routines/review-due.md", first["prompt"])
+        for row in plan:   # schedules avoid the top of the hour, where runs start late
+            self.assertNotIn(row["cron"].split()[1], ("0", "30"), row["id"])
+
+    def test_begin_marks_the_run_and_the_trace(self):
+        self.ok("routines.py", "init")
+        out = self.ok("routines.py", "begin", "--id", "review-due", "--session", "abc-123")
+        self.assertEqual((out["routine"], out["session"]), ("review-due", "abc-123"))
+        marker = read_json(os.path.join(self.dir, ".exec", ".runs", "abc-123.json"))
+        self.assertEqual(marker["routine"], "review-due")
+        self.ok("routines.py", "end", "--id", "review-due", "--session", "abc-123")
+        events = read_lines(os.path.join(self.dir, ".exec", "trace.jsonl"))
+        self.assertEqual([e["event"] for e in events], ["routine_start", "routine_end"])
+        code, _, err = self.run_script("routines.py", "begin", "--id", "review-due", "--session", "../../etc")
+        self.assertEqual(code, 2, err)
+
+
+class Inbox(Project):
+    def test_items_get_ids_and_stay_open_until_resolved(self):
+        first = self.ok("inbox.py", "add", "--kind", "approval", "--title", "Deploy v2 to production",
+                        "--body", "CI is green on claude/v2.", "--routine", "morning-brief", "--ref", "https://example.com/pr/1")
+        second = self.ok("inbox.py", "add", "--kind", "review", "--title", "D-0004 looks like a hit", "--ref", "D-0004")
+        self.assertEqual((first["id"], second["id"]), ("I-0001", "I-0002"))
+        self.assertEqual(self.ok("inbox.py", "count"), {"open": 2, "by_kind": {"approval": 1, "review": 1}})
+        self.ok("inbox.py", "resolve", "--id", "I-0001", "--status", "approved", "--note", "go")
+        opened = self.ok("inbox.py", "list")
+        self.assertEqual([i["id"] for i in opened], ["I-0002"])
+        everything = {i["id"]: i for i in self.ok("inbox.py", "list", "--status", "all")}
+        self.assertEqual((everything["I-0001"]["status"], everything["I-0001"]["note"]), ("approved", "go"))
+
+    def test_bad_input_is_refused(self):
+        for args in (("add", "--kind", "order", "--title", "x"), ("add", "--kind", "note", "--title", ""),
+                     ("resolve", "--id", "I-0009", "--status", "done"), ("resolve", "--id", "I-0001", "--status", "maybe")):
+            self.assertEqual(self.run_script("inbox.py", *args)[0], 2, args)
+
+    def test_a_damaged_line_does_not_hide_the_rest(self):
+        self.ok("inbox.py", "add", "--kind", "note", "--title", "one")
+        with open(os.path.join(self.dir, ".exec", "inbox.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write("{not json\n")
+        self.ok("inbox.py", "add", "--kind", "note", "--title", "two")
+        self.assertEqual([i["title"] for i in self.ok("inbox.py", "list")], ["one", "two"])
+
+    def test_the_session_band_shows_what_waits_and_what_runs(self):
+        self.assertEqual(session.band_text([], TODAY), "exec-desk: 0 open decisions | 0 due for review")
+        text = session.band_text([], TODAY, inbox={"open": 2, "by_kind": {"approval": 1, "note": 1}}, routines=3)
+        self.assertEqual(text, "exec-desk: 0 open decisions | 0 due for review | inbox: 2 open (1 approval) | routines: 3 on")
+        self.ok("inbox.py", "add", "--kind", "approval", "--title", "Deploy")
+        self.ok("routines.py", "init")
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "hooks", "session.py")], input="{}", capture_output=True,
+                             text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=self.dir))
+        self.assertIn("inbox: 1 open (1 approval) | routines: 4 on | guard: ask", out.stdout)
+
+
+class Unattended(Project):
+    def mark(self, session_id="s1", routine="morning-brief"):
+        import prompt
+        return prompt.handle({"hook_event_name": "UserPromptSubmit", "session_id": session_id, "cwd": self.dir,
+                              "prompt": "[exec-desk routine: %s]\nYou are running the Exec Desk routine." % routine}, self.dir)
+
+    def test_an_ordinary_prompt_marks_nothing(self):
+        import prompt
+        self.assertIsNone(prompt.handle({"session_id": "s1", "prompt": "please run the [exec-desk routine: review-due] later"}, self.dir))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, ".exec", ".runs")))
+        self.assertEqual(self.verdict(), "ask")
+
+    def test_a_routine_prompt_marks_its_session_and_says_so(self):
+        note = self.mark()
+        self.assertIn("unattended", note)
+        self.assertEqual(guard.unattended(self.payload(), self.dir, {}), "morning-brief")
+        self.assertIsNone(guard.unattended(self.payload(session_id="other"), self.dir, {}))
+
+    def test_a_routine_run_never_performs_an_irreversible_action_even_a_covered_one(self):
+        self.mark()
+        decisions.append(os.path.join(self.dir, ".exec", "decisions.jsonl"), covering_decision())
+        self.assertEqual(self.verdict(), "deny")
+        self.assertIn("inbox.py", self.decide()["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIsNone(guard.decide(self.payload(session_id="operator"), self.dir, TODAY, env={}))   # the operator's own session
+
+    def test_a_routine_run_proposes_and_never_records_or_approves(self):
+        self.mark()
+        add = 'python3 %s add --title T --decision D --owner ana --reversible yes --expected E --confidence 0.5 --review 2027-01-01'
+        for command in (add % script("decisions.py"), "python3 %s close --id D-0001 --outcome hit" % script("decisions.py"),
+                        "python3 %s resolve --id I-0001 --status approved" % script("inbox.py"),
+                        "rm .exec/.runs/s1.json", "echo '{}' > .exec/config.json"):
+            self.assertEqual(self.verdict(command=command), "deny", command)
+        for tool_input in ({"file_path": ".exec/decisions.jsonl", "content": "{}"}, {"file_path": ".exec/.runs/s1.json", "content": "{}"},
+                           {"file_path": ".exec/inbox.jsonl", "content": "{}"}):
+            self.assertEqual(self.verdict(tool="Write", tool_input=tool_input), "deny", tool_input)
+
+    def test_a_routine_run_may_do_reversible_work(self):
+        self.mark()
+        for command in ('python3 %s add --kind approval --title "Deploy v2 to production (vercel deploy --prod)"' % script("inbox.py"),
+                        "python3 %s review-due" % script("decisions.py"), "python3 %s end --id morning-brief" % script("routines.py"),
+                        "git checkout -b claude/exec-desk-state", "git add .exec && git commit -m 'Exec Desk: morning brief'",
+                        "git push -u origin claude/exec-desk-state", "gh pr create --draft --title 'Exec Desk: state' --body x",
+                        "npm test"):
+            self.assertIsNone(self.decide(command=command), command)
+        self.assertIsNone(self.decide(tool="Write", tool_input={"file_path": ".exec/briefs/2026-12-07-morning-brief.md", "content": "x"}))
+        self.assertIsNone(self.decide(tool="Edit", tool_input={"file_path": "src/app.py", "old_string": "a", "new_string": "b"}))
+
+    def test_a_routine_run_sends_nothing_and_opens_only_drafts(self):
+        self.mark()
+        for command in ("gh pr create --title x --body y", "gh pr ready 12", "gh pr comment 12 --body hi", "gh pr review 12 --approve",
+                        "gh issue create --title x --body y", "gh issue comment 3 --body hi", "git add . && gh pr create --fill"):
+            self.assertEqual(self.verdict(command=command), "deny", command)
+        for command in ("gh pr create --draft --title x --body y", "gh pr list --state open", "gh pr view 12", "gh issue list",
+                        "gh run list --branch main"):
+            self.assertIsNone(self.decide(command=command), command)
+        self.assertIsNone(guard.decide(self.payload(command="gh pr create --title x --body y", session_id="operator"), self.dir, TODAY, env={}))
+
+    def test_a_routine_run_reads_from_connectors_and_never_writes(self):
+        self.mark()
+        reads = ("mcp__Slack__slack_read_channel", "mcp__Stripe__stripe_api_read", "mcp__Sentry__search_issues", "mcp__Vercel__get_deployment",
+                 "mcp__Vercel__list_deployments", "mcp__Notion__notion-fetch", "mcp__Gmail__search_threads", "mcp__Google_Drive__read_file_content",
+                 "mcp__claude_ai_Linear__list_issues", "mcp__Supabase__get_advisors", "mcp__Railway__get-logs", "mcp__Stripe__stripe_analytics")
+        writes = ("mcp__Slack__slack_send_message", "mcp__Gmail__send_message", "mcp__Gmail__create_draft", "mcp__Stripe__stripe_api_write",
+                  "mcp__Notion__notion-create-pages", "mcp__Supabase__execute_sql", "mcp__Vercel__get_or_create_drive", "mcp__Sentry__update_issue",
+                  "mcp__Google_Calendar__create_event", "mcp__Railway__redeploy", "mcp__PayPal__send_invoice", "mcp__Gmail__trash_thread",
+                  "mcp__Unknown__frobnicate", "mcp__Slack__slack_schedule_message")
+        for tool in reads:
+            self.assertIsNone(self.decide(tool=tool, tool_input={}), tool)
+        for tool in writes:
+            self.assertEqual(self.verdict(tool=tool, tool_input={}), "deny", tool)
+        self.assertIn("unattended_tools", self.decide(tool="mcp__Slack__slack_send_message", tool_input={})["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIsNone(guard.decide(self.payload(tool="mcp__Slack__slack_send_message", tool_input={}, session_id="operator"), self.dir, TODAY, env={}))
+        self.config(unattended_tools=["^mcp__Supabase__execute_sql$", "(", 7])
+        self.assertIsNone(self.decide(tool="mcp__Supabase__execute_sql", tool_input={"query": "select 1"}))
+        self.assertEqual(self.verdict(tool="mcp__Slack__slack_send_message", tool_input={}), "deny")
+
+    def test_the_refusal_is_traced(self):
+        self.mark()
+        self.decide()
+        events = read_lines(os.path.join(self.dir, ".exec", "trace.jsonl"))
+        self.assertEqual((events[-1]["event"], events[-1]["data"]["action"], events[-1]["data"]["routine"]),
+                         ("guard", "refused", "morning-brief"))
+
+    def test_the_operator_can_choose_to_be_asked_instead(self):
+        self.mark()
+        self.config(unattended="ask")
+        self.assertEqual(self.verdict(), "ask")
+
+    def test_a_run_that_only_marked_itself_counts_in_the_cloud(self):
+        subprocess.run([sys.executable, script("routines.py"), "init"], cwd=self.dir, capture_output=True)
+        code, out, err = self.run_script("routines.py", "begin", "--id", "review-due", env={"CLAUDE_CODE_SESSION_ID": "", "CLAUDE_SESSION_ID": ""})
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(json.loads(out)["session"])
+        self.assertEqual(self.verdict(env={"CLAUDE_CODE_REMOTE": "true"}), "deny")
+        self.assertEqual(self.verdict(env={}), "ask")   # on the operator's own machine an unnamed marker binds nobody
+        self.assertEqual(self.verdict(env={"EXEC_DESK_UNATTENDED": "1"}), "deny")
+
+    def test_the_prompt_hook_speaks_json_and_stays_quiet_elsewhere(self):
+        hook = os.path.join(ROOT, "hooks", "prompt.py")
+        payload = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s9", "prompt": "[exec-desk routine: review-due]\nGo."})
+        out = subprocess.run([sys.executable, hook], input=payload, capture_output=True, text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=self.dir))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        with tempfile.TemporaryDirectory() as bare:
+            quiet = subprocess.run([sys.executable, hook], input=payload, capture_output=True, text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=bare))
+            self.assertEqual((quiet.returncode, quiet.stdout), (0, ""))
+        for junk in ("", "[]", "{not json"):
+            self.assertEqual(subprocess.run([sys.executable, hook], input=junk, capture_output=True, text=True).returncode, 0)
+
+
+class Staff(Project):
+    AGENT = "exec-desk:staff"
+
+    def bash(self, command, agent=None, cwd=None):
+        payload = self.payload(command=command, agent_type=agent or self.AGENT)
+        if cwd:
+            payload["cwd"] = os.path.join(self.dir, cwd)
+        out = guard.decide(payload, self.dir, TODAY, env={})
+        return None if out is None else out["hookSpecificOutput"]["permissionDecision"]
+
+    def write(self, path, agent=None):
+        return self.verdict(tool="Write", tool_input={"file_path": path, "content": "x"}, agent_type=agent or self.AGENT)
+
+    def test_staff_is_a_desk_agent(self):
+        self.assertEqual(guard.role_of("exec-desk:staff"), "staff")
+        self.assertIsNone(guard.role_of("staff"))
+
+    def test_staff_works_in_its_own_worktree_on_its_own_branch(self):
+        for command in ("git worktree add .exec/work/pricing-page -b exec/pricing-page", "git worktree list",
+                        "mkdir -p .exec/work/pricing-page/docs", "git -C .exec/work/pricing-page add -A",
+                        "git -C .exec/work/pricing-page commit -m 'Draft the pricing page'",
+                        "git -C .exec/work/pricing-page push -u origin exec/pricing-page",
+                        "gh pr create --draft --head exec/pricing-page --title 'Pricing page' --body 'Draft for review'",
+                        "gh pr view 12", "git -C .exec/work/pricing-page status", "git worktree remove .exec/work/pricing-page",
+                        "python3 %s add --kind draft --title 'Pricing page draft' --ref https://example.com/pr/12" % script("inbox.py")):
+            self.assertIsNone(self.bash(command), command)
+        self.assertIsNone(self.bash("git add -A && git commit -m x", cwd=".exec/work/pricing-page"))
+        self.assertIsNone(self.write(".exec/work/pricing-page/src/pricing.tsx"))
+
+    def test_staff_never_touches_the_operator_s_checkout_or_main(self):
+        for command in ("git add -A", "git commit -m x", "git push origin exec/pricing-page", "git worktree add ../elsewhere -b exec/x",
+                        "git worktree add .exec/work/x -b main", "git worktree add .exec/work/x -b feature/x", "git worktree add .exec/work/x",
+                        "git -C .exec/work/x push origin main", "git -C .exec/work/x push origin exec/x:main",
+                        "git -C .exec/work/x push --force origin exec/x", "git -C .exec/work/x push", "git -C src add -A",
+                        "git -C .exec/work/x push origin feature/x", "git -C .exec/work/x push origin HEAD",
+                        "git -C .exec/work/x push upstream exec/x", "GIT_DIR=/tmp/elsewhere git -C .exec/work/x add -A",
+                        "GIT_SSH_COMMAND=id git -C .exec/work/x push -u origin exec/x",
+                        "git -c core.hooksPath=/tmp/h -C .exec/work/x commit -m x", "git -C .exec/work/x commit -m x --no-verify",
+                        "gh pr create --title x --body y", "gh pr merge 12", "gh pr ready 12", "gh release create v1",
+                        "git worktree remove --force .exec/work/x", "mkdir -p src/new", "npm test", "rm -rf .exec/work/x"):
+            self.assertEqual(self.bash(command), "deny", command)
+        for path in ("src/app.py", "README.md", ".exec/work/../config.json", ".exec/config.json", ".exec/decisions.jsonl"):
+            self.assertEqual(self.write(path), "deny", path)
+
+    def test_staff_cannot_change_what_runs_automatically(self):
+        for path in (".exec/work/x/.github/workflows/ci.yml", ".exec/work/x/.claude/settings.json", ".exec/work/x/.exec/config.json",
+                     ".exec/work/x/.exec/decisions.jsonl", ".exec/work/x/.git", ".exec/work/x/.husky/pre-commit",
+                     ".exec/work/x/.git/hooks/pre-commit"):
+            self.assertEqual(self.write(path), "deny", path)
+
+    def test_the_operator_can_allow_staff_more_commands(self):
+        self.config(staff_commands=["npm test", "pytest"])
+        self.assertIsNone(self.bash("npm test -- --run", cwd=".exec/work/x"))
+        self.assertEqual(self.bash("npm publish"), "deny")
+        self.assertEqual(self.bash("npm test", agent="exec-desk:cfo"), "deny")   # the allowance is for staff only
+
+    def test_advisers_do_not_write_in_a_worktree_or_the_run_markers(self):
+        for agent in ("exec-desk:desk", "exec-desk:cto"):
+            self.assertEqual(self.write(".exec/work/x/src/app.py", agent=agent), "deny", agent)
+            self.assertEqual(self.write(".exec/.runs/s1.json", agent=agent), "deny", agent)
+            self.assertEqual(self.bash("git worktree add .exec/work/x -b exec/x", agent=agent), "deny", agent)
+        self.assertIsNone(self.write(".exec/briefs/2026-12-07.md", agent="exec-desk:desk"))
+
+    REPORT = ("BRIEF: Draft the pricing page\nDONE: A new page at src/pricing.tsx\nBRANCH: exec/pricing-page in .exec/work/pricing-page\n"
+              "PULL REQUEST: none, the repository has no remote\nFILES: src/pricing.tsx\nCHECKS NOT RUN: tests, build\n"
+              "NOT DONE: nothing\nFOR THE OPERATOR: read src/pricing.tsx first\n")
+
+    def test_a_staff_report_must_say_what_was_not_checked(self):
+        import memo, observe
+        self.assertEqual(memo.validate(self.REPORT, kind="staff"), [])
+        thin = self.REPORT.replace("CHECKS NOT RUN: tests, build\n", "").replace("DONE: A new page at src/pricing.tsx", "DONE:")
+        self.assertEqual(memo.validate(thin, kind="staff"), ["missing section: CHECKS NOT RUN", "DONE is empty"])
+        self.assertEqual(memo.validate("All done, looks great!", kind="staff")[0], "missing section: BRIEF")
+        stop = {"hook_event_name": "SubagentStop", "agent_type": self.AGENT, "agent_id": "a1", "session_id": "s1"}
+        observe.handle(dict(stop, hook_event_name="SubagentStart"), self.dir)
+        code, message = observe.handle(dict(stop, last_assistant_message="All done, looks great!"), self.dir)
+        self.assertEqual(code, 2)
+        self.assertIn("CHECKS NOT RUN", message)
+        self.assertEqual(observe.handle(dict(stop, last_assistant_message=self.REPORT), self.dir), (0, ""))
+
+    def test_resolving_an_inbox_item_is_the_operator_s_call(self):
+        resolve = "python3 %s resolve --id I-0001 --status approved" % script("inbox.py")
+        self.assertEqual(self.bash(resolve, agent="exec-desk:desk"), "ask")
+        self.assertEqual(self.bash(resolve, agent="exec-desk:staff"), "deny")
+        self.assertEqual(self.bash(resolve, agent="exec-desk:cfo"), "deny")
+        self.assertIsNone(guard.decide(self.payload(command=resolve), self.dir, TODAY, env={}))
+        self.assertEqual(self.write(".exec/inbox.jsonl", agent="exec-desk:desk"), "deny")
+
+
+class Embed(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = os.path.realpath(self.tmp.name)
+        self.target = os.path.join(self.dir, ".claude", "skills", "exec-desk")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def embed(self, *args):
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "install_project.py"), "--project", self.dir, *args],
+                             capture_output=True, text=True)
+        return out.returncode, out.stdout.strip(), out.stderr.strip()
+
+    def test_the_whole_team_lands_in_the_repository(self):
+        code, out, err = self.embed()
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        manifest = read_json(os.path.join(ROOT, ".claude-plugin", "plugin.json"))
+        self.assertEqual((report["version"], report["path"]), (manifest["version"], self.target))
+        for rel in (".claude-plugin/plugin.json", "agents/desk.md", "agents/staff.md", "commands/routines.md", "hooks/hooks.json",
+                    "hooks/guard.py", "skills/exec-desk/SKILL.md", "skills/exec-desk/scripts/routines.py",
+                    "skills/exec-desk/references/routines/_shared.md", "scripts/install_launcher.py", "LICENSE", "EMBEDDED.json"):
+            self.assertTrue(os.path.exists(os.path.join(self.target, rel)), rel)
+        for rel in ("tests", "evals", "docs", "tools", "Makefile"):
+            self.assertFalse(os.path.exists(os.path.join(self.target, rel)), rel)
+        self.assertFalse([p for _, _, names in os.walk(self.target) for p in names if p.endswith(".pyc")])
+        self.assertEqual(self.embed("--check")[0], 0)
+
+    def test_the_embedded_copy_works_on_its_own(self):
+        self.embed()
+        os.makedirs(os.path.join(self.dir, ".exec"))
+        payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.dir, "session_id": "s1",
+                              "tool_input": {"command": "vercel deploy --prod"}})
+        out = subprocess.run([sys.executable, os.path.join(self.target, "hooks", "guard.py")], input=payload, capture_output=True,
+                             text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=self.dir))
+        self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
+        plan = subprocess.run([sys.executable, os.path.join(self.target, "skills", "exec-desk", "scripts", "routines.py"), "init"],
+                              cwd=self.dir, capture_output=True, text=True)
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        text = subprocess.run([sys.executable, os.path.join(self.target, "skills", "exec-desk", "scripts", "routines.py"), "prompt",
+                               "--id", "review-due"], cwd=self.dir, capture_output=True, text=True).stdout
+        self.assertIn(".claude/skills/exec-desk/skills/exec-desk/references/routines/review-due.md", text)
+
+    def test_the_installed_guard_trusts_the_embedded_scripts(self):
+        self.embed()
+        os.makedirs(os.path.join(self.dir, ".exec"))
+        command = 'python3 .claude/skills/exec-desk/skills/exec-desk/scripts/inbox.py add --kind approval --title "vercel deploy --prod"'
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.dir, "session_id": "s1",
+                   "agent_type": "exec-desk:desk", "tool_input": {"command": command}}
+        self.assertIsNone(guard.decide(payload, self.dir, TODAY, env={}))
+
+    def test_drift_is_reported_and_an_update_repairs_it(self):
+        self.embed()
+        with open(os.path.join(self.target, "hooks", "guard.py"), "a", encoding="utf-8") as fh:
+            fh.write("\n# local change\n")
+        os.remove(os.path.join(self.target, "agents", "cfo.md"))
+        code, out, _ = self.embed("--check")
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        self.assertEqual((report["changed"], report["missing"]), (["hooks/guard.py"], ["agents/cfo.md"]))
+        self.assertEqual(self.embed()[0], 0)
+        self.assertEqual(self.embed("--check")[0], 0)
+
+    def test_a_directory_it_did_not_write_is_never_replaced(self):
+        os.makedirs(self.target)
+        with open(os.path.join(self.target, "SKILL.md"), "w", encoding="utf-8") as fh:
+            fh.write("someone else's skill\n")
+        code, _, err = self.embed()
+        self.assertEqual(code, 2)
+        self.assertIn("was not written by exec-desk", err)
+        self.assertEqual(read_text(os.path.join(self.target, "SKILL.md")), "someone else's skill\n")
+
+    def test_uninstall_removes_only_what_it_wrote(self):
+        self.embed()
+        with open(os.path.join(self.target, "NOTES.md"), "w", encoding="utf-8") as fh:
+            fh.write("mine\n")
+        self.assertEqual(self.embed("--uninstall")[0], 0)
+        self.assertEqual(os.listdir(self.target), ["NOTES.md"])
+        self.assertEqual(self.embed("--uninstall")[0], 0)   # nothing left of ours: still not an error
+
+    def test_the_project_must_exist_and_symlinks_are_refused(self):
+        self.assertEqual(subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "install_project.py"), "--project",
+                                         os.path.join(self.dir, "nope")], capture_output=True).returncode, 2)
+        os.makedirs(os.path.join(self.dir, ".claude", "skills"))
+        os.symlink(self.tmp.name, self.target)
+        self.assertEqual(self.embed()[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

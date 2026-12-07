@@ -6,14 +6,43 @@
 |---|---|---|---|
 | Any time | ask the desk (`exd`), or `/exec-desk:board <question>`, for a decision | operator | decision memo |
 | After deciding | tell the desk, or `/exec-desk:decide` | operator | entry in the decision log |
-| Weekly | weekly operating review from the template; `/exec-desk:status` | COO role | exceptions, commitments, reviews due |
-| Monthly | finance review: runway, unit economics, budget against actual | CFO role | one page with sources |
+| Every day | routine `review-due`: decisions whose review date has arrived, with the evidence found | the desk, unattended | inbox items proposing a verdict |
+| Working days | routine `morning-brief`: what changed and what needs a decision | the desk, unattended | a brief and inbox items |
+| Weekly | routine `weekly-review`: the week against its commitments, from the template; `/exec-desk:status` | the desk, unattended | exceptions, commitments, calibration |
+| Monthly | routine `finance-review`: runway, unit economics, budget against actual | the desk, unattended | one page with sources |
+| When it suits | `/exec-desk:inbox`, or open the desk (`exd`): it shows the inbox first | operator | answers; decisions closed |
 | Monthly | profile refresh: `/exec-desk:init` again | operator | updated profile; confirmed fields kept |
 | Quarterly | objectives; calibration from `decisions.py score` | CEO role and operator | new objectives, lessons from scored decisions |
 
+## Routines
+
+`.exec/routines.json` lists what the desk does on its own. `/exec-desk:routines` shows it, changes it and brings the operator's scheduled tasks in line with it; the schedule itself is kept and run by Claude Code.
+
+```json
+{
+  "version": 1,
+  "timezone": "Europe/Warsaw",
+  "routines": [
+    {"id": "review-due", "title": "Decisions due for review", "cron": "23 7 * * *", "playbook": "review-due", "where": "cloud", "enabled": true},
+    {"id": "churn-watch", "title": "Churn watch", "cron": "17 8 * * 1", "prompt": "List customers who cancelled last week and what they said.", "where": "cloud", "enabled": true}
+  ]
+}
+```
+
+- A routine has either a `playbook` (one of the four that ship with the desk) or a `prompt` (the operator's own task, up to 4000 characters). Add, change and remove them freely.
+- `where`: `cloud` runs on Anthropic's infrastructure on a fresh clone, whether or not the computer is on; `desktop` is a local scheduled task of the desktop app, with access to local files, and runs only while the app is open; `session` is `/loop` inside one session.
+- `cron` is five fields in the file's `timezone`. Cloud and desktop routines run at most once an hour, so the minute field is one number. Avoid minute 0 and 30: runs scheduled on the hour start late.
+- Every run uses the operator's subscription usage, like an interactive session.
+
+A run reads, calculates, writes a brief under `.exec/briefs/`, files inbox items and may prepare a draft on a `claude/` branch. In a cloud run it saves `.exec/` on the branch `claude/exec-desk-state` and keeps one draft pull request open for it; merging that pull request is how the state reaches the default branch. The rules a run follows are in `references/routines/_shared.md`.
+
+## The inbox
+
+`.exec/inbox.jsonl` is append-only, like the decision log. Kinds: `approval`, `review`, `draft`, `brief`, `note`. Routines and the desk's agents add items with `inbox.py add`; the operator resolves them (`/exec-desk:inbox`, or by telling the desk). The session band shows how many are open. Resolving an item records an answer and nothing more: an irreversible action still needs a logged decision that covers it, or the operator performing it.
+
 ## Autonomy levels
 
-The levels describe how much the operator delegates to their own working session, the one that builds the product. They are guidance written in `.exec/company.md`, starting at level 0; they are not permissions of the desk. The desk's agents advise at every level: the guard refuses them irreversible actions and writes outside `.exec/` whatever the level says.
+The levels describe how much the operator delegates to their own working session, the one that builds the product. They are guidance written in `.exec/company.md`, starting at level 0; they are not permissions of the desk. The desk's own agents and its routines stay at the equivalent of level 1 at every level: they advise and prepare drafts, and the guard refuses them irreversible actions whatever the level says.
 
 | Level | The working session may | It may not |
 |---|---|---|
@@ -43,7 +72,10 @@ At every level: no payments, no hiring or firing, no contracts, no messages to p
 ```json
 {
   "guard": "ask",
+  "unattended": "deny",
   "agent_commands": [],
+  "staff_commands": [],
+  "unattended_tools": [],
   "extra_rules": [
     {"kind": "deploy-prod", "tool": "^mcp__Vercel__(create_deployment|request_promote)$"},
     {"kind": "deploy-prod", "tool": "^mcp__Railway__(create-deployment|redeploy|accept-deploy)$"},
@@ -54,12 +86,19 @@ At every level: no payments, no hiring or firing, no contracts, no messages to p
 ```
 
 - `guard`: `ask` (confirm an irreversible action that no open decision covers; the default), `note` (remark on it and let it through), `block` (refuse it), `off`.
+- `unattended`: what happens in a routine run when it reaches for something that is the operator's: `deny` (refuse it and let the run file an inbox item; the default) or `ask` (leave a permission prompt waiting in the run's session until someone answers).
 - `agent_commands`: command prefixes the desk's agents may run besides the desk's scripts and read-only commands, for example `["gh pr list", "npm ls"]`. Leave it empty unless a role needs one.
+- `unattended_tools`: regular expressions on connector tool names that a routine run may call although they do not look like reads, for example `["^mcp__Supabase__execute_sql$"]`. Without an entry, an unattended run may only call connector tools whose names say they read (get, list, search, read, fetch, query and the like).
+- `staff_commands`: command prefixes the staff agent may also run while preparing work, for example `["npm test", "pytest"]`. They run with the operator's rights, so list only commands that are safe on a draft.
 - `extra_rules`: project-specific actions to treat as irreversible. `kind` is one of the action kinds the decision log knows; `tool` is a regular expression on the tool name; the optional `pattern` is a regular expression on the tool's input as JSON. The rules above are examples for deployment and database connectors; keep the ones the project uses.
 
 The built-in rules cover shell commands: pushing to main, force pushes, production deploys, publishing packages, applying infrastructure, database migrations and recursive deletion. An action passes without a prompt when an open decision lists its kind under `covers` and has not expired. Recording a decision that carries `covers`, creating or changing `.exec/config.json`, or touching the log directly asks the operator, in every session. Two exceptions: with `guard` set to `off` nothing asks, and the desk's own agents are refused outright rather than asked when they try to write those two files.
 
 Project rules reach only the tools the hook is registered for: Bash, the file-writing tools and connector (MCP) tools. A rule for any other tool never runs. If `.exec/config.json` exists but cannot be parsed, its mode and rules are unknown, so every connector call asks until the file is repaired.
 
-The desk's own agents are refused irreversible actions regardless. Their file tools write only under `.exec/` and their memory directory, and their shell is an allowlist: the desk's scripts, read-only commands, and what `agent_commands` adds.
+The desk's own agents are refused irreversible actions regardless. The advisers' file tools write only under `.exec/` and their memory directory, and their shell is an allowlist: the desk's scripts, read-only commands, and what `agent_commands` adds.
+
+The staff agent prepares work and nothing else. It writes only inside a git worktree under `.exec/work/`, never to `.github`, `.claude`, `.exec`, `.git` or `.husky` inside it, and its shell adds exactly: `git worktree add .exec/work/<name> -b exec/<name>` (or `claude/<name>`), `git worktree list` and `remove`, `git -C <worktree> add`, `commit`, `fetch` and `push -u origin <that branch>`, `mkdir -p` inside the worktree, `gh pr create --draft`, the read-only `gh pr` commands, and what `staff_commands` adds.
+
+A routine run is recognised by the first line of its prompt, `[exec-desk routine: <id>]`, or by `routines.py begin`; setting `EXEC_DESK_UNATTENDED=1` in an environment marks every session there. In a marked session the guard refuses, rather than asks about, every irreversible action (covered or not), `decisions.py add` and `close`, `inbox.py resolve`, changes to the configuration, the logs or the run markers, connector tools that do not look like reads, and `gh` comments, reviews, issues and pull requests that are not drafts. Everything else follows the session's normal permissions. With `guard` set to `off` none of this applies.
 

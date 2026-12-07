@@ -1,8 +1,8 @@
 {
   "name": "exec-desk",
   "displayName": "Exec Desk",
-  "version": "0.2.0",
-  "description": "An executive desk that runs beside your working session: a coordinator, CEO, COO, CFO and CTO role agents and an independent board; a guard that holds irreversible actions until a logged decision covers them; a hash-chained decision log scored on outcomes. Adapts to the project it runs in.",
+  "version": "0.3.0",
+  "description": "An executive desk that runs beside your working session and keeps watch when you are away: a coordinator, CEO, COO, CFO and CTO role agents, an independent board and a staff agent that prepares draft pull requests; routines on a schedule with an inbox for what needs you; a guard that holds irreversible actions until a logged decision covers them and refuses them to unattended runs; a hash-chained decision log scored on outcomes. Adapts to the project it runs in.",
   "author": {
     "name": "Kacper Saks",
     "url": "https://github.com/Ricko12vPL"
@@ -16,7 +16,9 @@
     "guardrails",
     "management",
     "finance",
-    "operations"
+    "operations",
+    "routines",
+    "scheduled-tasks"
   ],
   "network": {
     "hosts": []
