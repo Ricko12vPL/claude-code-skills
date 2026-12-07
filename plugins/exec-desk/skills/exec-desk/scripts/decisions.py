@@ -4,7 +4,12 @@
 Every decision names an owner, what is expected to happen and when to check.
 Outcomes are appended later, so the log can be scored for calibration.
 """
-import argparse, datetime, hashlib, json, os, sys
+import argparse, contextlib, datetime, hashlib, json, os, sys
+
+try:
+    import fcntl
+except ImportError:   # not available on Windows
+    fcntl = None
 
 ROLES = ("ceo", "coo", "cfo", "cto", "board", "operator")
 KINDS = ("deploy-prod", "publish-package", "push-main", "force-push", "delete-data",
@@ -67,29 +72,62 @@ def parse_date(text):
 
 
 def parse_position(text):
-    """'cfo:for:0.9' -> what a role recommended and how sure it was that the expected outcome occurs."""
+    """'cfo:for:0.9' -> what a role recommended and how sure it was. 'cto:none' records a role without a position."""
     parts = text.split(":")
     try:
-        role, stance, confidence = parts[0], parts[1], float(parts[2])
-        if len(parts) != 3 or role not in ROLES or role == "operator" or stance not in STANCES or not 0 <= confidence <= 1:
+        role, stance = parts[0], parts[1]
+        if role not in ROLES or role == "operator" or stance not in STANCES or len(parts) > 3:
+            raise ValueError
+        if stance == "none" and (len(parts) == 2 or parts[2].lower() in ("", "n/a", "na", "none")):
+            return {"role": role, "stance": stance, "confidence": None}
+        confidence = float(parts[2])
+        if not 0 <= confidence <= 1:
             raise ValueError
     except (IndexError, ValueError):
         sys.exit("bad --position %r: use role:stance:confidence, for example cfo:for:0.8 "
-                 "(stance is for, against or none)" % text)
+                 "(stance is for, against or none; none needs no confidence)" % text)
     return {"role": role, "stance": stance, "confidence": confidence}
 
 
 def role_forecasts(closed):
-    """Brier score of each role's own forecast. Backing the decision with confidence p forecasts the
-    expected outcome at p; opposing it with confidence p forecasts it at 1 - p."""
+    """Brier score of each role's forecast, over the decisions it backed.
+
+    A role's confidence is the probability that the outcome it expects from its own recommendation occurs.
+    That is the decision's expected outcome only when the role recommended what was decided, so only
+    'for' positions are scored. Opposition is counted separately, in role_dissent."""
     by = {}
     for row in closed:
         for pos in row.get("positions") or []:
-            if pos["stance"] == "none":
-                continue
-            forecast = pos["confidence"] if pos["stance"] == "for" else 1 - pos["confidence"]
-            by.setdefault(pos["role"], []).append((forecast - OUTCOMES[row["outcome"]]) ** 2)
+            if pos.get("stance") == "for" and isinstance(pos.get("confidence"), (int, float)):
+                by.setdefault(pos["role"], []).append((pos["confidence"] - OUTCOMES[row["outcome"]]) ** 2)
     return {role: {"n": len(xs), "brier": round(sum(xs) / len(xs), 4)} for role, xs in sorted(by.items())}
+
+
+def role_dissent(closed):
+    """How often each role opposed a decision, and how often that decision then missed."""
+    by = {}
+    for row in closed:
+        for pos in row.get("positions") or []:
+            if pos.get("stance") == "against":
+                entry = by.setdefault(pos["role"], {"n": 0, "vindicated": 0})
+                entry["n"] += 1
+                entry["vindicated"] += 1 if row["outcome"] == "miss" else 0
+    return dict(sorted(by.items()))
+
+
+@contextlib.contextmanager
+def locked(path):
+    """Hold an exclusive lock across read, id allocation and append, so two sessions cannot write the same id.
+    Uses flock where the platform has it; elsewhere writers are not serialised."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path + ".lock", "a") as handle:
+        if fcntl:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def main(argv=None):
@@ -124,6 +162,13 @@ def main(argv=None):
     sub.add_parser("verify")
     sub.add_parser("score")
     args = ap.parse_args(argv)
+    if args.cmd in ("add", "close"):
+        with locked(args.log):
+            return run(args)
+    return run(args)
+
+
+def run(args):
     events = load(args.log)
 
     if args.cmd == "verify":
@@ -181,7 +226,7 @@ def main(argv=None):
     print(json.dumps({"closed": len(closed), "open": len(rows) - len(closed),
                       "brier": brier(everything) if everything else None,
                       "by_role": {role: {"n": len(xs), "brier": brier(xs)} for role, xs in sorted(by.items())},
-                      "role_forecasts": role_forecasts(closed)}))
+                      "role_forecasts": role_forecasts(closed), "role_dissent": role_dissent(closed)}))
     return 0
 
 

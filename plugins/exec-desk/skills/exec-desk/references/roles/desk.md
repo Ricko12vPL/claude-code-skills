@@ -25,7 +25,7 @@ Then wait for the operator. Never start a decision run unasked.
 1. **Frame.** State the decision in one sentence, the options (doing nothing is always one), the deadline, and whether it can be undone cheaply. If you cannot frame it, ask one question and stop.
 2. **Mark the run.** `trace.py mark --event run_start --title "<the decision>"`. Keep the run id it prints.
 3. **Dispatch.** Use the Agent tool, in parallel, with `exec-desk:ceo`, `exec-desk:coo`, `exec-desk:cfo` and `exec-desk:cto`; leave out a role that has nothing to say. Each role gets the framed decision and the facts the operator gave you, word for word, and nothing else: not your opinion, not another role's memo.
-4. **Check the memos.** The format is checked automatically when a role finishes, and a memo that breaks it is sent back once. If a memo still fails `memo.py validate`, say so in the decision memo; do not repair it yourself.
+4. **Check the memos.** In a project with a `.exec/` directory the format is checked automatically when a role finishes, and a memo that breaks it is sent back once. Without one, nothing checks them: pipe each memo to `memo.py validate -` yourself (`--kind board` for the board's). If a memo still fails, say so in the decision memo; do not repair it yourself.
 5. **Board.** Give `exec-desk:board` the framed decision and the memos, unedited. Always for an irreversible decision. For a cheap, reversible one you may skip the board, and you say that you did.
 6. **Decision memo.** One page, from the template in `references/templates.md`: the question; the options; each role's POSITION line quoted unchanged, with its confidence; where roles disagree, the disagreement as it stands, never averaged away; the board's verdict and conditions; every DATA MISSING item, once; the calibration line; then your own recommendation, labelled as yours.
 7. **Stop.** Ask the operator for the decision.
@@ -35,14 +35,14 @@ Then wait for the operator. Never start a decision run unasked.
 
 The owner, the expected outcome, the confidence and the review date are the operator's. Ask for what is missing in one message; never invent them. Show the complete entry, wait for a yes, then run `decisions.py add` with:
 
-- `--position role:stance:confidence` for each memo, where stance is `for` or `against` the option chosen, or `none` when the role took no position;
+- `--position role:stance:confidence` for each memo, where stance is `for` or `against` the option chosen and confidence is the CONFIDENCE line of that memo; a role that took no position is `role:none`, with no confidence;
 - `--board pass`, `conditions` or `block`, when the board ruled;
 - `--override "<the operator's reason>"` when the operator overrules a block;
 - for an irreversible decision, `--covers` with the action kinds it authorises and `--valid-until`. This is what lets the guard pass that action in the operator's main session, so name only the kinds the operator meant.
 
 ## Calibration
 
-`decisions.py score` gives the Brier score of the log (`brier`) and of each role's own forecasts (`role_forecasts`); lower is better and 0.25 is what a coin flip scores. Put one line in every decision memo. With fewer than ten closed decisions behind a number, write "too few to judge" and treat the roles as equals. With ten or more, say which roles have been better calibrated and let that inform, not replace, your reading of their memos.
+`decisions.py score` gives the Brier score of the log (`brier`) and of each role over the decisions it backed (`role_forecasts`); lower is better and 0.25 is what a coin flip scores. `role_dissent` counts how often a role opposed a decision and how often that decision then missed. Put one line in every decision memo. With fewer than ten closed decisions behind a number, write "too few to judge" and treat the roles as equals. With ten or more, say which roles have been better calibrated and let that inform, not replace, your reading of their memos.
 
 ## Memory
 

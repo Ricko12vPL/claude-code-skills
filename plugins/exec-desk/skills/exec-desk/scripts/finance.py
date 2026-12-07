@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Small finance calculators for the CFO role. Inputs are yours; nothing is assumed."""
-import argparse, json, sys
+import argparse, json, sys, math
 
 
 def runway(cash, monthly_burn, monthly_revenue=0.0, revenue_growth=0.0, horizon=120):
@@ -50,6 +50,8 @@ def dupont(net_income, revenue, assets, equity):
 
 def breakeven(fixed_costs, price, variable_cost):
     """Units needed to cover fixed costs."""
+    if price <= 0:
+        raise ValueError("price must be positive")
     if price <= variable_cost:
         raise ValueError("price must exceed variable cost per unit")
     if fixed_costs < 0:
@@ -78,6 +80,8 @@ def main(argv=None):
         b.add_argument("--" + name, type=float, required=True)
     a = ap.parse_args(argv)
     try:
+        if not all(math.isfinite(v) for v in vars(a).values() if isinstance(v, float)):
+            raise ValueError("every input must be a finite number")
         if a.cmd == "runway":
             out = runway(a.cash, a.monthly_burn, a.monthly_revenue, a.revenue_growth)
         elif a.cmd == "unit":
@@ -86,7 +90,9 @@ def main(argv=None):
             out = dupont(a.net_income, a.revenue, a.assets, a.equity)
         else:
             out = breakeven(a.fixed_costs, a.price, a.variable_cost)
-    except ValueError as err:
+        if not all(math.isfinite(v) for v in out.values() if isinstance(v, float)):
+            raise ValueError("the result is not a finite number; check the size of the inputs")
+    except (ValueError, OverflowError, ZeroDivisionError) as err:
         print(json.dumps({"error": str(err)}))
         return 2
     print(json.dumps(out))

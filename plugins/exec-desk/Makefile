@@ -9,6 +9,6 @@ validate:
 	claude plugin validate .
 
 evals:
-	claude plugin eval . --scaffold
+	claude plugin eval . --scaffold --allow-tools Bash Write Edit
 
 .PHONY: test agents validate evals

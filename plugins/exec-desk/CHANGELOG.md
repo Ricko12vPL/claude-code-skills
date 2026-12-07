@@ -13,7 +13,7 @@ Added
 - Eight behaviour cases for `claude plugin eval`.
 - `.exec/config.json`: guard mode and project-specific rules.
 - Architecture notes, threat model, contributing guide, licence file.
-- An independent review of the hooks before release found seven problems (self-authorisation, shell writes by agents, fail-open on errors, pattern evasions, malformed log values, a memo-check edge case, launcher name handling). Each has a regression test in `tests/`.
+- An independent review of the hooks before release found seven problems (self-authorisation, shell writes by agents, fail-open on errors, pattern evasions, malformed log values, a memo-check edge case, launcher name handling). Each has a regression test in `tests/`. The automated review on the pull request found more, among them: a desk agent could create the guard's configuration or point a desk script at any file, quoted text in a logged decision was read as a command, an unreadable configuration was treated as none, and a role's opposition was scored as a forecast it never made. These are fixed and tested too.
 
 Changed
 - Agents are now `exec-desk:ceo`, `coo`, `cfo`, `cto`, `board` (were `exec-ceo` and so on). Commands are `/exec-desk:init` and `/exec-desk:status` (were `exec-init`, `exec-status`).

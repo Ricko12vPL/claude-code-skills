@@ -49,6 +49,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,11}", args.name):
         sys.exit("name must be one to twelve lowercase letters, digits or hyphens, starting with a letter")
+    if args.name == "claude":
+        sys.exit("the launcher cannot be called claude: it would start itself instead of Claude Code")
     path = os.path.join(args.dir, args.name)
     if os.path.islink(path):
         sys.exit("%s is a symbolic link; choose another --name or remove it yourself" % path)

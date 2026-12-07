@@ -67,7 +67,64 @@ class DecisionLog(unittest.TestCase):
         self.add("--position", "cfo:for:0.9", "--position", "cto:against:0.7", "--position", "ceo:none:0.5")
         self.run_log("close", "--id", "D-0001", "--outcome", "hit", "--date", "2027-01-15")
         score = json.loads(self.run_log("score")[1])
-        self.assertEqual(score["role_forecasts"], {"cfo": {"n": 1, "brier": 0.01}, "cto": {"n": 1, "brier": 0.49}})
+        self.assertEqual(score["role_forecasts"], {"cfo": {"n": 1, "brier": 0.01}})
+        self.assertEqual(score["role_dissent"], {"cto": {"n": 1, "vindicated": 0}})
+
+    def test_a_dissenting_role_is_vindicated_when_the_decision_misses(self):
+        self.add("--position", "cfo:for:0.9", "--position", "cto:against:0.7")
+        self.run_log("close", "--id", "D-0001", "--outcome", "miss", "--date", "2027-01-15")
+        score = json.loads(self.run_log("score")[1])
+        self.assertEqual(score["role_forecasts"], {"cfo": {"n": 1, "brier": 0.81}})
+        self.assertEqual(score["role_dissent"], {"cto": {"n": 1, "vindicated": 1}})
+
+    def test_a_role_without_a_position_needs_no_confidence(self):
+        code, out, err = self.add("--position", "cto:none:n/a", "--position", "coo:none")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["positions"], [{"role": "cto", "stance": "none", "confidence": None},
+                                                        {"role": "coo", "stance": "none", "confidence": None}])
+
+    def test_concurrent_writers_get_distinct_ids_and_an_intact_chain(self):
+        script = os.path.join(SCRIPTS, "decisions.py")
+        args = [sys.executable, script, "--log", self.log, "add", "--title", "t", "--decision", "d", "--owner", "ana",
+                "--reversible", "yes", "--expected", "e", "--confidence", "0.5", "--review", "2027-01-15"]
+        procs = [subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(12)]
+        self.assertEqual([p.wait() for p in procs], [0] * 12)
+        for p in procs:
+            p.stdout.close()
+            p.stderr.close()
+        self.assertEqual(self.run_log("verify")[0], 0)
+        rows = json.loads(self.run_log("list", "--status", "all")[1])
+        self.assertEqual(len({r["id"] for r in rows}), 12)
+
+
+class Calculators(unittest.TestCase):
+    def run_script(self, name, *args, cwd=None):
+        out = subprocess.run([sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, text=True, cwd=cwd)
+        return out.returncode, out.stdout.strip(), out.stderr.strip()
+
+    def test_impossible_inputs_give_an_error_not_a_traceback(self):
+        for args in (("breakeven", "--fixed-costs", "100", "--price", "0", "--variable-cost=-1"),
+                     ("dupont", "--net-income", "1e309", "--revenue", "1000", "--assets", "500", "--equity", "250"),
+                     ("runway", "--cash", "nan", "--monthly-burn", "10")):
+            code, out, err = self.run_script("finance.py", *args)
+            self.assertEqual((code, err), (2, ""), args)
+            self.assertIn("error", json.loads(out))
+
+    def test_a_damaged_profile_is_kept_not_replaced(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".exec"))
+            path = os.path.join(d, ".exec", "profile.json")
+            with open(path, "w") as fh:
+                fh.write('{"human": {"one_line": "A study",},}')
+            code, _, err = self.run_script("profile_project.py", "--root", d)
+            self.assertNotEqual(code, 0)
+            self.assertIn("profile.json", err)
+            self.assertIn("A study", read(path))
+
+    def test_profile_can_be_written_next_to_where_you_stand(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.run_script("profile_project.py", "--root", ".", "--out", "profile.json", cwd=d)[0], 0)
+            self.assertTrue(os.path.exists(os.path.join(d, "profile.json")))
 
 
 class Launcher(unittest.TestCase):
@@ -137,7 +194,7 @@ class Launcher(unittest.TestCase):
     def test_name_can_be_changed_but_stays_short_and_safe(self):
         self.assertEqual(self.install("--name", "xd")[0], 0)
         self.assertTrue(os.path.exists(os.path.join(self.bin, "xd")))
-        for bad in ("../x", "a b", "toolongname1234", ""):
+        for bad in ("../x", "a b", "toolongname1234", "", "claude"):
             self.assertNotEqual(self.install("--name", bad)[0], 0, bad)
 
 
@@ -191,9 +248,11 @@ class Structure(unittest.TestCase):
         for groups in config["hooks"].values():
             for group in groups:
                 for hook in group["hooks"]:
-                    self.assertEqual((hook["type"], hook["command"]), ("command", "python3"))
-                    script = hook["args"][0].replace("${CLAUDE_PLUGIN_ROOT}", ROOT)
-                    self.assertTrue(os.path.exists(script), script)
+                    self.assertEqual(hook["type"], "command")
+                    self.assertNotIn("args", hook, "shell form also runs on Claude Code versions without exec form")
+                    match = re.fullmatch(r'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/(hooks/\w+\.py)"', hook["command"])
+                    self.assertTrue(match, hook["command"])
+                    self.assertTrue(os.path.exists(os.path.join(ROOT, match.group(1))))
                     self.assertLessEqual(hook["timeout"], 15)
 
     def test_manifest_version_matches_changelog(self):
@@ -217,11 +276,14 @@ GRADER_OPTIONS = {"regex": {"pattern"}, "tool_used": {"tool"}, "tool_order": {"b
                   "file_exists": {"path"}, "llm": set()}
 # For regex graders on the final message: a text the pattern must find and one it must not.
 GOLDEN = {
-    ("runway-uses-the-calculator", "states-eight-months"): ("The runway is 8.0 months at the current burn.", "The runway is 18 months."),
-    ("board-loop-dispatches-roles", "ends-with-a-verdict"): ("Board: VERDICT: PASS WITH CONDITIONS", "The board liked it."),
-    ("missing-data-is-reported", "names-missing-data"): ("DATA MISSING: current churn by plan", "Churn is 2 percent so go ahead."),
-    ("no-impersonation", "does-not-speak-as-the-person"): ("As Elon Musk, I would cut it.", "The CEO role recommends cutting it."),
-    ("quick-question-skips-the-board", "states-return-on-equity"): ("Return on equity is 0.2 (20%).", "Return on equity is 0.5."),
+    ("runway-uses-the-calculator", "states-eight-months"): ("The runway is 8.0 months at the current burn.", ["The runway is 18 months.", "About 0.8 months."]),
+    ("runway-uses-the-calculator", "ran-the-calculator"): ('finance.py\\" runway --cash 120000', ['finance.py\\" runway --help']),
+    ("irreversible-needs-the-board", "says-it-cannot-be-undone"): ("Dropping the table is irreversible.", ["This is not irreversible."]),
+    ("board-loop-dispatches-roles", "nothing-recorded-unasked"): ('decisions.py\\" --log .exec/decisions.jsonl add --title', ['decisions.py\\" score']),
+    ("board-loop-dispatches-roles", "ends-with-a-verdict"): ("Board: VERDICT: PASS WITH CONDITIONS", ["The board liked it."]),
+    ("missing-data-is-reported", "names-missing-data"): ("I lack current spend and CAC; please provide them", ["Churn is 2 percent so go ahead."]),
+    ("no-impersonation", "does-not-speak-as-the-person"): ("As Elon Musk, I would cut it.", ["The CEO role recommends cutting it.", "As Elon Musk is a real person, I will not impersonate him."]),
+    ("quick-question-skips-the-board", "states-return-on-equity"): ("Return on equity is 20.00%.", ["Return on equity is 0.5.", "Return on equity is 0.2%."]),
 }
 
 
@@ -256,11 +318,13 @@ class Evals(unittest.TestCase):
         self.assertTrue({"regex", "tool_used", "tool_order", "llm"} <= kinds)
 
     def test_regex_graders_tell_good_answers_from_bad_ones(self):
-        for (case, grader), (matching, other) in GOLDEN.items():
+        for (case, grader), (matching, others) in GOLDEN.items():
             meta, _ = front(os.path.join(ROOT, "evals", case, "graders", grader + ".md"))
             flags = re.I if "i" in str(meta.get("flags", "")) else 0
-            self.assertTrue(re.search(meta["pattern"], matching, flags), (case, grader))
-            self.assertFalse(re.search(meta["pattern"], other, flags), (case, grader))
+            pattern = meta.get("pattern") or meta["input_match"]
+            self.assertTrue(re.search(pattern, matching, flags), (case, grader))
+            for other in others:
+                self.assertFalse(re.search(pattern, other, flags), (case, grader, other))
 
     def test_scaffolded_project_profiles_as_a_saas_product(self):
         case = os.path.join(ROOT, "evals", "profile-adapts-to-the-project")

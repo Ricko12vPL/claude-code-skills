@@ -219,13 +219,14 @@ def main(argv=None):
         try:
             with open(out, encoding="utf-8") as fh:
                 profile = merge_human(profile, json.load(fh))
-        except (OSError, json.JSONDecodeError):
-            pass
+        except (OSError, ValueError) as err:
+            sys.exit("%s exists but cannot be read (%s). It may hold confirmed answers, so it was left untouched: "
+                     "repair it or move it away, then run this again." % (out, err))
     text = json.dumps(profile, indent=2, ensure_ascii=False) + "\n"
     if a.print:
         sys.stdout.write(text)
         return 0
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(text)
     print("wrote", out)

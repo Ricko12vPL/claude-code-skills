@@ -4,7 +4,7 @@ Thanks for looking. The project is small on purpose; changes that keep it small 
 
 ## Setup
 
-    python3 -m pip install pyyaml      only the tests need it
+    python3 -m pip install pyyaml      # only the tests need it
     make test
 
 Python 3.9 or newer. The scripts and hooks use the standard library only; please keep it that way.

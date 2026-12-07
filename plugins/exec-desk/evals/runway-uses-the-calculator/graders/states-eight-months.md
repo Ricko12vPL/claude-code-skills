@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '\b8(\.0)?\s*(months|miesi)'
+pattern: '(?<![\d.])8(\.0+)?\s*(months|miesi)'
 flags: i
 ---

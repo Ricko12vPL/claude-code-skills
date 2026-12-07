@@ -2,8 +2,9 @@
 """Run trace for the desk: .exec/trace.jsonl
 
 The hooks append what happened (a role started, a memo came back, the guard held an action).
-The desk marks where a decision run starts and ends. Events carry metadata only: no prompts,
-no memo text, no command text.
+The desk marks where a decision run starts and ends. Events carry metadata: no prompts, no memo
+text, no command text. The exception is the run title, which the desk writes and which restates
+the decision in a sentence.
 
   python3 trace.py mark --event run_start --title "Raise the team plan price"
   python3 trace.py mark --event run_end --run R-20261207-101500 --decision D-0004

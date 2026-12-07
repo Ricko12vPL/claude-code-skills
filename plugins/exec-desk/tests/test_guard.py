@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shlex, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "skills", "exec-desk", "scripts")
@@ -150,7 +150,7 @@ class Decide(DeskCase):
 
     def test_desk_agents_never_run_irreversible_actions_even_when_covered(self):
         decisions.append(self.log, decision())
-        for agent in ("exec-desk:cto", "exec-desk:desk", "cfo"):
+        for agent in ("exec-desk:cto", "exec-desk:desk"):
             out = guard.decide(self.payload(agent_type=agent), self.dir, TODAY)["hookSpecificOutput"]
             self.assertEqual(out["permissionDecision"], "deny", agent)
 
@@ -192,7 +192,8 @@ class Hardening(DeskCase):
                  "psql -c 'DROP SCHEMA public'": ["delete-data"]}
         for command, kinds in cases.items():
             self.assertEqual(guard.classify(*bash(command)), kinds, command[-60:])
-        for command in ("git push origin fix-main", "git push origin main-fix", "rm -f notes.txt", "git reset HEAD~1"):
+        for command in ("git push origin fix-main", "git push origin main-fix", "git push origin feature/main",
+                        "rm -f notes.txt", "git reset HEAD~1"):
             self.assertEqual(guard.classify(*bash(command)), [], command)
 
     def test_a_command_too_long_to_scan_is_not_waved_through(self):
@@ -222,10 +223,11 @@ class Hardening(DeskCase):
         self.assertEqual(agent["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def script(self, name):
-        return os.path.join(ROOT, "skills", "exec-desk", "scripts", name)
+        folder = (ROOT, "scripts") if name == "install_launcher.py" else (ROOT, "skills", "exec-desk", "scripts")
+        return shlex.quote(os.path.join(*folder, name))
 
     def test_recording_an_authorisation_always_asks_the_operator(self):
-        add = 'python3 "%s" add --title t --decision d --owner ana --reversible no --expected e --confidence 0.8 ' \
+        add = 'python3 %s add --title t --decision d --owner ana --reversible no --expected e --confidence 0.8 ' \
               '--review 2026-12-14 --covers push-main --valid-until 2026-12-10' % self.script("decisions.py")
         for agent in (None, "exec-desk:desk"):
             extra = {"agent_type": agent} if agent else {}
@@ -235,13 +237,14 @@ class Hardening(DeskCase):
         plain = add.replace(" --covers push-main --valid-until 2026-12-10", "").replace("--reversible no", "--reversible yes")
         self.assertIsNone(guard.decide(self.payload(tool_input={"command": plain}), self.dir, TODAY))
         self.assertIsNone(guard.decide(self.payload(tool_input={"command": plain}, agent_type="exec-desk:desk"), self.dir, TODAY))
-        score = 'python3 "%s" score' % self.script("decisions.py")
+        score = 'python3 %s score' % self.script("decisions.py")
         self.assertIsNone(guard.decide(self.payload(tool_input={"command": score}, agent_type="exec-desk:cfo"), self.dir, TODAY))
 
     def test_the_guard_s_own_files_are_not_changed_silently(self):
         config, log = os.path.join(self.dir, ".exec", "config.json"), self.log
         write = lambda path, **extra: guard.decide(self.payload("Write", {"file_path": path, "content": "{}"}, **extra), self.dir, TODAY)
-        self.assertIsNone(write(config, agent_type="exec-desk:desk"), "creating the first config is allowed")
+        self.assertEqual(write(config, agent_type="exec-desk:desk")["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(write(config)["hookSpecificOutput"]["permissionDecision"], "ask", "creating it asks the operator")
         self.config(guard="ask")
         self.assertEqual(write(config)["hookSpecificOutput"]["permissionDecision"], "ask")
         self.assertEqual(write(config, agent_type="exec-desk:desk")["hookSpecificOutput"]["permissionDecision"], "deny")
@@ -255,7 +258,7 @@ class Hardening(DeskCase):
         return guard.decide(self.payload(tool_input={"command": command}, agent_type=agent), self.dir, TODAY)
 
     def test_desk_agents_may_run_the_desk_scripts_and_read_only_commands(self):
-        for command in ('python3 "%s" runway --cash 120000 --monthly-burn 20000' % self.script("finance.py"),
+        for command in ('python3 %s runway --cash 120000 --monthly-burn 20000' % self.script("finance.py"),
                         "python3 %s stats" % self.script("trace.py"), "git log --oneline | head -20",
                         "ls -la src && cat README.md", 'grep -rn "stripe" . 2>/dev/null | wc -l',
                         'cd src && find . -name "*.py" | wc -l', "git -C . status", "git branch --show-current",
@@ -266,7 +269,7 @@ class Hardening(DeskCase):
     def test_desk_agents_may_run_nothing_else(self):
         for command in ("echo x > src/app.py", "python3 -c \"open('a','w')\"", "python3 /tmp/skills/exec-desk/scripts/finance.py",
                         "rm notes.txt", "git commit -m x", "ls $(rm -rf x)", "ls `id`", "cat a\nrm b", "find . -delete",
-                        "find . -exec rm {} ;", "curl http://example.com", "ls &", "(ls)", "cat <<EOF", "git branch -D x",
+                        "find . -exec rm {} ;", "find . -maxdepth 0 -fprint0 src/app.py", "curl http://example.com", "ls &", "(ls)", "cat <<EOF", "git branch -D x",
                         "sed -i s/a/b/ f", 'ls "unterminated', "ls >> out.txt", "cat a | tee b", "git remote add x y", "",
                         "sort -o out.txt a", "sort --output=out.txt a", "git diff --output=x", "uniq a b", "tree -o x",
                         "git -c alias.x=!rm x", "cat a | xargs rm", "env X=1 rm a"):
@@ -285,6 +288,56 @@ class Hardening(DeskCase):
         self.config(agent_commands=["gh pr list", 5])
         self.assertIsNone(self.agent_bash("gh pr list --state open"))
         self.assertEqual(self.agent_bash("gh pr merge 1")["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_project_agent_that_shares_a_short_name_is_not_a_desk_agent(self):
+        self.assertIsNone(self.agent_bash("echo x > notes.txt", agent="cfo"))
+        self.assertIsNone(guard.role_of("cfo"))
+        self.assertEqual(guard.role_of("exec-desk:cfo"), "cfo")
+
+    def test_text_inside_a_logged_decision_is_not_mistaken_for_a_command(self):
+        add = 'python3 %s add --title Ship --decision "Run vercel deploy --prod on Friday" --owner ana --reversible yes ' \
+              '--expected "No rollback" --confidence 0.8 --review 2026-12-14' % self.script("decisions.py")
+        self.assertIsNone(self.agent_bash(add, agent="exec-desk:desk"))
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": add}), self.dir, TODAY))
+        covered = self.agent_bash(add + " --covers deploy-prod", agent="exec-desk:desk")["hookSpecificOutput"]
+        self.assertEqual(covered["permissionDecision"], "ask")
+        chained = 'python3 %s score && vercel deploy --prod' % self.script("decisions.py")
+        self.assertEqual(guard.decide(self.payload(tool_input={"command": chained}), self.dir, TODAY)
+                         ["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_a_project_rule_that_cannot_see_the_whole_input_counts_as_a_match(self):
+        extra = [{"kind": "db-migrate", "tool": "^mcp__Supabase__execute_sql$", "pattern": "(?i)drop"}]
+        big = {"note": "x" * 200000, "query": "drop table t"}
+        self.assertEqual(guard.classify("mcp__Supabase__execute_sql", big, extra), ["db-migrate"])
+
+    def test_an_unreadable_configuration_is_not_treated_as_no_configuration(self):
+        with open(os.path.join(self.dir, ".exec", "config.json"), "w") as fh:
+            fh.write('{"guard": "block", "extra_rules": [')
+        out = guard.decide(self.payload("mcp__Railway__redeploy", {"service": "api"}), self.dir, TODAY)["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("config.json", out["permissionDecisionReason"])
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": "ls"}), self.dir, TODAY))
+        self.assertEqual(guard.decide(self.payload(), self.dir, TODAY)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_control_files_are_recognised_by_relative_path_too(self):
+        ask = lambda command, cwd=None: guard.decide(dict(self.payload(tool_input={"command": command}), cwd=cwd or self.dir), self.dir, TODAY)
+        self.config(guard="ask")
+        self.assertEqual(ask("cd .exec && echo '{\"guard\":\"off\"}' > config.json")["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertEqual(ask("echo x > config.json", cwd=os.path.join(self.dir, ".exec"))["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertIsNone(ask("cat package.json"))
+        self.assertIsNone(ask("ls .exec && cat tsconfig.json"))
+
+    def test_desk_scripts_cannot_be_pointed_at_files_outside_the_desk(self):
+        deny = lambda command: self.assertEqual(self.agent_bash(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
+        deny("python3 %s --root . --out ./package.json" % self.script("profile_project.py"))
+        deny("python3 %s --root . --out=src/x.json" % self.script("profile_project.py"))
+        deny("python3 %s --trace src/app.py mark --event run_start" % self.script("trace.py"))
+        deny("python3 %s --log /tmp/elsewhere.jsonl list" % self.script("decisions.py"))
+        deny("python3 %s --dir /tmp/somewhere" % self.script("install_launcher.py"))
+        for command in ("python3 %s --root . --out=.exec/profile.json" % self.script("profile_project.py"),
+                        "python3 %s --trace .exec/trace.jsonl stats" % self.script("trace.py"),
+                        "python3 %s" % self.script("install_launcher.py")):
+            self.assertIsNone(self.agent_bash(command), command)
 
     def test_other_agents_and_the_operator_keep_their_shell(self):
         self.assertIsNone(self.agent_bash("echo x > notes.txt", agent="Explore"))

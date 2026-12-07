@@ -17,24 +17,26 @@ From the project's directory, in your shell:
 
 Then, once, in a Claude Code session in that project:
 
-    /exec-desk:init      profile the project and confirm it
-    /exec-desk:setup     install the three-letter launcher, exd
+    /exec-desk:init      # profile the project and confirm it; creates .exec/
+    /exec-desk:setup     # install the three-letter launcher, exd
+
+Requirements: `python3` (3.9 or newer) on the PATH, because the hooks are Python scripts, and a current Claude Code (checked with 2.1.337). The guard and the other hooks work only in a project that has a `.exec/` directory, which `/exec-desk:init` creates; before that, and on a machine without `python3`, nothing is held.
 
 ## Use
 
 Open a second terminal (or a tmux pane) in the project and talk to the desk:
 
-    exd                              talk to the desk
-    exd -s                           open it in a tmux pane beside the current one
-    exd "should we raise the price?" start with a question
+    exd                                # talk to the desk
+    exd -s                             # open it in a tmux pane beside the current one
+    exd "should we raise the price?"   # start with a question
 
 `exd` is `claude --agent exec-desk:desk`. The desk session and your working session share nothing but the `.exec/` directory in the project. The desk does not touch product code. A hook, not good intentions, keeps it there: its file tools write only under `.exec/` and its memory directory, and its shell runs only the desk's own scripts and read-only commands.
 
 From inside any session the same loop is available as commands:
 
-    /exec-desk:board <question>          role memos, board verdict, decision memo
-    /exec-desk:decide <what was decided> record it with owner, expectation, review date
-    /exec-desk:status                    reviews due, authorisations, calibration, statistics
+    /exec-desk:board <question>            # role memos, board verdict, decision memo
+    /exec-desk:decide <what was decided>   # record it with owner, expectation, review date
+    /exec-desk:status                      # reviews due, authorisations, calibration, statistics
 
 ## What is in the box
 
@@ -59,9 +61,9 @@ It advises; you decide. Its agents do not spend money, deploy, send messages to 
 
 ## Develop
 
-    make test       unit tests, generated agents in sync
-    make agents     regenerate agents/ from skills/exec-desk/references/roles/
-    make validate   claude plugin validate .
-    make evals      claude plugin eval . --scaffold   (calls the model; costs tokens)
+    make test       # unit tests, generated agents in sync
+    make agents     # regenerate agents/ from skills/exec-desk/references/roles/
+    make validate   # claude plugin validate .
+    make evals      # behaviour cases with claude plugin eval; calls the model and costs tokens
 
 Requires Python 3.9 or newer. The tests also use PyYAML to read frontmatter. See `CONTRIBUTING.md`.

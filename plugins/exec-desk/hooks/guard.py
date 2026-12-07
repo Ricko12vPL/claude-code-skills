@@ -30,7 +30,7 @@ GIT = r"\bgit(?:\s+(?:-[cC]\s+\S+|-\S+))*\s+"
 REST = r"[^\n;|&]*"
 RULES = [
     ("force-push", re.compile(GIT + r"push\b" + REST + r"\s(--force(?:-with-lease)?|-f)\b")),
-    ("push-main", re.compile(GIT + r"push\b" + REST + r"(?<![\w.-])(main|master)(?![\w.-])")),
+    ("push-main", re.compile(GIT + r"push\b" + REST + r"(?<![\w./-])(?:[\w./-]*:)?(?:refs/heads/)?(main|master)(?![\w./-])")),
     ("push-main", re.compile(r"\bgh\s+pr\s+merge\b")),
     ("deploy-prod", re.compile(r"\bvercel\b" + REST + r"\s--prod\b|\bvercel\s+promote\b")),
     ("deploy-prod", re.compile(r"\brailway\s+up\b|\bfly\s+deploy\b|\bwrangler\s+deploy\b|\bnetlify\s+deploy\b" + REST + r"--prod\b")),
@@ -45,9 +45,11 @@ RULES = [
 SCAN_LIMIT = 100000
 MODES = ("ask", "note", "block", "off")
 WRITERS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-AGENT = re.compile(r"(?:exec-desk:)?(desk|ceo|coo|cfo|cto|board)")
+AGENT = re.compile(r"exec-desk:(desk|ceo|coo|cfo|cto|board)")   # plugin agents report the plugin-scoped name
 AUTHORISES = re.compile(r"\bdecisions\.py\b.*\sadd\s.*--covers\b", re.S)
-CONTROL_FILE = re.compile(r"\.exec/config\.json\b|\bdecisions\.jsonl\b")
+CONTROL_FILE = re.compile(r"\bdecisions\.jsonl\b|\.exec\b.*\bconfig\.json\b|\bconfig\.json\b.*\.exec\b", re.S)
+CONTROL_NAME = re.compile(r"\bdecisions\.jsonl\b|\bconfig\.json\b")
+PATH_OPTIONS = ("--out", "--trace", "--log")   # options of the desk's scripts that name a file to write
 DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts/decisions.py",
                 "skills/exec-desk/scripts/memo.py", "skills/exec-desk/scripts/trace.py",
                 "skills/exec-desk/scripts/profile_project.py", "scripts/install_launcher.py")
@@ -71,7 +73,9 @@ def classify(tool_name, tool_input, extra_rules=()):
     kinds = []
     if tool_name == "Bash" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str):
         command = tool_input["command"].replace("\\\r\n", " ").replace("\\\n", " ")
-        if len(command) > SCAN_LIMIT:
+        if desk_script_call(command):
+            pass   # one call to a desk script: its arguments are text to record, not commands to run
+        elif len(command) > SCAN_LIMIT:
             kinds.append("other")   # too long to scan: treat as irreversible rather than wave it through
         else:
             for kind, pattern in RULES:
@@ -86,8 +90,9 @@ def classify(tool_name, tool_input, extra_rules=()):
         try:
             if not re.search(rule["tool"], str(tool_name)):
                 continue
-            if pattern and not re.search(pattern, json.dumps(tool_input, ensure_ascii=False, default=str)[:SCAN_LIMIT]):
-                continue
+            text = json.dumps(tool_input, ensure_ascii=False, default=str) if pattern else ""
+            if pattern and len(text) <= SCAN_LIMIT and not re.search(pattern, text):
+                continue   # an input too long to scan counts as a match: unknown is not the same as harmless
         except re.error:
             continue
         if rule["kind"] not in kinds:
@@ -118,13 +123,44 @@ def verdict(tool_name, tool_input, rows, today, extra_rules=()):
     return {"action": "hold" if uncovered else "pass", "kinds": kinds, "uncovered": uncovered, "covered": covered}
 
 
-def read_config(project_dir):
+def load_config(project_dir):
+    """(configuration, readable). A missing file is an empty configuration; a damaged one is not readable."""
+    path = os.path.join(project_dir, ".exec", "config.json")
+    if not os.path.lexists(path):
+        return {}, True
     try:
-        with open(os.path.join(project_dir, ".exec", "config.json"), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             config = json.load(fh)
-        return config if isinstance(config, dict) else {}
+        return (config, True) if isinstance(config, dict) else ({}, False)
     except (OSError, ValueError):
-        return {}
+        return {}, False
+
+
+def read_config(project_dir):
+    return load_config(project_dir)[0]
+
+
+def _tokens(command):
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    return list(lexer)
+
+
+def desk_script_call(command, cwd=None):
+    """The desk script this command runs, when the whole command is one plain call to it; otherwise None."""
+    if "\n" in command or "`" in command or "$(" in command or len(command) > SCAN_LIMIT:
+        return None
+    try:
+        tokens = _tokens(command)
+    except ValueError:
+        return None
+    if len(tokens) < 2 or tokens[0] not in ("python3", "python") or any(t and set(t) <= set("();<>|&") for t in tokens):
+        return None
+    script = resolve(tokens[1], cwd or os.getcwd())
+    for rel in DESK_SCRIPTS:
+        if script == os.path.realpath(os.path.join(PLUGIN_ROOT, rel)):
+            return os.path.basename(rel)
+    return None
 
 
 def read_log(project_dir):
@@ -157,7 +193,8 @@ def control_reason(tool, tool_input, cwd, project_dir):
         command = tool_input["command"]
         if AUTHORISES.search(command):
             return "it records a decision that authorises irreversible actions"
-        if CONTROL_FILE.search(command):
+        in_desk = (resolve(".", cwd) + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec")) + os.sep)
+        if CONTROL_FILE.search(command) or (in_desk and CONTROL_NAME.search(command)):
             return "it touches the guard's configuration or the decision log directly"
     if tool in WRITERS:
         target = tool_input.get("file_path") or tool_input.get("notebook_path")
@@ -165,8 +202,8 @@ def control_reason(tool, tool_input, cwd, project_dir):
             path = resolve(target, cwd)
             if path == os.path.realpath(os.path.join(project_dir, ".exec", "decisions.jsonl")):
                 return "it writes the decision log directly instead of through decisions.py"
-            if path == os.path.realpath(os.path.join(project_dir, ".exec", "config.json")) and os.path.exists(path):
-                return "it changes the guard's configuration"
+            if path == os.path.realpath(os.path.join(project_dir, ".exec", "config.json")):
+                return "it creates or changes the guard's configuration"
     return None
 
 
@@ -180,7 +217,7 @@ def _git_read_only(args):
     return args[0] in GIT_LIST and all(a in GIT_LIST[args[0]] for a in args[1:])
 
 
-def agent_shell_problem(command, cwd, extra_prefixes=()):
+def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None):
     """Why a desk agent may not run this shell command, or None when it may.
 
     Allowed: the desk's own scripts through python3, and read-only commands, joined with && || ; |.
@@ -193,9 +230,7 @@ def agent_shell_problem(command, cwd, extra_prefixes=()):
     if "`" in command or "$(" in command:
         return "command substitution"
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        tokens = list(lexer)
+        tokens = _tokens(command)
     except ValueError:
         return "unbalanced quotes"
     segments, current, i = [], [], 0
@@ -237,11 +272,20 @@ def agent_shell_problem(command, cwd, extra_prefixes=()):
             script = resolve(segment[1], cwd) if len(segment) > 1 else ""
             if script not in {os.path.realpath(os.path.join(PLUGIN_ROOT, rel)) for rel in DESK_SCRIPTS}:
                 return "python outside the desk's own scripts"
+            desk_root = os.path.realpath(os.path.join(project_dir or cwd, ".exec")) + os.sep
+            for i, arg in enumerate(segment[2:], 2):
+                option, _, inline = arg.partition("=")
+                if option == "--dir":
+                    return "a desk script pointed at another directory"
+                if option in PATH_OPTIONS:
+                    value = inline if "=" in arg else (segment[i + 1] if i + 1 < len(segment) else "")
+                    if not resolve(value, cwd).startswith(desk_root):
+                        return "a desk script writing outside .exec/"
         elif name == "git":
             if not _git_read_only(segment[1:]):
                 return "git %s" % " ".join(segment[1:3])
         elif name == "find":
-            if any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls") for a in segment):
+            if any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls") for a in segment):
                 return "find with an action"
         elif name not in READ_ONLY:
             return name
@@ -263,12 +307,14 @@ def decide(payload, project_dir, today):
     """The hook output for this tool call, or None to let the normal permission flow run."""
     if not os.path.isdir(os.path.join(project_dir, ".exec")):
         return None
-    config = read_config(project_dir)
+    config, config_ok = load_config(project_dir)
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else project_dir
     extra = config.get("extra_rules") if isinstance(config.get("extra_rules"), list) else []
     mode = config.get("guard") if config.get("guard") in MODES else "ask"
     kinds = classify(tool, tool_input, extra)
+    broken = None if config_ok else ("exec-desk guard: .exec/config.json cannot be read, so its mode and project rules are "
+                                     "unknown. Fix or remove the file; until then this call needs your confirmation.")
     control = control_reason(tool, tool_input, cwd, project_dir)
     role = role_of(payload.get("agent_type"))
     if role:
@@ -285,7 +331,7 @@ def decide(payload, project_dir, today):
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
         if tool == "Bash":
             allowed = config.get("agent_commands") if isinstance(config.get("agent_commands"), list) else []
-            problem = agent_shell_problem(tool_input.get("command") if isinstance(tool_input, dict) else None, cwd, allowed)
+            problem = agent_shell_problem(tool_input.get("command") if isinstance(tool_input, dict) else None, cwd, allowed, project_dir)
             if problem:
                 return _decision("deny", "exec-desk agents may run only the desk's own scripts and read-only commands "
                                          "(ls, cat, grep, find, git log and the like), on one line, without redirection. "
@@ -296,6 +342,8 @@ def decide(payload, project_dir, today):
     if control:
         _trace(project_dir, payload, {"action": "hold", "mode": mode, "kinds": ["desk-control"], "uncovered": ["desk-control"], "decisions": []})
         return _decision("ask", "exec-desk guard: %s. Confirm only if you asked for this." % control)
+    if broken and str(tool).startswith("mcp__"):
+        return _decision("ask", broken)   # project rules for connector tools live in the file that cannot be read
     if not kinds:
         return None
     rows, log_ok = read_log(project_dir)

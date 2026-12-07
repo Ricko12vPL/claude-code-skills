@@ -155,6 +155,28 @@ class Observe(unittest.TestCase):
         self.assertEqual(trace.load(self.path)[-1]["data"]["valid"], False)
         self.assertEqual(self.stop("exec-desk:cto", bad, agent_id="b1")[0], 2)
 
+    def test_a_resumed_role_gets_its_own_correction(self):
+        bad = GOOD.replace("CONFIDENCE: 0.65", "CONFIDENCE: high")
+        self.start("exec-desk:cfo")
+        self.assertEqual(self.stop("exec-desk:cfo", bad)[0], 2)
+        self.assertEqual(self.stop("exec-desk:cfo", bad)[0], 0)
+        self.start("exec-desk:cfo", now="2026-12-07T11:00:00.000Z")
+        self.assertEqual(self.stop("exec-desk:cfo", bad)[0], 2)
+
+    def test_a_trace_that_cannot_be_written_still_sends_the_memo_back_once(self):
+        bad, original = GOOD.replace("CONFIDENCE: 0.65", "CONFIDENCE: high"), trace.append
+
+        def refuse(*args, **kwargs):
+            raise OSError("read-only")
+        agent_id = "nowrite-%d" % os.getpid()
+        trace.append = refuse
+        try:
+            self.assertEqual(self.stop("exec-desk:cfo", bad, agent_id=agent_id)[0], 2)
+            self.assertEqual(self.stop("exec-desk:cfo", bad, agent_id=agent_id), (0, ""))
+        finally:
+            trace.append = original
+            observe.forget(self.dir, agent_id)
+
     def test_hook_process_exits_2_with_the_problems_on_standard_error(self):
         payload = {"hook_event_name": "SubagentStop", "agent_type": "exec-desk:cto", "agent_id": "p1",
                    "last_assistant_message": "I think we should do it."}
