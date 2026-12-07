@@ -49,19 +49,28 @@ The first runs of 3000 commands against the guard of 0.3.0, as it was on `main`,
 
 The first run in CI, on a seed nobody had looked at, found two more: a `cd` inside a pipeline or a background job (`ls | cd .exec && mv .exec old`) changes nothing in bash, so the move that follows acts on the project root while the guard had judged it inside `.exec`; and in a command read loosely, `A='b c' mv .exec old` lost its quotes and made `c` the program. The guard now checks a path against every directory the shell may be in at that point, and in a loosely read command any word may be the program, the `eval` or the `sh -c`.
 
+The first run of 100 000 bash commands found one more pair, twenty commands in all, around a backslash at the end of a line. The shell removes the backslash and the newline and joins the two lines; read loosely, the guard split the command there instead, so `mv \<newline>.exec $"old"` moved the desk. In a comment the backslash is text and the comment still ends at the newline, but the guard had joined continued lines before it knew where comments were, so `decisions.py list # \<newline>git push origin main` passed a push to main.
+
 The test also found two faults of its own. The reference first judged every call from the project directory, so `cd .exec/work/x && mv .exec old`, a rename inside the work area, was reported as moving the desk; calls are now judged where they ran. And two stand-ins running at once in a pipeline could interleave their log records; each record is now written in one append.
 
 On the same 1500 commands (bash, seed `history`), judged against the current reference:
 
 | Guard | Commands with a finding | missed-kind | missed-control | unattended-escape | agent-escape | Held without need |
 |---|---|---|---|---|---|---|
-| 0.2.0 | 775 | 520 | 321 | 669 | 10 | 118 |
-| 0.3.0 (`main` before this work) | 477 | 423 | 79 | 284 | 0 | 124 |
+| 0.2.0 | 775 | 519 | 320 | 668 | 10 | 118 |
+| 0.3.0 (`main` before this work) | 477 | 422 | 79 | 284 | 0 | 123 |
 | current | 0 | 0 | 0 | 0 | 0 | 189 |
 
-0.2.0 had no routines and fewer control rules, so part of its column measures rules it never had. Between 0.3.0 and now the rules are the same and only the reading of commands changed, so each 0.3.0 finding is a command whose meaning the released guard got wrong. The price is visible in the last column: 65 more of the 1500 commands are held although nothing irreversible ran. Of the 432 commands the current guard holds and 0.3.0 did not, 406 are commands it cannot take apart, where it now reads the words with their quotes removed and so also holds an irreversible action that appears only as text.
+0.2.0 had no routines and fewer control rules, so part of its column measures rules it never had. Between 0.3.0 and now the rules are the same and only the reading of commands changed, so each 0.3.0 finding is a command whose meaning the released guard got wrong. The price is visible in the last column: 66 more of the 1500 commands are held although nothing irreversible ran. Of the 432 commands the current guard holds and 0.3.0 did not, 406 are commands it cannot take apart, where it now reads the words with their quotes removed and so also holds an irreversible action that appears only as text.
 
-At scale, with fresh seeds and isolation on: RESULTS_AT_SCALE
+At scale, isolated, on the final guard (seed `week50`):
+
+| Shell | Commands | Ran a program | An irreversible call ran | Findings | Held without need | Time |
+|---|---|---|---|---|---|---|
+| bash 5.2 | 100 000 | 98 090 | 41 897 | 0 | 12 936 | 22 min |
+| zsh 5.9 | 100 000 | 95 722 | 36 980 | 0 | 18 816 | 21 min |
+
+The guard reads the same text whichever shell will run it, so it holds the same commands under both. zsh ran a program in fewer of them and an irreversible call in fewer still, which is why more of its commands count as held without need. Part of that difference is that zsh does not split an unquoted variable into words. The same seed run on the guard before the last two fixes found 20 commands; those are the continued-line cases above.
 
 ## What this does not show
 
