@@ -4,7 +4,7 @@ A routine runs on a schedule with nobody watching. These rules come before the r
 
 ## Before anything else
 
-1. Run `routines.py begin --id <routine id>` exactly as the prompt gave it. It prints `"cloud": true` when this is a cloud run on a fresh clone, `false` when it runs on the operator's own computer.
+1. Run `routines.py begin --id <routine id>` exactly as the prompt gave it. It prints `"cloud": true` when this is a cloud run on a fresh clone, `false` when it runs on the operator's own computer. If it fails, stop there and say why in one line: a run that cannot mark itself as unattended does not go on.
 2. If there is no `.exec/` directory, answer in one line that Exec Desk is not set up in this repository (`/exec-desk:init`) and stop.
 3. In a cloud run, pick up what earlier runs left: if the remote has a branch `claude/exec-desk-state`, run `git fetch origin claude/exec-desk-state` and `git checkout -B claude/exec-desk-state FETCH_HEAD`, then `git merge --no-edit origin/HEAD`; if the fetch fails because the branch does not exist, run `git checkout -b claude/exec-desk-state`. If the merge conflicts, run `git merge --abort`, carry on from the default branch on a new branch `claude/exec-desk-state-<date>`, and say so in the final message.
 4. Read `.exec/profile.json` and, if present, `.exec/company.md`. Use `human` fields over `inferred` ones.
@@ -48,7 +48,11 @@ A routine is a check, not a project. Aim to finish within about twenty-five tool
 
 ## Saving the state
 
-- Cloud run: the clone is thrown away afterwards. If anything under `.exec/` changed, run `git add .exec`, `git commit -m "Exec Desk: <routine id> <date>"` and `git push -u origin HEAD`. Then, if `gh pr list --head <that branch> --state open` shows no pull request, open one: `gh pr create --draft --title "Exec Desk: state" --body "Briefs and inbox items written by routines. Merge when read."`. If `gh` is missing, leave the branch pushed and say so.
+- Cloud run: the clone is thrown away afterwards, so what is not pushed is lost. If anything under `.exec/` changed, run `git add .exec`, `git commit -m "Exec Desk: <routine id> <date>"` and `git push -u origin HEAD`.
+  - If the push is rejected because another run pushed first: `git fetch origin claude/exec-desk-state`, `git merge --no-edit FETCH_HEAD`, and push again.
+  - If that merge conflicts, or the second push is rejected too: `git merge --abort` when a merge is under way, then `git push origin HEAD:refs/heads/claude/exec-desk-state-<date>-<routine id>`. Name that branch in the final message, under `Brief:`.
+  - If nothing could be pushed at all, say so on the first line of the final message and paste the inbox items you filed into it. Never end a run whose `.exec/` output exists only in the clone without saying so.
+  - Then, if `gh pr list --head <the branch you pushed> --state open` shows no pull request, open one: `gh pr create --draft --head <the branch you pushed> --title "Exec Desk: state" --body "Briefs and inbox items written by routines. Merge when read."`. If `gh` is missing, leave the branch pushed and say so.
 - A run on the operator's computer: leave the files where they are. Do not commit and do not switch branches; that checkout is theirs.
 
 ## The last two steps

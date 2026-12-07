@@ -45,7 +45,8 @@ def read_manifest(target):
     try:
         with open(os.path.join(target, MANIFEST), encoding="utf-8") as fh:
             data = json.load(fh)
-        return data if isinstance(data, dict) and isinstance(data.get("files"), dict) else None
+        ours = isinstance(data, dict) and data.get("plugin") == "exec-desk" and isinstance(data.get("files"), dict)
+        return data if ours else None   # a manifest some other tool wrote gives this script no claim on the directory
     except (OSError, ValueError):
         return None
 
@@ -127,10 +128,15 @@ def main(argv=None):
         print(json.dumps({"path": target, "embedded": True, "version": manifest.get("version"), "plugin_version": plugin_version(),
                           "changed": changed, "missing": missing}))
         return 1 if changed or missing else 0
+    wanted = source_files()
+    unowned = [rel for rel in wanted if os.path.lexists(os.path.join(target, rel)) and rel not in (manifest or {"files": {}})["files"]]
+    if unowned:
+        return fail("%s holds files this script did not write (%s); move them away first, nothing was changed"
+                    % (target, ", ".join(unowned[:5])))
     if manifest:
         remove_ours(target, manifest)   # an update drops files the new version no longer has
     files = {}
-    for rel in source_files():
+    for rel in wanted:
         destination = os.path.join(target, rel)
         os.makedirs(os.path.dirname(destination), exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, rel), destination)

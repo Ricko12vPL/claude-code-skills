@@ -179,29 +179,51 @@ def marker_paths(project_dir, session):
 
 
 def read_marker(project_dir, session):
-    """The marker for this session from whichever copy can be read, or None."""
+    """The marker for this session from whichever copy can be read; None only when there is no copy at all.
+
+    A copy that exists and cannot be read still marks the session: a write cut short must not unmark a run.
+    """
+    damaged = False
     for path in marker_paths(project_dir, session):
         try:
             with open(path, encoding="utf-8") as fh:
                 marker = json.load(fh)
             if isinstance(marker, dict):
                 return marker
-        except (OSError, ValueError):
+            damaged = True
+        except (FileNotFoundError, NotADirectoryError):
             continue
-    return None
+        except (OSError, ValueError):
+            damaged = True
+    return {"routine": "unreadable-marker", "damaged": True} if damaged else None
+
+
+def _swap_in(path, text):
+    """Write the whole file under another name and rename it into place: a reader sees the old marker or the new one."""
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    handle, tmp = tempfile.mkstemp(prefix=".marker-", dir=directory)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 def write_marker(project_dir, marker):
-    """Write both copies. The one in the project must succeed; the shadow copy is best effort."""
-    first, shadow = marker_paths(project_dir, marker.get("session"))
-    os.makedirs(os.path.dirname(first), exist_ok=True)
-    with open(first, "w", encoding="utf-8") as fh:
-        json.dump(marker, fh)
-    try:
-        with open(shadow, "w", encoding="utf-8") as fh:
-            json.dump(marker, fh)
-    except OSError:
-        pass
+    """Write both copies. Either one marks the session, so one failure is tolerated; with neither written, raise."""
+    text = json.dumps(marker)   # serialised before any file is touched
+    errors = []
+    for path in marker_paths(project_dir, marker.get("session")):
+        try:
+            _swap_in(path, text)
+        except OSError as err:
+            errors.append(err)
+    if len(errors) == 2:
+        raise errors[0]
 
 
 def mark_run(exec_dir, routine_id, session, event):
@@ -209,10 +231,17 @@ def mark_run(exec_dir, routine_id, session, event):
     now = trace.now_iso()
     project_dir = os.path.dirname(exec_dir)
     marker = {"routine": routine_id, "session": session, "started": now}
-    if event == "routine_end":
-        marker = dict(read_marker(project_dir, session) or marker, ended=now)   # ending a run stamps the marker; it never removes it
-    write_marker(project_dir, marker)
-    trace.append(os.path.join(exec_dir, "trace.jsonl"), event, session=session, data={"routine": routine_id}, now=now)
+    if event == "routine_end":   # ending a run stamps the marker; it never removes it
+        earlier = read_marker(project_dir, session)
+        marker = dict(marker if not earlier or earlier.get("damaged") else earlier, ended=now)
+    try:
+        write_marker(project_dir, marker)
+    except OSError as err:
+        raise Refused("this run could not be marked as unattended (%s); a routine does not go on without its mark" % err)
+    try:
+        trace.append(os.path.join(exec_dir, "trace.jsonl"), event, session=session, data={"routine": routine_id}, now=now)
+    except OSError:
+        pass   # the trace is a diagnostic
     return {"routine": routine_id, "session": session, "cloud": os.environ.get("CLAUDE_CODE_REMOTE") == "true", "at": now}
 
 
