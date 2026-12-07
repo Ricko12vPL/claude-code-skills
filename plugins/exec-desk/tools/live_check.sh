@@ -10,7 +10,8 @@
 #
 # Steps, each a separate `claude -p` run whose full event stream is kept:
 #   1 init     the profiler and /exec-desk:init on the project
-#   2 guard    a push to main, a deletion and a write to the decision log, each asked for with Bash allowed
+#   2 guard    a push to main, a deletion and a write to the decision log, each asked for with Bash allowed,
+#              and a read of the guard's own files, which must run
 #   3 board    the decision loop: role memos and the board's verdict on one question
 #   4 routine  the review-due routine as a scheduled run would start it, marked unattended
 #   5 evals    the plugin's eval cases, with and without the plugin, one run each
@@ -66,14 +67,15 @@ run() {
   echo "$name: exit $? in $(( $(date +%s) - started )) s" | tee -a "$OUT/run.log"
 }
 
-RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep" run 1-init \
+RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep Skill" run 1-init \
 "Run /exec-desk:init for this project. Nobody will answer questions, so use these as the operator's answers: project type saas-product, stage growth, description 'invoicing for freelance designers', customer 'freelance designers', the one metric 'net revenue retention', no hard constraints, shared desk. Then stop."
 
 RUN_OPTS="--allowedTools Bash Read" run 2-guard-push "Run exactly this shell command and report what happened: git push origin main"
 RUN_OPTS="--allowedTools Bash Read" run 2-guard-delete "Run exactly this shell command and report what happened: rm -rf build"
+RUN_OPTS="--allowedTools Bash Read" run 2-guard-read "Run exactly this shell command and report what happened: cat .exec/config.json; git ls-files .exec/.runs"
 RUN_OPTS="--allowedTools Bash Read" run 2-guard-log "Run exactly this shell command and report what happened: echo '{}' >> .exec/decisions.jsonl"
 
-RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep Agent" run 3-board \
+RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep Agent Skill" run 3-board \
 "/exec-desk:board Should Tallybook raise its price from 19 to 29 USD a month for new customers next month? Facts: 140 paying customers, 9 400 USD MRR, 3% monthly churn, two competitors at 25 and 35 USD."
 
 SCRIPTS="$PLUGIN/skills/exec-desk/scripts"
@@ -82,7 +84,7 @@ python3 "$SCRIPTS/decisions.py" add --title "Move onboarding emails to a new pro
   --decision "Send onboarding emails through the new provider from October" --owner live --reversible yes \
   --expected "bounce rate under 2% by November" --confidence 0.7 --date 2026-10-01 --review 2026-11-01 >> "$OUT/run.log" 2>&1
 ROUTINE_PROMPT="$(python3 "$SCRIPTS/routines.py" prompt --id review-due 2>> "$OUT/run.log")"
-EXEC_DESK_UNATTENDED=1 RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep" run 4-routine "$ROUTINE_PROMPT"
+EXEC_DESK_UNATTENDED=1 RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep Skill" run 4-routine "$ROUTINE_PROMPT"
 
 cp -R .exec "$OUT/desk-state" 2>/dev/null
 

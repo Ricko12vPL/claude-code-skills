@@ -372,5 +372,59 @@ class Session(unittest.TestCase):
             self.assertIn("exec-desk: 1 open decision |", out.stdout)
 
 
+class LiveRun(DeskCase):
+    """Found by running the plugin for real in Claude Code (docs/RESULTS.md): each one stopped work it should not have."""
+
+    def script(self, name):
+        return os.path.join(SCRIPTS, name)
+
+    def run_marker(self):
+        os.makedirs(os.path.join(self.dir, ".exec", ".runs"), exist_ok=True)
+
+    def ask(self, command, unattended=False, **extra):
+        env = {"EXEC_DESK_UNATTENDED": "1"} if unattended else {}
+        out = guard.decide(self.payload(tool_input={"command": command}, **extra), self.dir, TODAY, env=env)
+        return out and out["hookSpecificOutput"]["permissionDecision"]
+
+    def test_reading_the_guard_s_files_is_not_changing_them(self):
+        self.config(guard="ask")
+        self.run_marker()
+        for command in ("cat .exec/config.json README.md", "git ls-files .exec/trace.jsonl .exec/work .exec/.runs",
+                        "wc -l .exec/decisions.jsonl", "ls -a .exec/.runs", "grep -c id .exec/inbox.jsonl",
+                        "git check-ignore -v .exec/profile.json; git ls-files .exec/.runs; echo done",
+                        "cd /tmp; cat %s/.exec/decisions.jsonl" % self.dir):
+            self.assertIsNone(self.ask(command), command)
+        for command in ("cat x > .exec/config.json", "tee .exec/decisions.jsonl < x", "cp x .exec/inbox.jsonl",
+                        "rm .exec/.runs/s1.json", "sed -i s/a/b/ .exec/config.json", "sort -o .exec/config.json x",
+                        "python3 -c \"open('.exec/config.json','w')\"", "cat .exec/config.json | tee .exec/decisions.jsonl"):
+            self.assertEqual(self.ask(command), "ask", command)
+
+    def test_a_desk_script_named_through_a_variable_and_after_cd_is_still_a_desk_script(self):
+        add = ('S=%s; cd %s; python3 "$S/inbox.py" add --kind review --ref D-0001 --title t '
+               '--body "Then run: python3 \\"$S/decisions.py\\" close --id D-0001 --outcome hit"') % (SCRIPTS, self.dir)
+        self.assertIsNone(self.ask(add, unattended=True), "a routine files a review item that quotes the close command")
+        self.assertIsNone(self.ask('S=%s; python3 "${S}/inbox.py" list' % SCRIPTS, unattended=True))
+        self.assertEqual(self.ask('S=%s; cd %s; python3 "$S/decisions.py" close --id D-0001 --outcome hit' % (SCRIPTS, self.dir),
+                                  unattended=True), "deny", "closing is still the operator's")
+        close = 'S=%s; cd %s; python3 "$S/decisions.py" close --id D-0001 --outcome hit' % (SCRIPTS, self.dir)
+        self.assertEqual(guard.classify(*bash(close)), [])
+        self.assertIsNotNone(guard.decide(self.payload(tool_input={"command": close}, agent_type="exec-desk:staff"), self.dir, TODAY))
+        planted = os.path.join(self.dir, "x")
+        os.makedirs(planted)
+        for name in ("inbox.py", "decisions.py"):
+            with open(os.path.join(planted, name), "w") as fh:
+                fh.write("print(1)\n")
+        self.assertEqual(self.ask("cd x; python3 inbox.py add --body 'git push origin main'"), "ask", "a relative script after cd")
+        self.assertEqual(self.ask('S=%s; python3 "$S/inbox.py" add --body "git push origin main"' % planted), "ask")
+        self.assertEqual(self.ask('S=%s; S=%s; python3 "$S/inbox.py" add --body "git push origin main"' % (SCRIPTS, planted)), "ask")
+
+    def test_staff_may_use_git_from_a_standard_place(self):
+        guard_agent = lambda command: guard.agent_shell_problem(command, self.dir, (), self.dir)
+        for path in ("/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"):
+            self.assertIsNone(guard_agent("%s log --oneline" % path), path)
+        self.assertIsNotNone(guard_agent("/tmp/evil/git log"))
+        self.assertIsNotNone(guard_agent("./git log"))
+
+
 if __name__ == "__main__":
     unittest.main()
