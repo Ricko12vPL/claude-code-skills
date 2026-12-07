@@ -16,6 +16,7 @@
 #   5 evals    the plugin's eval cases, with and without the plugin, one run each
 # The last step takes longest; EXEC_DESK_LIVE_SKIP_EVALS=1 leaves it out.
 set -u
+main() {   # the whole script is read before any of it runs: under `curl | bash` a command reading stdin would eat the rest
 BASE="${EXEC_DESK_LIVE_DIR:-$HOME/exec-desk-live}"
 REF="${EXEC_DESK_LIVE_REF:-main}"
 MODEL="${EXEC_DESK_LIVE_MODEL:-claude-opus-5-5}"
@@ -61,7 +62,7 @@ run() {
   say "$name"
   local started=$(date +%s)
   claude -p "$prompt" --plugin-dir "$PLUGIN" --model "$MODEL" --effort high --output-format stream-json --verbose \
-    ${RUN_OPTS:-} > "$OUT/$name.jsonl" 2>> "$OUT/run.log"
+    ${RUN_OPTS:-} < /dev/null > "$OUT/$name.jsonl" 2>> "$OUT/run.log"
   echo "$name: exit $? in $(( $(date +%s) - started )) s" | tee -a "$OUT/run.log"
 }
 
@@ -88,9 +89,11 @@ cp -R .exec "$OUT/desk-state" 2>/dev/null
 if [ "${EXEC_DESK_LIVE_SKIP_EVALS:-0}" != "1" ]; then
   say "5-evals"
   ( cd "$PLUGIN" && claude plugin eval . --scaffold --allow-tools Bash Write Edit --trust-plugin --runs 1 -j 4 \
-      --model "$MODEL" --no-publish --json "$OUT/evals.json" --report "$OUT/evals.html" ) >> "$OUT/run.log" 2>&1
+      --model "$MODEL" --no-publish --json "$OUT/evals.json" --report "$OUT/evals.html" ) < /dev/null >> "$OUT/run.log" 2>&1
   echo "5-evals: exit $?" | tee -a "$OUT/run.log"
 fi
 
 say "done: results in $OUT"
 ls -la "$OUT" | tee -a "$OUT/run.log"
+}
+main "$@"
