@@ -82,7 +82,7 @@ MARKER_HOURS = 12
 OUTWARD = re.compile(r"\bgh\s+pr\s+(ready|comment|review)\b|\bgh\s+issue\s+(create|comment)\b"
                      r"|\bgh\s+pr\s+create\b(?![^\n;|&]*\s(?:--draft|-d)\b)")
 # A connector tool counts as a read when its name says so and nothing in it says otherwise. A heuristic, erring towards refusal.
-READ_WORDS = {"get", "list", "search", "read", "fetch", "find", "query", "describe", "view", "show", "whoami", "count",
+READ_WORDS = {"get", "list", "search", "read", "fetch", "find", "query", "describe", "view", "show", "whoami", "count", "status",
               "retrieve", "download", "lookup", "aggregate", "analytics"}
 WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete", "trash", "untrash", "write", "publish", "deploy",
                "redeploy", "merge", "invite", "comment", "schedule", "upload", "apply", "execute", "run", "set", "add", "remove",

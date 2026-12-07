@@ -4,6 +4,7 @@ import json, os, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "skills", "exec-desk", "scripts")
 SERVER = os.path.join(SCRIPTS, "desk_mcp.py")
+sys.path.insert(0, SCRIPTS)
 
 
 def script(name, *args, cwd):
@@ -124,6 +125,17 @@ class DeskServer(unittest.TestCase):
         self.assertEqual(json.loads(self.server.proc.stdout.readline())["error"]["code"], -32700)
         self.assertEqual(self.server.ask("ping")["result"], {})
         self.assertEqual(self.server.close(), 0)
+
+
+class Unattended(unittest.TestCase):
+    def test_a_routine_may_read_the_desk_through_every_tool(self):
+        sys.path.insert(0, os.path.join(ROOT, "hooks"))
+        import guard
+        import desk_mcp
+        for name in desk_mcp.TOOLS:
+            self.assertTrue(guard.connector_reads("mcp__plugin_exec-desk_exec-desk__" + name), name)
+        self.assertFalse(guard.connector_reads("mcp__x__set_status"))
+        self.assertFalse(guard.connector_reads("mcp__x__update_status"))
 
 
 class NoDesk(unittest.TestCase):
