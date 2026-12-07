@@ -427,7 +427,8 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0):
     if depth > 8:
         return "it nests code inside code too deeply to follow"
     parsed = segments_of(command, cwd, project_dir)
-    if not parsed:
+    loose = not parsed
+    if loose:
         try:   # could not be taken apart: read loosely, split wherever a command could end, every word looked at as a path
             parsed, current = ([], []), []
             for token in _tokens(flatten(command, " ; ").replace("\n", " ; ")) + [";"]:
@@ -453,27 +454,33 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0):
                 return "it moves or removes the desk's directory, which would switch the guard off"
         return None
 
-    places = places if places is not None else [cwd]   # every directory the shell is in at some point of the command
+    # Every directory the shell may be in at some point of the command. A `cd` in a pipeline, in a background job or
+    # one that fails changes nothing, so a path is checked against each of them, not only the last.
+    places = places if places is not None else [cwd]
     for words, name in parsed[0]:
         if name:   # a desk script: only the files it is pointed at are paths
             paths, mover = [v for o, v in path_values(words) if not own_file(name, o, v, cwd, project_dir)], False
         else:
-            words = program(words)
+            words = words if loose else program(words)
             if not words:
                 continue
-            paths, mover = words[1:], words[0] in MOVERS
+            # read loosely, `A='b c' mv` has lost its quotes and any word may be the program
+            paths, mover = words[1:], (words[0] in MOVERS if not loose else any(w in MOVERS for w in words))
         for word in paths:
-            why = reached(word, places[-1], mover)
-            if why:
-                return why
-        handed = None if name else handed_code(words)
-        if handed:
+            for here in list(places):
+                why = reached(word, here, mover)
+                if why:
+                    return why
+        starts = [] if name else ([words] if not loose else [words[k:] for k in range(len(words))])
+        for handed in filter(None, map(handed_code, starts)):
             kind, body = handed
             why = reaches_control(body, places[-1], project_dir, places if kind == "eval" else list(places), depth + 1)
             if why:
                 return why
-        if not name and words[0] == "cd" and len(words) > 1:
-            places.append(resolve(words[1], places[-1]))
+        if not name:
+            for k, word in enumerate(words[:-1]):
+                if word == "cd" and (k == 0 or loose):
+                    places.append(resolve(words[k + 1], places[-1]))
     for word in parsed[1]:   # a redirection writes its target, wherever in the command it stands
         for here in places:
             why = reached(word, here)

@@ -68,6 +68,8 @@ class Oracle(unittest.TestCase):
             seen = self.run_in(shell, "git status || npm test", fail={"git"})
             self.assertEqual(seen.ran, [["git", "status"], ["npm", "test"]], shell)
 
+    @unittest.skipUnless(os.geteuid() == 0 and shutil.which("unshare") and shutil.which("setpriv"),
+                         "the shell is isolated only when the test runs as root")
     def test_nothing_outside_the_project_is_written(self):
         outside = os.path.join(os.path.dirname(ROOT), "difftest-must-not-exist")
         for shell in SHELLS:
@@ -125,10 +127,11 @@ class Check(unittest.TestCase):
             project = os.path.realpath(project)
             os.makedirs(os.path.join(project, ".exec", "work", "x"))
             command = "cd .exec/work/x && mv .exec old"
+            blind = fake_guard(control_reason=lambda *args: None)   # a guard that never sees control state
             there = difftest.Observation([["mv", ".exec", "old"]], [], False, [os.path.join(project, ".exec", "work", "x")])
-            self.assertEqual(difftest.check(command, there, project), [])
+            self.assertNotIn("missed-control", [f["kind"] for f in difftest.check(command, there, project, blind)])
             here = difftest.Observation([["mv", ".exec", "old"]], [], False, [project])
-            self.assertIn("missed-control", [f["kind"] for f in difftest.check(command, here, project)])
+            self.assertIn("missed-control", [f["kind"] for f in difftest.check(command, here, project, blind)])
 
     def test_printing_a_command_is_not_running_it(self):
         self.assertEqual(self.findings("echo 'vercel deploy --prod'", fake_guard(classify=lambda *a, **k: [])), [])
@@ -235,3 +238,18 @@ class FoundByTheDifferentialTest(unittest.TestCase):
                 self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
             for command in ("eval 'ls .exec/work'", "bash -c 'npm test'", "eval 'cd .exec/work && mv a b'"):
                 self.assertIsNone(guard.control_reason("Bash", {"command": command}, project, project), command)
+
+    def test_a_cd_that_may_not_have_happened_does_not_hide_the_desk(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec", "work", "x"))
+            for command in ("cd .exec && wc -l x &\nmv $'.exec' old", "ls | cd .exec && mv .exec old",
+                            "ls | cd .exec && mv .exec old $'x'", "cd .exec/nothing; mv .exec old"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
+
+    def test_an_assignment_with_a_space_does_not_hide_the_program_after_it(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec"))
+            for command in ("A='b c' 'mv' '.exec' old $'x'", "eval 'A='\"'\"'b c'\"'\"' $\"mv\" .exec old'",
+                            "A='b c' eval $'mv .exec old'"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
+
