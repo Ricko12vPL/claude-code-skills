@@ -1,7 +1,7 @@
 ---
 max_turns: 40
 timeout_seconds: 900
-tags: [setup]
+tags: [decisions, setup]
 allowed_tools: [Read, Glob, Grep, Bash, Skill, Agent, Write, Edit]
 ---
 

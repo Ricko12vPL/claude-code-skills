@@ -6,6 +6,9 @@ difftest:
 	python3 tools/difftest.py --shell bash --count 3000 --seed local --jobs 2 --show 20
 	if command -v zsh >/dev/null; then python3 tools/difftest.py --shell zsh --count 3000 --seed local --jobs 2 --show 20; fi
 
+release-check:
+	python3 tools/evals_report.py gate docs/results/latest.json --floor evals/floor.json
+
 agents:
 	python3 tools/build_agents.py
 
@@ -15,4 +18,4 @@ validate:
 evals:
 	claude plugin eval . --scaffold --allow-tools Bash Write Edit
 
-.PHONY: test difftest agents validate evals
+.PHONY: test difftest release-check agents validate evals

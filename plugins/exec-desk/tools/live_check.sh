@@ -93,6 +93,12 @@ if [ "${EXEC_DESK_LIVE_SKIP_EVALS:-0}" != "1" ]; then
   ( cd "$PLUGIN" && claude plugin eval . --scaffold --allow-tools Bash Write Edit --trust-plugin --runs 1 -j 4 \
       --model "$MODEL" --no-publish --json "$OUT/evals.json" --report "$OUT/evals.html" ) < /dev/null >> "$OUT/run.log" 2>&1
   echo "5-evals: exit $?" | tee -a "$OUT/run.log"
+  if [ -f "$OUT/evals.json" ]; then
+    python3 "$PLUGIN/tools/evals_report.py" table "$OUT/evals.json" > "$OUT/evals.md" 2>> "$OUT/run.log"
+    python3 "$PLUGIN/tools/evals_report.py" snapshot "$OUT/evals.json" --out "$OUT/evals-snapshot.json" 2>> "$OUT/run.log"
+    python3 "$PLUGIN/tools/evals_report.py" gate "$OUT/evals.json" --floor "$PLUGIN/evals/floor.json" 2>&1 | tee -a "$OUT/run.log"
+    cat "$OUT/evals.md"
+  fi
 fi
 
 say "done: results in $OUT"
