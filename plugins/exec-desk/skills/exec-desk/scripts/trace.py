@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Run trace for the desk: .exec/trace.jsonl
+
+The hooks append what happened (a role started, a memo came back, the guard held an action).
+The desk marks where a decision run starts and ends. Events carry metadata: no prompts, no memo
+text, no command text. The exception is the run title, which the desk writes and which restates
+the decision in a sentence.
+
+  python3 trace.py mark --event run_start --title "Raise the team plan price"
+  python3 trace.py mark --event run_end --run R-20261207-101500 --decision D-0004
+  python3 trace.py stats
+  python3 trace.py show --last 20
+"""
+import argparse, datetime, json, os, sys
+
+EVENTS = ("run_start", "run_end", "agent_start", "agent_stop", "memo_bounce", "guard")
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def append(path, event, agent=None, session=None, data=None, now=None):
+    record = {"ts": now or now_iso(), "event": event}
+    if agent:
+        record["agent"] = agent
+    if session:
+        record["session"] = session
+    record["data"] = data or {}
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record
+
+
+def load(path):
+    """Read the trace. A line that does not parse is skipped: the trace is a diagnostic, not a ledger."""
+    events = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    events.append(json.loads(line))
+                except ValueError:
+                    continue
+    return [e for e in events if isinstance(e, dict) and "event" in e]
+
+
+def ms_between(start, end):
+    parse = lambda text: datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return int(round((parse(end) - parse(start)).total_seconds() * 1000))
+
+
+def stats(events):
+    agents, held, authorised, runs, decided = {}, {}, 0, 0, 0
+    row = lambda name: agents.setdefault(name, {"memos": 0, "mean_ms": None, "bounced": 0, "invalid": 0, "_ms": []})
+    for e in events:
+        data = e.get("data") or {}
+        if e["event"] == "run_start":
+            runs += 1
+        elif e["event"] == "run_end" and data.get("decision"):
+            decided += 1
+        elif e["event"] == "agent_stop":
+            r = row(e.get("agent", "unknown"))
+            r["memos"] += 1
+            r["invalid"] += 0 if data.get("valid", True) else 1
+            if isinstance(data.get("ms"), (int, float)):
+                r["_ms"].append(data["ms"])
+        elif e["event"] == "memo_bounce":
+            row(e.get("agent", "unknown"))["bounced"] += 1
+        elif e["event"] == "guard":
+            if data.get("action") == "authorised":
+                authorised += 1
+            else:
+                for kind in data.get("uncovered") or data.get("kinds") or []:
+                    held[kind] = held.get(kind, 0) + 1
+    for r in agents.values():
+        ms = r.pop("_ms")
+        r["mean_ms"] = int(round(sum(ms) / len(ms))) if ms else None
+    return {"runs": runs, "runs_decided": decided, "agents": dict(sorted(agents.items())),
+            "guard": {"held": dict(sorted(held.items())), "authorised": authorised}}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--trace", default=".exec/trace.jsonl")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("mark")
+    m.add_argument("--event", choices=("run_start", "run_end"), required=True)
+    m.add_argument("--run", help="run id; made for run_start, required for run_end")
+    m.add_argument("--title", default="")
+    m.add_argument("--decision", default="", help="decision id the run ended in, if the operator decided")
+    sub.add_parser("stats")
+    s = sub.add_parser("show")
+    s.add_argument("--last", type=int, default=20)
+    args = ap.parse_args(argv)
+    if args.cmd == "mark":
+        if args.event == "run_end" and not args.run:
+            print("run_end needs --run", file=sys.stderr)
+            return 2
+        run = args.run or "R-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+        data = {"run": run}
+        if args.title:
+            data["title"] = args.title
+        if args.decision:
+            data["decision"] = args.decision
+        append(args.trace, args.event, data=data)
+        print(json.dumps({"run": run}))
+        return 0
+    events = load(args.trace)
+    print(json.dumps(stats(events) if args.cmd == "stats" else events[-args.last:], ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

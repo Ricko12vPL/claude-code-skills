@@ -98,12 +98,36 @@ skills/
   python-programming/       SKILL.md, references/
   software-engineering/     SKILL.md, references/
   machine-learning/         SKILL.md, references/
+plugins/exec-desk/          osobny plugin: Exec Desk (agenci, hooki, dziennik decyzji)
 scripts/validate_skills.py  walidator formatu
 .claude-plugin/             manifest pluginu i marketplace
 ```
 
 `SKILL.md` jest krótki (około 90 do 180 linii) i mówi, jak pracować. Kod i szczegóły
 leżą w `references/` i ładują się tylko wtedy, gdy są potrzebne.
+
+## Exec Desk: biurko zarządu obok głównej sesji
+
+Drugi, niezależny plugin w tym repozytorium. Działa w osobnym terminalu obok sesji,
+w której powstaje kod: koordynator przyjmuje pytanie, cztery role (CEO, COO, CFO, CTO)
+piszą niezależne stanowiska, niezależny Board je podważa, a decyzję podejmuje człowiek.
+Każda decyzja trafia do dziennika z właścicielem, oczekiwanym wynikiem i datą przeglądu,
+więc po czasie da się policzyć, jak trafne były rady. Plugin sam dopasowuje się do
+projektu, w którym go włączysz.
+
+Instalacja tylko w jednym projekcie (w katalogu tego projektu):
+
+```bash
+claude plugin marketplace add Ricko12vPL/claude-code-skills
+claude plugin install exec-desk@ricko12vpl-skills --scope local
+```
+
+Potem raz w sesji Claude Code: `/exec-desk:init` (profil projektu) i `/exec-desk:setup`
+(komenda `exd`). Od tej chwili w drugim terminalu wystarczy wpisać `exd`.
+
+Szczegóły: [plugins/exec-desk/README.md](plugins/exec-desk/README.md),
+architektura: [plugins/exec-desk/docs/ARCHITECTURE.md](plugins/exec-desk/docs/ARCHITECTURE.md).
+Licencja MIT.
 
 ## Weryfikacja
 

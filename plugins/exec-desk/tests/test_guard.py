@@ -1,0 +1,375 @@
+import json, os, shlex, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "skills", "exec-desk", "scripts")
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
+sys.path.insert(0, SCRIPTS)
+import decisions, guard, session  # noqa: E402
+
+TODAY = "2026-12-07"
+
+
+def bash(command):
+    return "Bash", {"command": command}
+
+
+def decision(**over):
+    body = {"type": "decision", "id": "D-0001", "date": TODAY, "title": "Ship", "decision": "Deploy v2", "owner": "ana",
+            "proposed_by": "cto", "reversible": False, "expected": "No rollback within a week", "confidence": 0.8,
+            "review": "2026-12-14", "covers": ["deploy-prod"], "valid_until": "2026-12-31", "dissent": []}
+    body.update(over)
+    return body
+
+
+class Classify(unittest.TestCase):
+    def test_ordinary_commands_pass(self):
+        for c in ["git status", "git push origin feature/x", "npm test", "ls -la", "rm notes.txt", "vercel",
+                  'git commit -m "push main later"']:
+            self.assertEqual(guard.classify(*bash(c)), [], c)
+
+    def test_irreversible_commands_are_classified(self):
+        cases = {"git push --force origin feature/x": ["force-push"], "git push origin main": ["push-main"],
+                 "gh pr merge 12 --squash": ["push-main"], "vercel deploy --prod": ["deploy-prod"],
+                 "railway up": ["deploy-prod"], "npm publish": ["publish-package"],
+                 "terraform apply -auto-approve": ["infra-apply"], "alembic upgrade head": ["db-migrate"],
+                 "rm -rf build": ["delete-data"], "psql -c 'DROP TABLE users'": ["delete-data"]}
+        for command, kinds in cases.items():
+            self.assertEqual(guard.classify(*bash(command)), kinds, command)
+
+    def test_one_command_can_be_several_kinds(self):
+        self.assertEqual(guard.classify(*bash("git push -f origin main")), ["force-push", "push-main"])
+
+    def test_other_tools_pass(self):
+        self.assertEqual(guard.classify("Write", {"file_path": "a.txt", "content": "git push origin main"}), [])
+        self.assertEqual(guard.classify("Bash", None), [])
+
+    def test_extra_rules_classify_other_tools(self):
+        extra = [{"kind": "deploy-prod", "tool": "^mcp__Vercel__create_deployment$"},
+                 {"kind": "db-migrate", "tool": "^mcp__Supabase__execute_sql$", "pattern": "(?i)drop\\s+table"}]
+        self.assertEqual(guard.classify("mcp__Vercel__create_deployment", {"target": "production"}, extra), ["deploy-prod"])
+        self.assertEqual(guard.classify("mcp__Supabase__execute_sql", {"query": "drop table t"}, extra), ["db-migrate"])
+        self.assertEqual(guard.classify("mcp__Supabase__execute_sql", {"query": "select 1"}, extra), [])
+
+    def test_broken_extra_rules_are_ignored(self):
+        extra = [{"kind": "not-a-kind", "tool": ".*"}, {"kind": "spend", "tool": "("}, "nonsense", {"kind": "spend"}]
+        self.assertEqual(guard.classify("mcp__Stripe__stripe_api_write", {}, extra), [])
+
+
+class Verdict(unittest.TestCase):
+    def rows(self, **over):
+        return [dict(decision(**over), status="open", outcome=None)]
+
+    def test_open_decision_covers_its_kind(self):
+        v = guard.verdict(*bash("vercel deploy --prod"), self.rows(), TODAY)
+        self.assertEqual((v["action"], v["covered"]), ("pass", [{"kind": "deploy-prod", "id": "D-0001"}]))
+
+    def test_expired_closed_or_other_kind_does_not_cover(self):
+        for rows in (self.rows(valid_until="2026-12-01"), [dict(decision(), status="closed", outcome="hit")],
+                     self.rows(covers=["db-migrate"])):
+            v = guard.verdict(*bash("vercel deploy --prod"), rows, TODAY)
+            self.assertEqual((v["action"], v["uncovered"]), ("hold", ["deploy-prod"]))
+
+    def test_every_kind_must_be_covered(self):
+        v = guard.verdict(*bash("git push -f origin main"), self.rows(covers=["push-main"]), TODAY)
+        self.assertEqual((v["action"], v["uncovered"]), ("hold", ["force-push"]))
+
+
+class DeskCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = os.path.realpath(self.tmp.name)
+        os.makedirs(os.path.join(self.dir, ".exec"))
+        self.log = os.path.join(self.dir, ".exec", "decisions.jsonl")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def payload(self, tool="Bash", tool_input=None, **extra):
+        return {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": self.dir, "session_id": "s1",
+                "tool_input": tool_input if tool_input is not None else {"command": "vercel deploy --prod"}, **extra}
+
+    def config(self, **values):
+        with open(os.path.join(self.dir, ".exec", "config.json"), "w", encoding="utf-8") as fh:
+            json.dump(values, fh)
+
+    def trace(self):
+        path = os.path.join(self.dir, ".exec", "trace.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as fh:
+            return [json.loads(line) for line in fh if line.strip()]
+
+
+class Decide(DeskCase):
+    def test_project_without_a_desk_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as bare:
+            self.assertIsNone(guard.decide(dict(self.payload(), cwd=bare), bare, TODAY))
+
+    def test_uncovered_action_asks_by_default(self):
+        out = guard.decide(self.payload(), self.dir, TODAY)["hookSpecificOutput"]
+        self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "ask"))
+        self.assertIn("deploy-prod", out["permissionDecisionReason"])
+
+    def test_modes(self):
+        self.config(guard="block")
+        self.assertEqual(guard.decide(self.payload(), self.dir, TODAY)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.config(guard="note")
+        out = guard.decide(self.payload(), self.dir, TODAY)["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", out)
+        self.assertIn("deploy-prod", out["additionalContext"])
+        self.config(guard="off")
+        self.assertIsNone(guard.decide(self.payload(), self.dir, TODAY))
+
+    def test_covered_action_passes_and_is_traced(self):
+        decisions.append(self.log, decision())
+        self.assertIsNone(guard.decide(self.payload(), self.dir, TODAY))
+        events = self.trace()
+        self.assertEqual((events[-1]["event"], events[-1]["data"]["action"]), ("guard", "authorised"))
+        self.assertEqual(events[-1]["data"]["decisions"], ["D-0001"])
+
+    def test_held_action_is_traced_without_the_command_text(self):
+        guard.decide(self.payload(tool_input={"command": "vercel deploy --prod --token SECRET123"}), self.dir, TODAY)
+        raw = json.dumps(self.trace())
+        self.assertIn('"hold"', raw)
+        self.assertNotIn("SECRET123", raw)
+
+    def test_broken_log_covers_nothing(self):
+        decisions.append(self.log, decision())
+        with open(self.log, encoding="utf-8") as fh:
+            text = fh.read().replace("Deploy v2", "Deploy v3")
+        with open(self.log, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        out = guard.decide(self.payload(), self.dir, TODAY)["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("failed verification", out["permissionDecisionReason"])
+
+    def test_extra_rules_come_from_config(self):
+        self.config(extra_rules=[{"kind": "deploy-prod", "tool": "^mcp__Railway__redeploy$"}])
+        out = guard.decide(self.payload("mcp__Railway__redeploy", {"service": "api"}), self.dir, TODAY)
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_desk_agents_never_run_irreversible_actions_even_when_covered(self):
+        decisions.append(self.log, decision())
+        for agent in ("exec-desk:cto", "exec-desk:desk"):
+            out = guard.decide(self.payload(agent_type=agent), self.dir, TODAY)["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny", agent)
+
+    def test_desk_agents_write_only_inside_the_desk(self):
+        deny = lambda path, agent="exec-desk:desk": guard.decide(
+            self.payload("Write", {"file_path": path, "content": "x"}, agent_type=agent), self.dir, TODAY)
+        self.assertEqual(deny(os.path.join(self.dir, "src", "app.py"))["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(deny("src/app.py")["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(deny(os.path.join(self.dir, ".exec", "..", "src", "a.py"))["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIsNone(deny(os.path.join(self.dir, ".exec", "company.md")))
+        self.assertIsNone(deny(".exec/notes/week.md"))
+        self.assertIsNone(deny(os.path.join(self.dir, ".claude", "agent-memory", "desk", "MEMORY.md")))
+        self.assertIsNone(deny(os.path.join(self.dir, "src", "app.py"), agent="Explore"))
+        self.assertIsNone(guard.decide(self.payload("Write", {"file_path": "src/app.py", "content": "x"}), self.dir, TODAY))
+
+    def test_hook_process_speaks_json_and_never_crashes(self):
+        script = os.path.join(ROOT, "hooks", "guard.py")
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.dir)
+        ok = subprocess.run([sys.executable, script], input=json.dumps(self.payload()), capture_output=True, text=True, env=env)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(json.loads(ok.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
+        quiet = subprocess.run([sys.executable, script], input=json.dumps(self.payload(tool_input={"command": "ls"})),
+                               capture_output=True, text=True, env=env)
+        self.assertEqual((quiet.returncode, quiet.stdout), (0, ""))
+        junk = subprocess.run([sys.executable, script], input="not json", capture_output=True, text=True, env=env)
+        self.assertEqual((junk.returncode, junk.stdout), (0, ""))
+
+
+class Hardening(DeskCase):
+    """Findings from an independent review of the hooks: each was a way past the guard."""
+
+    def test_patterns_resist_simple_evasions(self):
+        cases = {" " * 5000 + "; git push origin main": ["push-main"], "git push \\\n origin main": ["push-main"],
+                 "git -C . push --force origin main": ["force-push", "push-main"],
+                 "git push origin HEAD:main": ["push-main"], "git push origin refs/heads/main": ["push-main"],
+                 "rm -r -f /data": ["delete-data"], "rm --recursive --force x": ["delete-data"], "rm -R old": ["delete-data"],
+                 "find . -name '*.log' -delete": ["delete-data"], "git clean -fdx": ["delete-data"],
+                 "git reset --hard HEAD~1": ["delete-data"], "psql -c 'delete from users'": ["delete-data"],
+                 "psql -c 'DROP SCHEMA public'": ["delete-data"]}
+        for command, kinds in cases.items():
+            self.assertEqual(guard.classify(*bash(command)), kinds, command[-60:])
+        for command in ("git push origin fix-main", "git push origin main-fix", "git push origin feature/main",
+                        "rm -f notes.txt", "git reset HEAD~1"):
+            self.assertEqual(guard.classify(*bash(command)), [], command)
+
+    def test_a_command_too_long_to_scan_is_not_waved_through(self):
+        self.assertEqual(guard.classify(*bash("ls " + "a" * 300000)), ["other"])
+
+    def test_malformed_cover_values_cover_nothing(self):
+        for bad in ({"covers": "xdeploy-prodx"}, {"covers": 5}, {"covers": None}, {"valid_until": 5}, {"covers": [5]}):
+            rows = [dict(decision(**bad), status="open", outcome=None)]
+            self.assertEqual(guard.verdict(*bash("vercel deploy --prod"), rows, TODAY)["action"], "hold", bad)
+
+    def test_malformed_project_rules_do_not_disarm_the_guard(self):
+        self.config(extra_rules=[{"kind": "other", "tool": "Bash", "pattern": 123}, {"kind": "other", "tool": 7}, 5])
+        out = guard.decide(self.payload(tool_input={"command": "git push origin main"}), self.dir, TODAY)
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_an_unwritable_trace_does_not_let_the_action_through(self):
+        os.makedirs(os.path.join(self.dir, ".exec", "trace.jsonl"))
+        out = guard.decide(self.payload(), self.dir, TODAY)
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_an_internal_error_fails_closed(self):
+        ask = guard.on_error(self.payload(), RuntimeError("boom"))["hookSpecificOutput"]
+        self.assertEqual(ask["permissionDecision"], "ask")
+        self.assertIn("boom", ask["permissionDecisionReason"])
+        self.assertIsNone(guard.on_error(self.payload(tool_input={"command": "ls"}), RuntimeError("boom")))
+        agent = guard.on_error(self.payload(tool_input={"command": "ls"}, agent_type="exec-desk:cfo"), RuntimeError("boom"))
+        self.assertEqual(agent["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def script(self, name):
+        folder = (ROOT, "scripts") if name == "install_launcher.py" else (ROOT, "skills", "exec-desk", "scripts")
+        return shlex.quote(os.path.join(*folder, name))
+
+    def test_recording_an_authorisation_always_asks_the_operator(self):
+        add = 'python3 %s add --title t --decision d --owner ana --reversible no --expected e --confidence 0.8 ' \
+              '--review 2026-12-14 --covers push-main --valid-until 2026-12-10' % self.script("decisions.py")
+        for agent in (None, "exec-desk:desk"):
+            extra = {"agent_type": agent} if agent else {}
+            out = guard.decide(self.payload(tool_input={"command": add}, **extra), self.dir, TODAY)["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "ask", agent)
+            self.assertIn("authorises", out["permissionDecisionReason"])
+        plain = add.replace(" --covers push-main --valid-until 2026-12-10", "").replace("--reversible no", "--reversible yes")
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": plain}), self.dir, TODAY))
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": plain}, agent_type="exec-desk:desk"), self.dir, TODAY))
+        score = 'python3 %s score' % self.script("decisions.py")
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": score}, agent_type="exec-desk:cfo"), self.dir, TODAY))
+
+    def test_the_guard_s_own_files_are_not_changed_silently(self):
+        config, log = os.path.join(self.dir, ".exec", "config.json"), self.log
+        write = lambda path, **extra: guard.decide(self.payload("Write", {"file_path": path, "content": "{}"}, **extra), self.dir, TODAY)
+        self.assertEqual(write(config, agent_type="exec-desk:desk")["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(write(config)["hookSpecificOutput"]["permissionDecision"], "ask", "creating it asks the operator")
+        self.config(guard="ask")
+        self.assertEqual(write(config)["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertEqual(write(config, agent_type="exec-desk:desk")["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(write(log)["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertEqual(write(log, agent_type="exec-desk:cfo")["hookSpecificOutput"]["permissionDecision"], "deny")
+        shell = guard.decide(self.payload(tool_input={"command": "echo '{\"guard\":\"off\"}' > .exec/config.json"}), self.dir, TODAY)
+        self.assertEqual(shell["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": "ls .exec"}), self.dir, TODAY))
+
+    def agent_bash(self, command, agent="exec-desk:cfo"):
+        return guard.decide(self.payload(tool_input={"command": command}, agent_type=agent), self.dir, TODAY)
+
+    def test_desk_agents_may_run_the_desk_scripts_and_read_only_commands(self):
+        for command in ('python3 %s runway --cash 120000 --monthly-burn 20000' % self.script("finance.py"),
+                        "python3 %s stats" % self.script("trace.py"), "git log --oneline | head -20",
+                        "ls -la src && cat README.md", 'grep -rn "stripe" . 2>/dev/null | wc -l',
+                        'cd src && find . -name "*.py" | wc -l', "git -C . status", "git branch --show-current",
+                        "cat a.md | python3 %s validate -" % self.script("memo.py"), "ls 2>&1 | head",
+                        "sort a.txt | uniq -c | sort -rn | head -5", "git diff --stat HEAD~3"):
+            self.assertIsNone(self.agent_bash(command), command)
+
+    def test_desk_agents_may_run_nothing_else(self):
+        for command in ("echo x > src/app.py", "python3 -c \"open('a','w')\"", "python3 /tmp/skills/exec-desk/scripts/finance.py",
+                        "rm notes.txt", "git commit -m x", "ls $(rm -rf x)", "ls `id`", "cat a\nrm b", "find . -delete",
+                        "find . -exec rm {} ;", "find . -maxdepth 0 -fprint0 src/app.py", "curl http://example.com", "ls &", "(ls)", "cat <<EOF", "git branch -D x",
+                        "sed -i s/a/b/ f", 'ls "unterminated', "ls >> out.txt", "cat a | tee b", "git remote add x y", "",
+                        "sort -o out.txt a", "sort --output=out.txt a", "git diff --output=x", "uniq a b", "tree -o x",
+                        "git -c alias.x=!rm x", "cat a | xargs rm", "env X=1 rm a"):
+            out = self.agent_bash(command)
+            self.assertIsNotNone(out, command)
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", command)
+
+    def test_a_copied_script_outside_the_plugin_does_not_count(self):
+        fake = os.path.join(self.dir, ".exec", "skills", "exec-desk", "scripts")
+        os.makedirs(fake)
+        with open(os.path.join(fake, "finance.py"), "w") as fh:
+            fh.write("print('not the real one')\n")
+        self.assertEqual(self.agent_bash("python3 .exec/skills/exec-desk/scripts/finance.py")["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_the_operator_can_allow_more_agent_commands(self):
+        self.config(agent_commands=["gh pr list", 5])
+        self.assertIsNone(self.agent_bash("gh pr list --state open"))
+        self.assertEqual(self.agent_bash("gh pr merge 1")["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_project_agent_that_shares_a_short_name_is_not_a_desk_agent(self):
+        self.assertIsNone(self.agent_bash("echo x > notes.txt", agent="cfo"))
+        self.assertIsNone(guard.role_of("cfo"))
+        self.assertEqual(guard.role_of("exec-desk:cfo"), "cfo")
+
+    def test_text_inside_a_logged_decision_is_not_mistaken_for_a_command(self):
+        add = 'python3 %s add --title Ship --decision "Run vercel deploy --prod on Friday" --owner ana --reversible yes ' \
+              '--expected "No rollback" --confidence 0.8 --review 2026-12-14' % self.script("decisions.py")
+        self.assertIsNone(self.agent_bash(add, agent="exec-desk:desk"))
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": add}), self.dir, TODAY))
+        covered = self.agent_bash(add + " --covers deploy-prod", agent="exec-desk:desk")["hookSpecificOutput"]
+        self.assertEqual(covered["permissionDecision"], "ask")
+        chained = 'python3 %s score && vercel deploy --prod' % self.script("decisions.py")
+        self.assertEqual(guard.decide(self.payload(tool_input={"command": chained}), self.dir, TODAY)
+                         ["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_a_project_rule_that_cannot_see_the_whole_input_counts_as_a_match(self):
+        extra = [{"kind": "db-migrate", "tool": "^mcp__Supabase__execute_sql$", "pattern": "(?i)drop"}]
+        big = {"note": "x" * 200000, "query": "drop table t"}
+        self.assertEqual(guard.classify("mcp__Supabase__execute_sql", big, extra), ["db-migrate"])
+
+    def test_an_unreadable_configuration_is_not_treated_as_no_configuration(self):
+        with open(os.path.join(self.dir, ".exec", "config.json"), "w") as fh:
+            fh.write('{"guard": "block", "extra_rules": [')
+        out = guard.decide(self.payload("mcp__Railway__redeploy", {"service": "api"}), self.dir, TODAY)["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("config.json", out["permissionDecisionReason"])
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": "ls"}), self.dir, TODAY))
+        self.assertEqual(guard.decide(self.payload(), self.dir, TODAY)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_control_files_are_recognised_by_relative_path_too(self):
+        ask = lambda command, cwd=None: guard.decide(dict(self.payload(tool_input={"command": command}), cwd=cwd or self.dir), self.dir, TODAY)
+        self.config(guard="ask")
+        self.assertEqual(ask("cd .exec && echo '{\"guard\":\"off\"}' > config.json")["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertEqual(ask("echo x > config.json", cwd=os.path.join(self.dir, ".exec"))["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertIsNone(ask("cat package.json"))
+        self.assertIsNone(ask("ls .exec && cat tsconfig.json"))
+
+    def test_desk_scripts_cannot_be_pointed_at_files_outside_the_desk(self):
+        deny = lambda command: self.assertEqual(self.agent_bash(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
+        deny("python3 %s --root . --out ./package.json" % self.script("profile_project.py"))
+        deny("python3 %s --root . --out=src/x.json" % self.script("profile_project.py"))
+        deny("python3 %s --trace src/app.py mark --event run_start" % self.script("trace.py"))
+        deny("python3 %s --log /tmp/elsewhere.jsonl list" % self.script("decisions.py"))
+        deny("python3 %s --dir /tmp/somewhere" % self.script("install_launcher.py"))
+        for command in ("python3 %s --root . --out=.exec/profile.json" % self.script("profile_project.py"),
+                        "python3 %s --trace .exec/trace.jsonl stats" % self.script("trace.py"),
+                        "python3 %s" % self.script("install_launcher.py")):
+            self.assertIsNone(self.agent_bash(command), command)
+
+    def test_other_agents_and_the_operator_keep_their_shell(self):
+        self.assertIsNone(self.agent_bash("echo x > notes.txt", agent="Explore"))
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": "echo x > notes.txt"}), self.dir, TODAY))
+
+
+class Session(unittest.TestCase):
+    def test_band_counts_open_due_and_authorised(self):
+        rows = [dict(decision(), status="open", outcome=None),
+                dict(decision(id="D-0002", covers=[], valid_until=None, review="2027-03-01"), status="open", outcome=None),
+                dict(decision(id="D-0003"), status="closed", outcome="hit")]
+        text = session.band_text(rows, "2026-12-20")
+        self.assertEqual(text, "exec-desk: 2 open decisions | 1 due for review (D-0001) | "
+                               "authorised: D-0001 deploy-prod until 2026-12-31")
+
+    def test_band_reports_a_broken_log(self):
+        self.assertIn("failed verification", session.band_text([], TODAY, log_ok=False))
+
+    def test_nothing_is_printed_without_a_desk(self):
+        with tempfile.TemporaryDirectory() as bare:
+            out = subprocess.run([sys.executable, os.path.join(ROOT, "hooks", "session.py")], input="{}",
+                                 capture_output=True, text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=bare))
+            self.assertEqual((out.returncode, out.stdout), (0, ""))
+
+    def test_band_is_printed_for_a_project_with_a_desk(self):
+        with tempfile.TemporaryDirectory() as d:
+            decisions.append(os.path.join(d, ".exec", "decisions.jsonl"), decision())
+            out = subprocess.run([sys.executable, os.path.join(ROOT, "hooks", "session.py")], input="{}",
+                                 capture_output=True, text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=d))
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("exec-desk: 1 open decision |", out.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
