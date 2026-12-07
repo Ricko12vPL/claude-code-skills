@@ -709,8 +709,8 @@ def staff_allows(segment, cwd, project_dir):
 
 def reads_only(words, cwd, project_dir):
     """A call that only reads: one the desk's advisers may run, other than a desk script (cat, ls, grep, git ls-files)."""
-    if not words or words[0] in ("python3", "python"):
-        return False
+    if not words or system_program(words[0]) not in READ_ONLY | {"git", "find"}:
+        return False   # the shell check below would refuse it anyway; this spares it a long command's tokens
     return agent_shell_problem(shlex.join(words), cwd, (), project_dir) is None
 
 
