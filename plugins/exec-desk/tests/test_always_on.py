@@ -641,6 +641,18 @@ class Staff(Project):
         self.git("checkout", "-q", "--detach", cwd=self.worktree("mine"))
         self.assertEqual(self.bash("git -C .exec/work/mine commit -am x"), "deny")
 
+    def test_a_git_pointer_that_is_not_a_linked_worktree_does_not_count(self):
+        self.worktree("real")
+        elsewhere = os.path.join(self.dir, ".git", "modules", "fake")   # how a submodule keeps its git directory
+        os.makedirs(elsewhere)
+        with open(os.path.join(elsewhere, "HEAD"), "w", encoding="utf-8") as fh:
+            fh.write("ref: refs/heads/exec/fake\n")
+        os.makedirs(os.path.join(self.dir, ".exec", "work", "fake"))
+        with open(os.path.join(self.dir, ".exec", "work", "fake", ".git"), "w", encoding="utf-8") as fh:
+            fh.write("gitdir: %s\n" % elsewhere)
+        self.assertEqual(self.bash("git -C .exec/work/fake commit -am x"), "deny")
+        self.assertIsNone(self.bash("git -C .exec/work/real commit -am x"))
+
     def test_staff_pushes_only_the_branch_its_worktree_is_on(self):
         self.worktree("x")
         self.assertIsNone(self.bash("git -C .exec/work/x push -u origin exec/x"))
