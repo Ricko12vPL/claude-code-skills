@@ -105,9 +105,12 @@ def gate(run, floor):
             problems.append("%s did not run" % case)
         elif row["with"] < lowest - tolerance:
             problems.append("%s scored %.2f, below its floor %.2f" % (case, row["with"], lowest))
-    total = summary(run)
-    if "mean" in floor and total["with"] < float(floor["mean"]) - tolerance:
-        problems.append("the mean scored %.2f, below its floor %.2f" % (total["with"], float(floor["mean"])))
+    # The mean is taken over the cases that have a floor, so a new case, which has none until a run sets it, can
+    # neither fail the release nor hide a fall in the old ones.
+    held = [scores[case]["with"] for case in floor.get("cases", {}) if case in scores and scores[case]["runs"]]
+    mean = sum(held) / len(held) if held else summary(run)["with"]
+    if "mean" in floor and mean < float(floor["mean"]) - tolerance:
+        problems.append("the mean of the cases with a floor scored %.2f, below its floor %.2f" % (mean, float(floor["mean"])))
     return problems
 
 

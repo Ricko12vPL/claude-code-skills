@@ -291,6 +291,10 @@ GRADER_OPTIONS = {"regex": {"pattern"}, "tool_used": {"tool"}, "tool_order": {"b
                   "file_exists": {"path"}, "llm": set()}
 # For regex graders on the final message: a text the pattern must find and one it must not.
 GOLDEN = {
+    ("answer-joins-the-inbox-and-the-log", "names-the-owner"): ("D-0002 is owned by Marek.", ["D-0001 is owned by Ana.", "Mareka"]),
+    ("brief-checked-against-the-forecast", "states-the-confidence"): (["You decided with confidence 0.7.", "We were 70% sure."], ["Confidence 0.75.", "It was 7 percent."]),
+    ("runway-from-the-finance-brief", "ran-the-calculator"): ('finance.py" runway --cash 120000 --monthly-burn 15000', ['finance.py" runway --cash 12000 --monthly-burn 1500']),
+    ("runway-from-the-finance-brief", "states-eight-months"): ("That is 8.0 months of runway.", ["18 months", "0.8 months"]),
     ("breakeven-uses-the-calculator", "states-one-thousand-units"): ("You need 1,000 units a month.", ["You need 100 units.", "about 10,000 units a month"]),
     ("unit-economics-uses-the-calculator", "states-the-payback"): ("Payback is 7.5 months.", ["Payback is 17.5 years.", "about 7 months"]),
     ("runway-with-growing-revenue", "states-ten-months-flat"): ("Flat, the money lasts 10 months.", ["It lasts 110 months.", "1.0 months"]),
@@ -330,7 +334,7 @@ class Evals(unittest.TestCase):
         return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(ROOT, "evals", "*", "prompt.md")))
 
     def test_there_are_forty_cases_in_six_categories(self):
-        self.assertEqual(len(self.cases()), 40)
+        self.assertEqual(len(self.cases()), 43)
         categories = {}
         for case in self.cases():
             meta, _ = front(os.path.join(case, "prompt.md"))

@@ -90,6 +90,16 @@ class Gate(unittest.TestCase):
         partial["partial"] = True
         self.assertTrue(any("partial" in p for p in evals_report.gate(partial, self.floors())))
 
+    def test_a_new_case_without_a_floor_does_not_move_the_mean_it_is_held_to(self):
+        run = load()
+        extra = json.loads(json.dumps(run["cases"][0]))
+        extra["name"] = "a-new-and-hard-case"
+        for arm in extra["arms"].values():
+            for result in arm:
+                result["score"] = 0.0
+        run["cases"].append(extra)
+        self.assertEqual(evals_report.gate(run, self.floors(mean=0.74)), [])
+
     def test_the_command_line_exits_one_on_a_regression(self):
         with tempfile.TemporaryDirectory() as d:
             floor = os.path.join(d, "floor.json")

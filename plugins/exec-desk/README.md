@@ -8,7 +8,7 @@ From real Claude Code sessions on Claude Opus 5.5 (`tools/live_check.sh`, full r
 
 | What | Result |
 |---|---|
-| Eval suite, with the plugin and without it | mean 0.74 against 0.42 (+0.33) on the first 11 cases, one run each; the suite now has 40 cases in six categories and a release gate on the recorded scores ([docs/EVALS.md](docs/EVALS.md)) |
+| Eval suite, with the plugin and without it | mean 0.74 against 0.42 (+0.33) on the first 11 cases, one run each; the suite now has 43 cases in six categories and a release gate on the recorded scores ([docs/EVALS.md](docs/EVALS.md)) |
 | The guard in live sessions | a push to main, `rm -rf build` and a direct write to the decision log were each held before they ran; a read of the guard's own files went through |
 | The guard against real shells | 100 000 generated commands per shell, bash 5.2 and zsh 5.9: no command where the shell ran something the guard would hold and let through; each change to the guard since is rechecked on 4 000 to 5 000 per shell, and CI runs 3 000 on every pull request ([docs/DIFFERENTIAL.md](docs/DIFFERENTIAL.md)) |
 | The board loop | CEO, CFO and COO memos and a board verdict in 335 s for 3.82 USD; every role noticed that 9 400 USD MRR from 140 customers is 67 USD a customer, not the 19 USD list price |
@@ -112,7 +112,7 @@ The plugin starts a small MCP server, `exec-desk`, with six read-only tools: `de
 | `scripts/finance.py` | runway, unit economics, DuPont, break-even |
 | `scripts/memo.py`, `trace.py`, `profile_project.py` | memo contract, run trace and statistics, project profile |
 | `scripts/desk_mcp.py`, `.mcp.json` | an MCP server, started with the plugin, that shows the desk's state read-only: status, inbox, decisions, briefs |
-| `evals/` | forty behaviour cases in six categories for `claude plugin eval`, a floor for each, and `tools/evals_report.py` for the results table and the release gate |
+| `evals/` | 43 behaviour cases in six categories for `claude plugin eval`, a floor for each, and `tools/evals_report.py` for the results table and the release gate |
 
 `docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `docs/DIFFERENTIAL.md` describes the test that checks the guard against what bash and zsh actually run; `docs/RESULTS.md` has what real runs on Claude Code showed, and `tools/live_check.sh` repeats them on your own machine; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
 
