@@ -100,8 +100,8 @@ def main(argv=None):
     for path in (os.path.join(project, ".claude"), os.path.join(project, ".claude", "skills"), target):
         if os.path.islink(path):
             return fail("%s is a symbolic link; the desk is only written into real directories" % path)
-    if os.path.realpath(ROOT) == os.path.realpath(target):
-        return fail("this is the embedded copy itself; run the script from the installed plugin to update it")
+    if os.path.realpath(ROOT) == os.path.realpath(target) and not args.check:
+        return fail("this is the embedded copy itself; it can --check itself, but run the script from the installed plugin to update or remove it")
     link = first_link(target) if os.path.isdir(target) else None
     if link:
         return fail("%s holds a symbolic link (%s); remove it yourself, the desk is only written through real directories" % (target, link))

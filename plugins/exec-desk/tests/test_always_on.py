@@ -562,6 +562,16 @@ class Embed(unittest.TestCase):
         self.assertEqual(os.listdir(self.target), ["NOTES.md"])
         self.assertEqual(self.embed("--uninstall")[0], 0)   # nothing left of ours: still not an error
 
+    def test_the_copy_can_check_itself_but_not_reinstall_itself(self):
+        self.embed()
+        own = os.path.join(self.target, "scripts", "install_project.py")
+        check = subprocess.run([sys.executable, own, "--project", self.dir, "--check"], capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual(json.loads(check.stdout)["changed"], [])
+        again = subprocess.run([sys.executable, own, "--project", self.dir], capture_output=True, text=True)
+        self.assertEqual(again.returncode, 2)
+        self.assertIn("embedded copy itself", again.stderr)
+
     def test_a_tampered_manifest_cannot_reach_outside_the_copy(self):
         self.embed()
         outside = os.path.join(self.dir, "outside.txt")
