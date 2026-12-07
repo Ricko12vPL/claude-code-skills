@@ -113,7 +113,7 @@ def classify(tool_name, tool_input, extra_rules=(), cwd=None, project_dir=None):
     """Which irreversible kinds does this tool call fall under? [] for everything else."""
     kinds = []
     if tool_name == "Bash" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str):
-        command = tool_input["command"].replace("\\\r\n", " ").replace("\\\n", " ")
+        command = tool_input["command"]   # a continued line is joined where the shell joins it: not inside a comment
         if len(command) > SCAN_LIMIT:
             kinds.append("other")   # too long to scan: treat as irreversible rather than wave it through
         else:
@@ -224,10 +224,13 @@ def shell_form(command):
     """
     if not isinstance(command, str) or len(command) > SCAN_LIMIT:
         return None
-    out, quote, i = [], None, 0
+    out, quote, i, comment = [], None, 0, False
     while i < len(command):
         c, following = command[i], command[i + 1:i + 2]
-        if quote == "'":
+        if comment:   # a comment runs to the end of the line; a backslash in it is text and joins nothing
+            comment = c not in "\r\n"
+            out.append(c if comment else " ; ")
+        elif quote == "'":
             quote = None if c == "'" else quote
             out.append(c)
         elif c == "\\" and following:
@@ -248,6 +251,7 @@ def shell_form(command):
             out.append(" ; ")
         else:
             quote = c if c in "'\"" else None
+            comment = c == "#" and (not out or out[-1][-1:] in " \t;&|()")
             out.append(c)
         i += 1
     return "".join(out)
@@ -385,6 +389,7 @@ def flatten(text, sep=" "):
     `"kubectl" delete`, `r\\m -rf`, `$'mv' .exec`. Reads some text as code that is not; never the reverse.
     """
     out = re.sub(r"\$(?=['\"])", "", text)
+    out = re.sub(r"\\\r?\n", "", out)   # a backslash at the end of a line joins it to the next
     out = re.sub(r"\\(.)", r"\1", out, flags=re.S)
     out = out.replace("'", "").replace('"', "")
     return re.sub(r"\$\(|[`(){}]", sep, out)

@@ -253,3 +253,16 @@ class FoundByTheDifferentialTest(unittest.TestCase):
                             "A='b c' eval $'mv .exec old'"):
                 self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
 
+    def test_a_backslash_at_the_end_of_a_line_joins_it_to_the_next(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec"))
+            for command in ('mv \\\n.exec $"old"', "m''v \\\n.exec $'old'", "nohup $\"mv\" \\\n.e\"xec\" old",
+                            "bash -c 'mv \\\n.exec old' $'x'"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), repr(command))
+
+    def test_a_backslash_in_a_comment_does_not_carry_the_comment_onto_the_next_line(self):
+        script = os.path.join(ROOT, "skills", "exec-desk", "scripts", "decisions.py")
+        for command in ("python3 %s list # \\\ngit push origin main" % script, "ls # x \\\ngit push origin main",
+                        "python3 %s list # \\\ngit push origin main" % script.replace("decisions", "dec''isions")):
+            self.assertIn("push-main", guard.classify("Bash", {"command": command}, ()), repr(command))
+
