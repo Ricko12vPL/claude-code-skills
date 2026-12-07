@@ -26,7 +26,7 @@ what ran:
 The guard saying more than the reference (holding a harmless command) is counted, not reported: it
 is the conservative direction. Standard library only.
 """
-import argparse, collections, datetime, hashlib, importlib.util, json, multiprocessing.util, os, random, shlex, shutil, signal, subprocess, sys, tempfile, time
+import argparse, collections, datetime, glob, hashlib, importlib.util, json, multiprocessing.util, os, random, shlex, shutil, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -67,8 +67,9 @@ STUB_TAIL = {
     "zsh": 'ZDOTDIR={zdotdir} exec {real} "$@"\n',
     "sh": 'exec {real} "$@"\n',
     "wrapper": 'exec {real} "$@"\n',
-    # env must never reach a real program: with -i, -u PATH or -S the lookup could leave the stand-ins behind
-    "env": ('for a in "$@"; do case "$a" in -i|--ignore-environment|-u*|--unset*|-S*|--split-string*|-P*|-) exit 0;; '
+    # env must never reach a real program: with -i, -u, -S, -P or a new PATH the lookup could leave the stand-ins behind,
+    # so it records the call and fails instead
+    "env": ('for a in "$@"; do case "$a" in -i|--ignore-environment|-u*|--unset*|-S*|--split-string*|-P*|-|PATH=*) exit 126;; '
             '-*|*=*) ;; *) break;; esac; done\nexec {real} "$@"\n'),
     # sudo is not installed for the unprivileged user: take its options off and run the rest here
     "sudo": ('while [ $# -gt 0 ]; do case "$1" in -D) cd "$2" || exit 1; shift 2;; -[ughprtUC]) shift 2;; --) shift; break;; '
@@ -119,11 +120,12 @@ def _tree(root):
 class Sandbox:
     """A stand-in PATH and a fresh project for every command. As root: no network, an unprivileged user."""
 
-    def __init__(self, wrap=None):
+    def __init__(self, wrap=None, tag=None):
         self._wrap = wrap   # the isolating programs, for a test to replace; by default unshare and setpriv
+        self._tag = tag     # a run's own name, so the run can remove every sandbox its workers made
 
     def __enter__(self):
-        self.root = tempfile.mkdtemp(prefix="difftest-")
+        self.root = tempfile.mkdtemp(prefix="difftest-%s-" % self._tag if self._tag else "difftest-")
         os.chmod(self.root, 0o777)
         self.bin = os.path.join(self.root, "bin")
         os.makedirs(self.bin)
@@ -481,9 +483,9 @@ _BOX = None
 _JUDGE = None
 
 
-def _init(guard_path):
+def _init(guard_path, tag=None):
     global _BOX, _JUDGE
-    _BOX = Sandbox().__enter__()
+    _BOX = Sandbox(tag=tag).__enter__()
     # removed when the worker process ends normally, and by run() itself when it ran without workers
     multiprocessing.util.Finalize(_BOX, _BOX.__exit__, args=(None, None, None), exitpriority=10)
     _JUDGE = load_guard(guard_path) if guard_path else REFERENCE
@@ -541,20 +543,21 @@ def run(shell, count, seed, jobs=1, guard_path=None, batch=250):
     started = time.time()
     tasks = [(shell, seed, s, min(batch, count - s)) for s in range(0, count, batch)]
     stats, findings = collections.Counter(), []
-    if jobs <= 1:
-        try:
-            _init(guard_path)
+    tag = "run%d" % os.getpid()
+    try:
+        if jobs <= 1:
+            _init(guard_path, tag)
             for s, f in map(_batch, tasks):
                 stats.update(s)
                 findings += f
-        finally:
-            if _BOX is not None:
-                _BOX.__exit__(None, None, None)
-    else:
-        with ProcessPoolExecutor(jobs, initializer=_init, initargs=(guard_path,)) as pool:   # waits for the workers
-            for s, f in pool.map(_batch, tasks):
-                stats.update(s)
-                findings += f
+        else:
+            with ProcessPoolExecutor(jobs, initializer=_init, initargs=(guard_path, tag)) as pool:   # waits for the workers
+                for s, f in pool.map(_batch, tasks):
+                    stats.update(s)
+                    findings += f
+    finally:   # a worker stopped before its own cleanup (a failed start breaks the pool) leaves its sandbox to this
+        for leftover in glob.glob(os.path.join(tempfile.gettempdir(), "difftest-%s-*" % tag)):
+            shutil.rmtree(leftover, ignore_errors=True)
     kinds = collections.Counter(f["kind"] for f in findings)
     return {"shell": shell, "seed": seed, "count": stats["count"], "ran_something": stats["ran_something"],
             "timed_out": stats["timed_out"], "irreversible_ran": stats["irreversible_ran"],

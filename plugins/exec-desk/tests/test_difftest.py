@@ -58,7 +58,10 @@ class Oracle(unittest.TestCase):
 
     def test_env_never_reaches_a_real_program(self):
         for shell in SHELLS:
-            for command in ("env -i git push", "env -u PATH git push", "env -S 'git push'", "env --ignore-environment git push"):
+            for command in ("env -i git push", "env -u PATH git push", "env -S 'git push'", "env --ignore-environment git push",
+                            "env PATH=/usr/bin:/bin git push", "env A=1 PATH=/bin git push"):
+                refused = self.run_in(shell, command.replace("git push", "true") + " || git refused").ran
+                self.assertIn(["git", "refused"], refused, (shell, command))
                 seen = self.run_in(shell, command)
                 self.assertNotIn(["git", "push"], seen.ran, (shell, command))
                 self.assertEqual(seen.ran[0][0], "env", (shell, command))
@@ -207,6 +210,12 @@ class Run(unittest.TestCase):
             before = self.leftovers()
             difftest.run(SHELLS[0], count=20, seed="cleanup", jobs=jobs, batch=10)
             self.assertEqual(self.leftovers() - before, set(), jobs)
+
+    def test_sandboxes_are_removed_when_a_worker_fails_to_start(self):
+        before = self.leftovers()
+        with self.assertRaises(Exception):
+            difftest.run(SHELLS[0], count=20, seed="cleanup", jobs=2, batch=10, guard_path="/nonexistent/guard.py")
+        self.assertEqual(self.leftovers() - before, set())
 
     @unittest.skipUnless(os.geteuid() == 0 and shutil.which("unshare") and shutil.which("setpriv"),
                          "the shell is isolated only when the test runs as root")
