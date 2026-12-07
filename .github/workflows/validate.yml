@@ -16,3 +16,19 @@ jobs:
         run: python scripts/validate_skills.py
       - name: Hedge fund blueprint gates
         run: python skills/hedge-fund-blueprint/scripts/run_gates.py
+  exec-desk:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.13"]
+    defaults:
+      run:
+        working-directory: plugins/exec-desk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install pyyaml
+      - name: Unit tests and generated agents
+        run: make test

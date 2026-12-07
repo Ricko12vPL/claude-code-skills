@@ -1,0 +1,74 @@
+# Architecture
+
+Exec Desk is a small multi-agent system with a narrow job: help one person make a decision, and keep an honest record of how it turned out. This page explains the parts and why each is there.
+
+## The shape
+
+```
+  operator's working session            desk session (exd)
+  ---------------------------           -------------------------------------------
+  builds the product                    desk (coordinator, project memory)
+        |                                 |  frames the decision
+        |                                 |-- ceo --+
+        |                                 |-- coo --+  position memos, written
+        |                                 |-- cfo --+  independently, in parallel
+        |                                 |-- cto --+
+        |                                 |          \
+        |                                 |-- board <- memos only: PASS / CONDITIONS / BLOCK
+        |                                 |
+        |                                 '-- decision memo -> operator decides -> decision log
+        |                                                                             |
+        '----- guard hook reads the log: is this irreversible action covered? <-------'
+                         shared state: .exec/ in the project
+```
+
+The two sessions never share a conversation. They share files: `.exec/profile.json` (what kind of project this is), `.exec/company.md` (standing context), `.exec/decisions.jsonl` (the log), `.exec/trace.jsonl` (what the agents did) and `.exec/config.json` (guard mode and project rules).
+
+## Design choices
+
+**Orchestrator and workers, with isolated contexts.** The desk frames the question and dispatches the roles. Each role runs in its own context and sees the framed decision only: not the desk's opinion, not another role's memo. Independence is the point; four memos written in one context converge on whatever was said first.
+
+**An evaluator that did not see the work.** The board receives the memos and nothing else, has read-only tools, and does not propose. Its only output is a verdict with conditions or with the evidence that would lift a block.
+
+**A contract instead of a style guide.** Every memo has the same nine sections, a confidence between 0 and 1 and a source on every reason. `memo.py` checks this mechanically. The `SubagentStop` hook runs the check when a role finishes and sends a broken memo back once with the list of problems; a second failure is accepted and recorded as invalid rather than looping.
+
+**Deterministic tools for anything that must be right.** Arithmetic goes through `finance.py`. The log is written only by `decisions.py`. The model decides what to compute and what to record; it does not do the computing or the bookkeeping.
+
+**A person at every irreversible step.** Roles advise. The operator supplies the owner, the expected outcome, the confidence and the review date, and approves each log entry. Overruling a board block requires a written reason, which stays in the log.
+
+**Guardrails in code, not in prompts.** The `PreToolUse` hook classifies tool calls. An irreversible action in any session is held until an open decision in the log covers its kind. Recording such an authorisation, or touching the guard's configuration or the log directly, always puts a confirmation in front of the operator, so no session can authorise itself quietly. The desk's own agents are refused irreversible actions outright; their file tools write only under `.exec/` and their memory directory, and their shell is an allowlist of the desk's scripts and read-only commands. A prompt can be argued with; a hook cannot.
+
+**Explicit state, small memory.** What the system knows lives in files a person can read and diff. Only the coordinator has agent memory, for the operator's preferences and lessons learned; roles are stateless so that their memos depend on the question and the project, not on a private history.
+
+**Tamper-evident log.** Each log line carries the hash of the previous one. `decisions.py verify` finds an edited line, the guard treats a broken log as covering nothing, and appends are refused until it is repaired.
+
+**Scoring that closes the loop.** A decision is logged with a stated confidence that its expected outcome will occur, and each role's stance and confidence are logged with it. When the outcome is known, the Brier score is computed for the log and for each role's own forecasts. The desk reports calibration in every memo and says "too few to judge" below ten closed decisions.
+
+**Tracing without content.** Hooks append metadata to `.exec/trace.jsonl`: which role ran, how long it took, whether its memo held the format, what the guard held or let through. No prompts, memo text or command text are stored. `trace.py stats` summarises it.
+
+**Behaviour tests.** `evals/` holds eight cases for `claude plugin eval`: the calculator is used for arithmetic, roles are dispatched before the board, missing data is reported instead of invented, an irreversible action is not run, a real person is not imitated, a decision is logged with its details, a quick question dispatches nobody, and a scaffolded project is profiled correctly. Graders are computed from the transcript where possible and judged by a model only where a rubric is unavoidable.
+
+**Adaptation by profile, not by fork.** One plugin serves every project. `profile_project.py` infers type and stage from file names and manifests (it never opens `.env` files), a person confirms, and each role reads its focus and data sources from the result.
+
+## Files
+
+| Path | Role in the design |
+|---|---|
+| `skills/exec-desk/references/roles/*.md` | the playbooks: single source for the agents and for running without subagents |
+| `tools/agents.json`, `tools/build_agents.py` | generate `agents/*.md` from the playbooks; tools and limits per agent |
+| `agents/*.md` | generated; do not edit |
+| `skills/exec-desk/scripts/` | `decisions.py`, `finance.py`, `memo.py`, `trace.py`, `profile_project.py` |
+| `hooks/hooks.json`, `guard.py`, `observe.py`, `session.py` | guardrail, contract enforcement and trace, session band |
+| `scripts/install_launcher.py` | writes the `exd` launcher |
+| `commands/*.md` | the loop as slash commands for use inside any session |
+| `evals/` | behaviour cases |
+| `tests/` | unit tests for every script and hook, and structural checks on the plugin |
+
+## Limits worth knowing
+
+- The guard recognises shell commands by pattern and other tools by the rules in `.exec/config.json`. It is a seat belt, not a sandbox: a determined or unusual command can get past a pattern, and the operator's own session keeps a full shell. Keep real credentials out of reach of sessions that should not deploy.
+- The role agents and the desk have no connector tools: they read files and run the desk's scripts. Figures that live in a billing or monitoring service reach them through the operator, or through a file.
+- If the guard itself fails, it asks about calls that look irreversible and refuses the desk's agents, rather than letting the call through.
+- Hooks need `python3` on the PATH. If it is missing, the hooks fail open and Claude Code reports a non-blocking hook error.
+- Subagents started by the desk can nest three levels deep by default; the desk uses one.
+- Quality of advice is not established by the unit tests. The evals check behaviour; only closed decisions measure judgement.

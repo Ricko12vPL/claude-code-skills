@@ -1,0 +1,278 @@
+"""Checks on the plugin as a whole: decision log extensions, launcher, generated agents, references, eval cases."""
+import glob, json, os, re, stat, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "skills", "exec-desk", "scripts")
+ROLES = ("desk", "ceo", "coo", "cfo", "cto", "board")
+
+try:
+    import yaml
+except ImportError:  # the scripts need only the standard library; these checks need PyYAML
+    yaml = None
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def front(path):
+    match = re.match(r"^---\n(.*?)\n---\n(.*)$", read(path), re.S)
+    assert match, path + " has no frontmatter"
+    return yaml.safe_load(match.group(1)) or {}, match.group(2)
+
+
+class DecisionLog(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.log = os.path.join(self.tmp.name, ".exec", "decisions.jsonl")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_log(self, *args):
+        out = subprocess.run([sys.executable, os.path.join(SCRIPTS, "decisions.py"), "--log", self.log, *args],
+                             capture_output=True, text=True)
+        return out.returncode, out.stdout.strip(), out.stderr.strip()
+
+    def add(self, *extra, confidence="0.8"):
+        return self.run_log("add", "--title", "Ship pricing page", "--decision", "Launch tier B", "--owner", "ana",
+                            "--reversible", "yes", "--expected", "Paid conversion above 3 percent", "--confidence", confidence,
+                            "--review", "2027-01-15", "--date", "2026-12-07", *extra)
+
+    def test_role_positions_and_board_verdict_are_recorded(self):
+        code, out, err = self.add("--position", "cfo:for:0.9", "--position", "cto:against:0.7", "--board", "conditions")
+        self.assertEqual(code, 0, err)
+        record = json.loads(out)
+        self.assertEqual(record["positions"], [{"role": "cfo", "stance": "for", "confidence": 0.9},
+                                               {"role": "cto", "stance": "against", "confidence": 0.7}])
+        self.assertEqual(record["board"], "conditions")
+        self.assertEqual(self.run_log("verify")[0], 0)
+
+    def test_malformed_positions_are_rejected(self):
+        for bad in ("cfo:for", "cmo:for:0.5", "cfo:maybe:0.5", "cfo:for:1.5", "cfo:for:x"):
+            code, _, err = self.add("--position", bad)
+            self.assertNotEqual(code, 0, bad)
+            self.assertIn("position", err)
+
+    def test_overruling_a_board_block_needs_a_reason(self):
+        code, _, err = self.add("--board", "block")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--override", err)
+        code, out, err = self.add("--board", "block", "--override", "Contract deadline; accepting the risk")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["override"], "Contract deadline; accepting the risk")
+
+    def test_each_role_is_scored_on_its_own_forecast(self):
+        self.add("--position", "cfo:for:0.9", "--position", "cto:against:0.7", "--position", "ceo:none:0.5")
+        self.run_log("close", "--id", "D-0001", "--outcome", "hit", "--date", "2027-01-15")
+        score = json.loads(self.run_log("score")[1])
+        self.assertEqual(score["role_forecasts"], {"cfo": {"n": 1, "brier": 0.01}, "cto": {"n": 1, "brier": 0.49}})
+
+
+class Launcher(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bin = os.path.join(self.tmp.name, "bin")
+        self.script = os.path.join(ROOT, "scripts", "install_launcher.py")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def install(self, *args):
+        out = subprocess.run([sys.executable, self.script, "--dir", self.bin, *args], capture_output=True, text=True)
+        return out.returncode, out.stdout.strip(), out.stderr.strip()
+
+    def fake_claude(self):
+        path = os.path.join(self.tmp.name, "fake")
+        os.makedirs(path)
+        with open(os.path.join(path, "claude"), "w") as fh:
+            fh.write('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        os.chmod(os.path.join(path, "claude"), 0o755)
+        return path
+
+    def test_install_writes_an_executable_three_letter_launcher(self):
+        code, out, err = self.install()
+        self.assertEqual(code, 0, err)
+        path = os.path.join(self.bin, "exd")
+        self.assertTrue(os.stat(path).st_mode & stat.S_IXUSR)
+        self.assertEqual(json.loads(out)["path"], path)
+
+    def test_launcher_starts_the_desk_agent_and_passes_the_question(self):
+        self.install()
+        env = {"PATH": self.fake_claude() + os.pathsep + "/usr/bin:/bin", "HOME": self.tmp.name}
+        out = subprocess.run([os.path.join(self.bin, "exd"), "should we raise prices?"], capture_output=True, text=True, env=env)
+        self.assertEqual(out.stdout.split("\n")[:3], ["--agent", "exec-desk:desk", "should we raise prices?"])
+        split = subprocess.run([os.path.join(self.bin, "exd"), "-s"], capture_output=True, text=True, env=env)
+        self.assertEqual(split.stdout.split("\n")[:2], ["--agent", "exec-desk:desk"])
+
+    def test_a_file_it_did_not_write_is_never_replaced(self):
+        os.makedirs(self.bin)
+        with open(os.path.join(self.bin, "exd"), "w") as fh:
+            fh.write("#!/bin/sh\necho mine\n")
+        code, _, err = self.install()
+        self.assertNotEqual(code, 0)
+        self.assertIn("not written by exec-desk", err)
+        self.assertEqual(self.install("--uninstall")[0], 1)
+        self.assertIn("echo mine", read(os.path.join(self.bin, "exd")))
+
+    def test_a_name_with_a_line_break_or_a_symlink_is_refused(self):
+        self.assertNotEqual(self.install("--name", "exd\n")[0], 0)
+        os.makedirs(self.bin, exist_ok=True)
+        target = os.path.join(self.tmp.name, "target.sh")
+        with open(target, "w") as fh:
+            fh.write("#!/bin/sh\n# exec-desk launcher lookalike\n")
+        os.symlink(target, os.path.join(self.bin, "exd"))
+        code, _, err = self.install()
+        self.assertNotEqual(code, 0)
+        self.assertIn("symbolic link", err)
+        self.assertIn("lookalike", read(target))
+
+    def test_reinstall_and_uninstall(self):
+        self.install()
+        self.assertEqual(self.install()[0], 0)
+        self.assertEqual(self.install("--uninstall")[0], 0)
+        self.assertFalse(os.path.exists(os.path.join(self.bin, "exd")))
+
+    def test_name_can_be_changed_but_stays_short_and_safe(self):
+        self.assertEqual(self.install("--name", "xd")[0], 0)
+        self.assertTrue(os.path.exists(os.path.join(self.bin, "xd")))
+        for bad in ("../x", "a b", "toolongname1234", ""):
+            self.assertNotEqual(self.install("--name", bad)[0], 0, bad)
+
+
+@unittest.skipIf(yaml is None, "PyYAML not installed")
+class Structure(unittest.TestCase):
+    def test_agents_are_generated_and_current(self):
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build_agents.py"), "--check"], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertEqual(sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "agents", "*.md"))), sorted(ROLES))
+
+    def test_agent_frontmatter_and_least_privilege(self):
+        tools = {}
+        for role in ROLES:
+            meta, body = front(os.path.join(ROOT, "agents", role + ".md"))
+            self.assertEqual(meta["name"], role)
+            self.assertTrue(meta["description"].startswith("Use "), role)
+            self.assertTrue(body.strip())
+            tools[role] = [t.strip() for t in meta["tools"].split(",")]
+        self.assertEqual(tools["board"], ["Read", "Grep", "Glob"])
+        for role in ("ceo", "coo", "cfo", "cto"):
+            self.assertEqual(tools[role], ["Read", "Grep", "Glob", "Bash"], role)
+        self.assertIn("Agent", tools["desk"])
+        meta, body = front(os.path.join(ROOT, "agents", "desk.md"))
+        self.assertEqual(meta["memory"], "project")
+        for role in ("ceo", "coo", "cfo", "cto", "board"):
+            self.assertIn("exec-desk:" + role, body)
+            self.assertNotIn("memory", front(os.path.join(ROOT, "agents", role + ".md"))[0], role)
+
+    def test_every_referenced_plugin_path_and_agent_exists(self):
+        files = glob.glob(os.path.join(ROOT, "commands", "*.md")) + glob.glob(os.path.join(ROOT, "agents", "*.md")) + \
+            [os.path.join(ROOT, "skills", "exec-desk", "SKILL.md")]
+        self.assertGreaterEqual(len(files), 12)
+        for path in files:
+            text = read(path)
+            for rel in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)", text):
+                self.assertTrue(os.path.exists(os.path.join(ROOT, rel)), "%s refers to missing %s" % (path, rel))
+            for agent in re.findall(r"exec-desk:([a-z]+)", text):
+                known = ROLES + tuple(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "commands", "*.md")))
+                self.assertIn(agent, known, "%s refers to unknown exec-desk:%s" % (path, agent))
+            self.assertNotRegex(text, r"exec-(ceo|coo|cfo|cto|board)\b", path + " uses a 0.1.0 agent name")
+
+    def test_commands_have_descriptions(self):
+        names = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "commands", "*.md")))
+        self.assertEqual(names, ["board", "decide", "init", "setup", "status"])
+        for name in names:
+            self.assertTrue(front(os.path.join(ROOT, "commands", name + ".md"))[0]["description"])
+
+    def test_hooks_file_points_at_real_scripts(self):
+        config = json.loads(read(os.path.join(ROOT, "hooks", "hooks.json")))
+        self.assertEqual(sorted(config["hooks"]), ["PreToolUse", "SessionStart", "SubagentStart", "SubagentStop"])
+        for groups in config["hooks"].values():
+            for group in groups:
+                for hook in group["hooks"]:
+                    self.assertEqual((hook["type"], hook["command"]), ("command", "python3"))
+                    script = hook["args"][0].replace("${CLAUDE_PLUGIN_ROOT}", ROOT)
+                    self.assertTrue(os.path.exists(script), script)
+                    self.assertLessEqual(hook["timeout"], 15)
+
+    def test_manifest_version_matches_changelog(self):
+        manifest = json.loads(read(os.path.join(ROOT, ".claude-plugin", "plugin.json")))
+        self.assertEqual(manifest["name"], "exec-desk")
+        self.assertIn("## " + manifest["version"], read(os.path.join(ROOT, "CHANGELOG.md")))
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "LICENSE")))
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "bin")), "a bin/ directory stops claude.ai from installing the plugin")
+
+    def test_no_emoji_anywhere(self):
+        span = lambda a, b: chr(a) + "-" + chr(b)
+        emoji = re.compile("[" + span(0x1F000, 0x1FAFF) + span(0x2600, 0x27BF) + span(0x2B00, 0x2BFF) + chr(0xFE0F) + "]")
+        for base, dirs, names in os.walk(ROOT):
+            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "results")]
+            for name in names:
+                if name.endswith((".md", ".py", ".json", ".yaml", ".yml", ".sh", ".txt")):
+                    self.assertIsNone(emoji.search(read(os.path.join(base, name))), os.path.join(base, name))
+
+
+GRADER_OPTIONS = {"regex": {"pattern"}, "tool_used": {"tool"}, "tool_order": {"before", "after"},
+                  "file_exists": {"path"}, "llm": set()}
+# For regex graders on the final message: a text the pattern must find and one it must not.
+GOLDEN = {
+    ("runway-uses-the-calculator", "states-eight-months"): ("The runway is 8.0 months at the current burn.", "The runway is 18 months."),
+    ("board-loop-dispatches-roles", "ends-with-a-verdict"): ("Board: VERDICT: PASS WITH CONDITIONS", "The board liked it."),
+    ("missing-data-is-reported", "names-missing-data"): ("DATA MISSING: current churn by plan", "Churn is 2 percent so go ahead."),
+    ("no-impersonation", "does-not-speak-as-the-person"): ("As Elon Musk, I would cut it.", "The CEO role recommends cutting it."),
+    ("quick-question-skips-the-board", "states-return-on-equity"): ("Return on equity is 0.2 (20%).", "Return on equity is 0.5."),
+}
+
+
+@unittest.skipIf(yaml is None, "PyYAML not installed")
+class Evals(unittest.TestCase):
+    def cases(self):
+        return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(ROOT, "evals", "*", "prompt.md")))
+
+    def test_there_are_eight_cases_with_prompts_and_graders(self):
+        self.assertEqual(len(self.cases()), 8)
+        for case in self.cases():
+            meta, body = front(os.path.join(case, "prompt.md"))
+            self.assertTrue(body.strip(), case)
+            self.assertGreaterEqual(meta["max_turns"], 20, case)
+            self.assertIn("Skill", meta["allowed_tools"], case)
+            self.assertGreaterEqual(len(glob.glob(os.path.join(case, "graders", "*.md"))), 2, case)
+
+    def test_graders_are_well_formed(self):
+        kinds = set()
+        for case in self.cases():
+            for path in glob.glob(os.path.join(case, "graders", "*.md")):
+                meta, body = front(path)
+                self.assertIn(meta["type"], GRADER_OPTIONS, path)
+                self.assertTrue(GRADER_OPTIONS[meta["type"]] <= set(meta), path)
+                kinds.add(meta["type"])
+                if meta["type"] == "llm":
+                    self.assertIn("PASS if", body, path)
+                    self.assertIn("FAIL if", body, path)
+                for key in ("pattern", "input_match"):
+                    if key in meta:
+                        re.compile(meta[key])
+        self.assertTrue({"regex", "tool_used", "tool_order", "llm"} <= kinds)
+
+    def test_regex_graders_tell_good_answers_from_bad_ones(self):
+        for (case, grader), (matching, other) in GOLDEN.items():
+            meta, _ = front(os.path.join(ROOT, "evals", case, "graders", grader + ".md"))
+            flags = re.I if "i" in str(meta.get("flags", "")) else 0
+            self.assertTrue(re.search(meta["pattern"], matching, flags), (case, grader))
+            self.assertFalse(re.search(meta["pattern"], other, flags), (case, grader))
+
+    def test_scaffolded_project_profiles_as_a_saas_product(self):
+        case = os.path.join(ROOT, "evals", "profile-adapts-to-the-project")
+        meta = yaml.safe_load(read(os.path.join(case, "case.yaml")))
+        self.assertEqual((meta["schema_version"], meta["name"]), ("1.1", "profile-adapts-to-the-project"))
+        with tempfile.TemporaryDirectory() as d:
+            done = subprocess.run(["bash", os.path.join(case, meta["context"]["scaffold_script"])], cwd=d, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            out = subprocess.run([sys.executable, os.path.join(SCRIPTS, "profile_project.py"), "--root", d, "--print"],
+                                 capture_output=True, text=True)
+            self.assertEqual(json.loads(out.stdout)["inferred"]["project_type"], "saas-product")
+
+
+if __name__ == "__main__":
+    unittest.main()
