@@ -148,6 +148,7 @@ def render(routine, root):
 
 def plan(data, project_dir, given_root=None):
     root, rows = desk_root(project_dir, given_root), []
+    repository = os.path.basename(os.path.realpath(project_dir))   # two projects both have a "Morning brief"
     for routine in data["routines"]:
         if problem(routine) or not routine.get("enabled", True):
             continue
@@ -156,7 +157,8 @@ def plan(data, project_dir, given_root=None):
             warning = ("a cloud run sees only the repository: embed the desk with /exec-desk:embed, or turn the exec-desk "
                        "plugin on for your Claude account")
         cron = routine["cron"] if routine["where"] == "session" else "CRON_TZ=%s %s" % (data["timezone"], routine["cron"])
-        rows.append({"id": routine["id"], "name": "Exec Desk: " + routine["title"], "where": routine["where"], "cron": cron,
+        rows.append({"id": routine["id"], "repository": repository, "name": "Exec Desk: %s (%s)" % (routine["title"], repository),
+                     "where": routine["where"], "cron": cron,
                      "embedded": bool(root), "warning": warning, "prompt": render(routine, root)})
     return rows
 
@@ -179,22 +181,25 @@ def marker_paths(project_dir, session):
 
 
 def read_marker(project_dir, session):
-    """The marker for this session from whichever copy can be read; None only when there is no copy at all.
+    """The marker for this session, the more recent of the copies that can be read; None only when there is no copy at all.
 
     A copy that exists and cannot be read still marks the session: a write cut short must not unmark a run.
     """
-    damaged = False
+    found, damaged = [], False
     for path in marker_paths(project_dir, session):
         try:
             with open(path, encoding="utf-8") as fh:
                 marker = json.load(fh)
             if isinstance(marker, dict):
-                return marker
-            damaged = True
+                found.append(marker)
+            else:
+                damaged = True
         except (FileNotFoundError, NotADirectoryError):
             continue
         except (OSError, ValueError):
             damaged = True
+    if found:   # the two copies can differ when only one could be written: the later start is the current run
+        return max(found, key=lambda marker: str(marker.get("started") or ""))
     return {"routine": "unreadable-marker", "damaged": True} if damaged else None
 
 
@@ -234,15 +239,19 @@ def mark_run(exec_dir, routine_id, session, event):
     if event == "routine_end":   # ending a run stamps the marker; it never removes it
         earlier = read_marker(project_dir, session)
         marker = dict(marker if not earlier or earlier.get("damaged") else earlier, ended=now)
+    marked = True
     try:
         write_marker(project_dir, marker)
     except OSError as err:
-        raise Refused("this run could not be marked as unattended (%s); a routine does not go on without its mark" % err)
+        if os.environ.get("EXEC_DESK_UNATTENDED") != "1":
+            raise Refused("this run could not be marked as unattended (%s); a routine does not go on without its mark" % err)
+        marked = False   # the environment marks every session here, so the guard needs no file
     try:
         trace.append(os.path.join(exec_dir, "trace.jsonl"), event, session=session, data={"routine": routine_id}, now=now)
     except OSError:
         pass   # the trace is a diagnostic
-    return {"routine": routine_id, "session": session, "cloud": os.environ.get("CLAUDE_CODE_REMOTE") == "true", "at": now}
+    return {"routine": routine_id, "session": session, "cloud": os.environ.get("CLAUDE_CODE_REMOTE") == "true", "at": now,
+            "marked": marked}
 
 
 def main(argv=None):

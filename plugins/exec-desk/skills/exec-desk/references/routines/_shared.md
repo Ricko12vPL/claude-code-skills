@@ -48,10 +48,10 @@ A routine is a check, not a project. Aim to finish within about twenty-five tool
 
 ## Saving the state
 
-- Cloud run: the clone is thrown away afterwards, so what is not pushed is lost. If anything under `.exec/` changed, run `git add .exec`, `git commit -m "Exec Desk: <routine id> <date>"` and `git push -u origin HEAD`.
-  - If the push is rejected because another run pushed first: `git fetch origin claude/exec-desk-state`, `git merge --no-edit FETCH_HEAD`, and push again.
-  - If that merge conflicts, or the second push is rejected too: `git merge --abort` when a merge is under way, then `git push origin HEAD:refs/heads/claude/exec-desk-state-<date>-<routine id>`. Name that branch in the final message, under `Brief:`.
-  - If nothing could be pushed at all, say so on the first line of the final message and paste the inbox items you filed into it. Never end a run whose `.exec/` output exists only in the clone without saying so.
+- Cloud run: the clone is thrown away afterwards, so what is not pushed is lost. If anything under `.exec/` changed, run `git add .exec`, `git commit -m "Exec Desk: <routine id> <date>"` and `git push -u origin HEAD`. The branch you are on, `git rev-parse --abbrev-ref HEAD`, is the state branch: `claude/exec-desk-state`, or the dated one step 3 put you on.
+  - If the push is rejected because another run pushed first: `git fetch origin <the branch you are on>`, `git merge --no-edit FETCH_HEAD`, and push again. Fetch the branch that refused the push, not another one.
+  - If that merge conflicts, or the second push is rejected too: `git merge --abort` when a merge is under way, then push to a branch nobody else has: `git push origin HEAD:refs/heads/claude/exec-desk-state-<date>-<routine id>-<time as HHMMSS>`. Name that branch in the final message, under `Brief:`.
+  - If nothing could be pushed at all, say so on the first line of the final message and put the run's whole output into it: the brief's text and every inbox item you filed. This is the one case where the final message may be longer than six lines. Never end a run whose `.exec/` output exists only in the clone without saying so.
   - Then, if `gh pr list --head <the branch you pushed> --state open` shows no pull request, open one: `gh pr create --draft --head <the branch you pushed> --title "Exec Desk: state" --body "Briefs and inbox items written by routines. Merge when read."`. If `gh` is missing, leave the branch pushed and say so.
 - A run on the operator's computer: leave the files where they are. Do not commit and do not switch branches; that checkout is theirs.
 

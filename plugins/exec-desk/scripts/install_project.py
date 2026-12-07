@@ -37,8 +37,12 @@ def source_files():
 
 
 def plugin_version():
-    with open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
-        return json.load(fh)["version"]
+    """The version in this copy's plugin.json, or None when that file is missing or damaged."""
+    try:
+        with open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
+            return json.load(fh).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def read_manifest(target):
@@ -90,8 +94,9 @@ def remove_ours(target, manifest):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--project", default=".")
-    ap.add_argument("--check", action="store_true")
-    ap.add_argument("--uninstall", action="store_true")
+    one = ap.add_mutually_exclusive_group()
+    one.add_argument("--check", action="store_true")
+    one.add_argument("--uninstall", action="store_true")
     args = ap.parse_args(argv)
     project = os.path.realpath(args.project)
     target = os.path.join(project, TARGET)
@@ -128,6 +133,9 @@ def main(argv=None):
         print(json.dumps({"path": target, "embedded": True, "version": manifest.get("version"), "plugin_version": plugin_version(),
                           "changed": changed, "missing": missing}))
         return 1 if changed or missing else 0
+    version = plugin_version()
+    if not version:
+        return fail("this plugin's own .claude-plugin/plugin.json cannot be read; nothing was changed")
     wanted = source_files()
     unowned = [rel for rel in wanted if os.path.lexists(os.path.join(target, rel)) and rel not in (manifest or {"files": {}})["files"]]
     if unowned:
@@ -141,7 +149,6 @@ def main(argv=None):
         os.makedirs(os.path.dirname(destination), exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, rel), destination)
         files[rel] = digest(destination)
-    version = plugin_version()
     with open(os.path.join(target, MANIFEST), "w", encoding="utf-8") as fh:
         json.dump({"plugin": "exec-desk", "version": version, "installed": datetime.date.today().isoformat(),
                    "note": "Written by exec-desk scripts/install_project.py. Update or remove it with that script.",

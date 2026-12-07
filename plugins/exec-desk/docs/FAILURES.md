@@ -12,6 +12,10 @@ Three things found them: a second agent that reviewed the hooks without having s
 
 **A shortened option was a different option to the checker.** `decisions.py add --cover deploy-prod` recorded a decision that authorises production deploys without the confirmation that `--covers` triggers, because `argparse` accepts any unambiguous prefix. `git commit --no-verif` skipped hooks the same way. Options are now matched the way the receiving program matches them, and staff's git and `gh` commands take a short list of options and nothing else.
 
+**`$'...'` was read as `'...'`.** In `echo $'\'' ; npm test ; '\'' '` the shell ends the first string after the escaped quote and runs `npm test`. `shlex` does not know that form, saw one long quoted string around the middle, and passed the line. The third difference of this kind; the guard now refuses the form outright.
+
+**A flag passed as another option's value still looked like a flag.** `gh pr create --title --draft --body x` contains `--draft`, and creates a pull request that is not a draft, titled "--draft". The check now asks the same parse that consumes the values.
+
 What this taught: a check that parses a command differently from the program that will run it is checking some other command. Where the two can differ, parse so that more text counts as code, and prefer a list of what is allowed to a list of what is not.
 
 ## Text taken for a command, and a command taken for text
@@ -19,6 +23,8 @@ What this taught: a check that parses a command differently from the program tha
 A routine files a review item whose body quotes the command the operator would run, `decisions.py close --id D-0004 --outcome hit`. The guard matched that text, concluded the run was closing a decision, and refused. The routine that exists to file such items could file none. Earlier, quoted text in a decision being logged had been read as a command in the same way.
 
 Ignoring quoted text would have been the wrong fix: `bash -c "decisions.py close ..."` is quoted and it runs. The rule that replaced the pattern is narrower. Only a plain call to one of the desk's own scripts has its arguments treated as words to record, and only when the script's path resolves to the real file and the shell has not changed directory first. Everything else is matched whole.
+
+The first version of that rule gave up on any command with a newline or a `$(` anywhere in it, so a review item with two lines of evidence was refused again. The guard now follows the shell's quoting: a newline or `$(date)` inside single quotes is text, a newline between commands separates them, and `$(...)` inside double quotes is still live.
 
 What this taught: whether bytes are data or code depends on what will interpret them, not on whether they sit in quotes.
 
@@ -39,6 +45,8 @@ What this taught: check the property that makes the action safe, not the name th
 - The marker that tells the guard "nobody is watching this run" was written in place. Read halfway through a write, or cut short, it parsed as nothing and the run lost every restriction. When it could not be written at all, the run started unrestricted.
 
 Each now has a decided outcome. A crash asks about anything that looks irreversible and refuses the desk's agents. An unreadable configuration is no longer read as an empty one: every connector call asks, because the project's rules for those live in the file that cannot be read. Markers are written whole and renamed into place, a damaged one still counts, and a routine prompt whose session cannot be marked is stopped before the model sees it.
+
+A setting meant to soften a refusal into a question removed the check instead: with `"unattended": "ask"` a routine run could perform an action a logged decision covered with no prompt at all. It now asks about exactly what the default refuses.
 
 One case is still open and documented: if `python3` is missing, the hooks cannot start, the platform reports a non-blocking error and nothing is held.
 

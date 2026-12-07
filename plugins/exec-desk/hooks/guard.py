@@ -215,6 +215,44 @@ def _expand(pattern, base, limit=200):
     return [os.path.realpath(p) for p in found]
 
 
+def shell_form(command):
+    """The command on one line, each newline between commands turned into `;`, or None when the shell would run or
+    read text this guard cannot follow: a substitution outside single quotes, or $'...' and $"..." quoting.
+
+    Follows the shell's quoting, so a newline or `$(date)` inside a quoted argument stays what it is there: text.
+    The lines of a here-document come out as commands, which errs towards holding them.
+    """
+    if not isinstance(command, str) or len(command) > SCAN_LIMIT:
+        return None
+    out, quote, i = [], None, 0
+    while i < len(command):
+        c, following = command[i], command[i + 1:i + 2]
+        if quote == "'":
+            quote = None if c == "'" else quote
+            out.append(c)
+        elif c == "\\" and following:
+            if following not in "\r\n":
+                out.append(c + following)   # the next character is taken literally
+            elif command[i + 1:i + 3] == "\r\n":
+                i += 1                       # a backslash at the end of a line joins it to the next
+            i += 2
+            continue
+        elif c == "`" or (c == "$" and following == "("):
+            return None
+        elif quote == '"':
+            quote = None if c == '"' else quote
+            out.append(c)
+        elif c == "$" and following in ("'", '"'):
+            return None   # $'...' ends at a different quote than '...' does, and shlex only knows the second
+        elif c in "\r\n":
+            out.append(" ; ")
+        else:
+            quote = c if c in "'\"" else None
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def option_named(arg, names):
     """Is this argument one of these long options, spelled out or shortened the way argparse accepts?"""
     option = arg.split("=", 1)[0]
@@ -225,13 +263,14 @@ def segments_of(command, cwd=None, project_dir=None):
     """The command as the shell runs it: ([(words, desk script name or None), ...], [redirection targets]).
 
     A segment is a plain call to a desk script when it is `python3 <one of the desk's scripts> ...` and the shell
-    has not changed directory before it. Returns None when the text cannot be told apart safely (more than one
-    line, substitution, a subshell, unbalanced quotes); the caller then matches the whole text.
+    has not changed directory before it. Returns None when the text cannot be told apart safely (substitution,
+    a subshell, $'...' quoting, unbalanced quotes); the caller then matches the whole text.
     """
-    if not isinstance(command, str) or len(command) > SCAN_LIMIT or any(c in command for c in ("\n", "\r", "`", "$(")):
+    line = shell_form(command)
+    if line is None:
         return None
     try:
-        tokens = _tokens(command)
+        tokens = _tokens(line)
     except ValueError:
         return None
     scripts, base = script_paths(project_dir), cwd or os.getcwd()
@@ -419,8 +458,9 @@ def worktree_branch(base, project_dir):
     return branch if BRANCH.fullmatch(branch) else None
 
 
-def _words(args, flags=(), valued=()):
-    """The plain words among args when every option is a known one, otherwise None. After `--` everything is a word."""
+def _words(args, flags=(), valued=(), seen=None):
+    """The plain words among args when every option is a known one, otherwise None. After `--` everything is a word.
+    Flags met as options, not as another option's value, are added to `seen`."""
     words, i = [], 0
     while i < len(args):
         arg = args[i]
@@ -433,6 +473,8 @@ def _words(args, flags=(), valued=()):
             i += 0 if equals else 1
         elif arg not in flags:
             return None
+        elif seen is not None:
+            seen.append(arg)
         i += 1
     return words
 
@@ -447,8 +489,8 @@ def staff_allows(segment, cwd, project_dir):
         return bool(paths) and all(a in ("-p", "--parents") for a in args if a.startswith("-")) and all(in_work(resolve(p, cwd)) for p in paths)
     if name == "gh":   # only the options a draft needs: nothing that reads a local file, opens a browser or names another repository
         if args[:2] == ["pr", "create"]:
-            return ("--draft" in args or "-d" in args) and _words(
-                args[2:], ("--draft", "-d"), ("--title", "-t", "--body", "-b", "--head", "-H", "--base", "-B")) == []
+            drafts = []   # `--title --draft` gives the title the value "--draft": only a flag read as a flag counts
+            return _words(args[2:], ("--draft", "-d"), ("--title", "-t", "--body", "-b", "--head", "-H", "--base", "-B"), drafts) == [] and bool(drafts)
         return len(args) >= 2 and args[0] == "pr" and args[1] in GH_READ and _words(
             args[2:], ("--name-only",), ("--json", "--jq", "-q", "--state", "-s", "--limit", "-L", "--head", "-H", "--base", "-B", "--search", "-S")) is not None
     if name != "git":
@@ -540,6 +582,8 @@ def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None, staff
         return "more than one line"
     if "`" in command or "$(" in command:
         return "command substitution"
+    if shell_form(command) is None:
+        return "quoting the guard cannot follow ($'...' or $\"...\")"
     try:
         tokens = _tokens(command)
     except ValueError:
@@ -715,7 +759,7 @@ def decide(payload, project_dir, today, env=None):
                                          "agent_commands in .exec/config.json." % problem)
     if mode == "off":
         return None
-    if routine and config.get("unattended") != "ask":
+    if routine:
         refused = None
         if control:
             refused = "%s, and a routine run does not change who is authorised" % control
@@ -728,6 +772,11 @@ def decide(payload, project_dir, today, env=None):
         elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else ()):
             refused = ("%s does not look like a read, and a routine run only reads from connectors (the operator can allow a tool "
                        "under unattended_tools in .exec/config.json)" % tool)
+        if refused and config.get("unattended") == "ask":   # the operator chose a waiting prompt over a refusal
+            _trace(project_dir, payload, {"action": "hold", "mode": "ask", "routine": routine,
+                                          "kinds": kinds or (["desk-control"] if control else ["outward"])})
+            return _decision("ask", "exec-desk guard: %s. This is a routine run (%s), set to ask instead of refusing. "
+                                    "Confirm only if you are here and this is yours to allow." % (refused, routine))
         if refused:
             _trace(project_dir, payload, {"action": "refused", "routine": routine,
                                           "kinds": kinds or (["desk-control"] if control else ["outward"])})

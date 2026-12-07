@@ -20,7 +20,7 @@ SHELL = {
                 "never run after `cd`. Anything else is refused; say what you need instead."),
     "staff": ("Your shell is limited by a hook to these scripts, to read-only commands such as `ls`, `cat`, `grep`, `find` and "
               "`git log`, and to the worktree commands in your playbook, one line at a time, without redirection, without a variable "
-              "in front of a command, and never after `cd`. Anything else is refused; say what you needed instead."),
+              "in front of a command. After `cd` only read-only commands and the checks the operator allowed under `staff_commands` still run: to run an allowed check on your work, `cd` into the worktree first, and give git its worktree with `-C` instead. Anything else is refused; say what you needed instead."),
 }
 OPTIONAL = ("maxTurns", "memory", "color")
 
