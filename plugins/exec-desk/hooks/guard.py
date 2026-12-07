@@ -71,7 +71,7 @@ OWN_FILE = {"decisions.py": ("--log", "decisions.jsonl"), "inbox.py": ("--inbox"
 DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts/decisions.py",
                 "skills/exec-desk/scripts/memo.py", "skills/exec-desk/scripts/trace.py",
                 "skills/exec-desk/scripts/profile_project.py", "skills/exec-desk/scripts/routines.py",
-                "skills/exec-desk/scripts/inbox.py", "scripts/install_launcher.py")
+                "skills/exec-desk/scripts/inbox.py", "skills/exec-desk/scripts/models.py", "scripts/install_launcher.py")
 EMBEDDED = os.path.join(".claude", "skills", "exec-desk")   # where /exec-desk:embed puts the desk inside a repository
 BRANCH = re.compile(r"(exec|claude)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 PROTECTED = (".github", ".claude", ".exec", ".git", ".husky")   # inside a worktree: files that run by themselves

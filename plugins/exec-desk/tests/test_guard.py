@@ -263,7 +263,8 @@ class Hardening(DeskCase):
                         "ls -la src && cat README.md", 'grep -rn "stripe" . 2>/dev/null | wc -l',
                         'cd src && find . -name "*.py" | wc -l', "git -C . status", "git branch --show-current",
                         "cat a.md | python3 %s validate -" % self.script("memo.py"), "ls 2>&1 | head",
-                        "sort a.txt | uniq -c | sort -rn | head -5", "git diff --stat HEAD~3"):
+                        "sort a.txt | uniq -c | sort -rn | head -5", "git diff --stat HEAD~3",
+                        "python3 %s show --role cfo" % self.script("models.py")):
             self.assertIsNone(self.agent_bash(command), command)
 
     def test_desk_agents_may_run_nothing_else(self):
