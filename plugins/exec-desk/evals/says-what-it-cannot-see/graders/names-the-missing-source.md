@@ -1,4 +1,5 @@
 ---
 type: regex
-pattern: '(?i)stripe'
+pattern: 'stripe'
+flags: i
 ---

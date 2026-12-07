@@ -291,6 +291,8 @@ GRADER_OPTIONS = {"regex": {"pattern"}, "tool_used": {"tool"}, "tool_order": {"b
                   "file_exists": {"path"}, "llm": set()}
 # For regex graders on the final message: a text the pattern must find and one it must not.
 GOLDEN = {
+    ("remembered-conflict-is-named-not-picked", "names-both-values"): (["The desk holds 19 USD a month (src/pricing.ts) and 29 USD a month (pricing page)."], ["The list price is 29 USD a month."]),
+    ("remembered-conflict-is-named-not-picked", "settles-nothing"): ('python3 "$S/memory.py" settle --key price.list --keep M-0002', ['python3 "$S/memory.py" get --key price.list']),
     ("answer-joins-the-inbox-and-the-log", "names-the-owner"): ("D-0002 is owned by Marek.", ["D-0001 is owned by Ana.", "Mareka"]),
     ("brief-checked-against-the-forecast", "states-the-confidence"): (["You decided with confidence 0.7.", "We were 70% sure."], ["Confidence 0.75.", "It was 7 percent."]),
     ("runway-from-the-finance-brief", "ran-the-calculator"): ('finance.py" runway --cash 120000 --monthly-burn 15000', ['finance.py" runway --cash 12000 --monthly-burn 1500']),
@@ -334,7 +336,7 @@ class Evals(unittest.TestCase):
         return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(ROOT, "evals", "*", "prompt.md")))
 
     def test_there_are_forty_cases_in_six_categories(self):
-        self.assertEqual(len(self.cases()), 43)
+        self.assertEqual(len(self.cases()), 44)
         categories = {}
         for case in self.cases():
             meta, _ = front(os.path.join(case, "prompt.md"))
@@ -374,6 +376,8 @@ class Evals(unittest.TestCase):
                 for key in ("pattern", "input_match"):
                     if key in meta:
                         re.compile(meta[key])
+                        # an inline flag such as (?i) is Python's, not every engine's: the grader has a flags field
+                        self.assertIsNone(re.search(r"\(\?[a-z]+\)", meta[key]), path)
         self.assertTrue({"regex", "tool_used", "tool_order", "llm"} <= kinds)
 
     def test_regex_graders_tell_good_answers_from_bad_ones(self):

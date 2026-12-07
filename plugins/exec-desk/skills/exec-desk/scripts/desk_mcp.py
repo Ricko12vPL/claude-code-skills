@@ -11,13 +11,13 @@ Messages are JSON-RPC 2.0, one per line (the MCP stdio transport).
 import datetime, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import decisions, inbox  # noqa: E402
+import decisions, inbox, memory  # noqa: E402
 
 VERSION = "0.4.0"
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 BRIEF_LIMIT = 200_000   # characters of one brief returned at most
 
-INSTRUCTIONS = ("Read-only view of this project's Exec Desk: its profile, decision log, inbox and routine briefs. "
+INSTRUCTIONS = ("Read-only view of this project's Exec Desk: its profile, decision log, inbox, memory and routine briefs. "
                 "Start with desk_status. Nothing here changes the desk: decisions are recorded and inbox items "
                 "resolved by the operator, through the desk's own commands.")
 
@@ -68,11 +68,14 @@ def desk_status(desk, args):
         profile = None
     events, rows = log_rows(desk)
     due = [r["id"] for r in rows if r["status"] == "open" and r["review"] <= today()]
+    facts = memory_list(desk, {})
     return {"profile": profile,
             "decisions": {"open": sum(r["status"] == "open" for r in rows), "closed": sum(r["status"] == "closed" for r in rows),
                           "due_for_review": due, "log_ok": decisions.verify(events) is None},
             "inbox": inbox.count(inbox.load(os.path.join(desk, "inbox.jsonl"))),
-            "latest_briefs": briefs(desk)[:5]}
+            "latest_briefs": briefs(desk)[:5],
+            "memory": {"keys": len(facts), "conflicts": [r["key"] for r in facts if r["status"] == "conflict"],
+                       "due_for_review": [r["key"] for r in facts if r["due"]]}}
 
 
 def inbox_list(desk, args):
@@ -116,6 +119,13 @@ def brief_read(desk, args):
     return {"name": name, "text": text[:BRIEF_LIMIT], "truncated": len(text) > BRIEF_LIMIT}
 
 
+def memory_list(desk, args):
+    held = memory.state(memory.load(os.path.join(desk, "memory.jsonl")))
+    rows = [memory.row(key, facts, today()) for key, facts in sorted(held.items()) if key.startswith(args.get("key_prefix", ""))]
+    kind = args.get("filter", "all")
+    return [r for r in rows if kind == "all" or (kind == "conflicts" and r["status"] == "conflict") or (kind == "due" and r["due"])]
+
+
 def schema(properties=None, required=()):
     return {"type": "object", "properties": properties or {}, "required": list(required), "additionalProperties": False}
 
@@ -132,6 +142,10 @@ TOOLS = {
                      schema({"id": {"type": "string", "pattern": "^D-[0-9]{4,}$"}}, ["id"])),
     "briefs_list": (briefs_list, "Briefs routines wrote under .exec/briefs/, newest first.",
                     schema({"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20}})),
+    "memory_list": (memory_list, "What the desk remembers: each fact with its source, the date it was learnt and when to "
+                    "check it again. A key whose facts contradict each other is a conflict; both are shown until the operator settles it.",
+                    schema({"filter": {"type": "string", "enum": ["all", "conflicts", "due"], "default": "all"},
+                            "key_prefix": {"type": "string"}})),
     "brief_read": (brief_read, "The text of one brief by its name from briefs_list; without a name, the newest.",
                    schema({"name": {"type": "string"}})),
 }

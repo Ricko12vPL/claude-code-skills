@@ -56,6 +56,9 @@ class DeskServer(unittest.TestCase):
         script("inbox.py", "add", "--kind", "approval", "--title", "Deploy v2", "--body", "CI is green", cwd=self.dir)
         script("inbox.py", "add", "--kind", "note", "--title", "Old note", cwd=self.dir)
         script("inbox.py", "resolve", "--id", "I-0002", "--status", "done", cwd=self.dir)
+        script("memory.py", "add", "--key", "price.list", "--value", "19 USD", "--source", "src/pricing.ts", "--date", "2026-12-01", cwd=self.dir)
+        script("memory.py", "add", "--key", "price.list", "--value", "29 USD", "--source", "pricing page", "--date", "2026-12-06", cwd=self.dir)
+        script("memory.py", "add", "--key", "customers.paying", "--value", "140", "--source", "README.md", "--date", "2026-09-01", cwd=self.dir)
         with open(os.path.join(self.dir, ".exec", "briefs", "2026-12-06-morning-brief.md"), "w") as fh:
             fh.write("# Morning brief\nOne approval waits.\n")
         with open(os.path.join(self.dir, ".exec", "briefs", "2026-12-07-review-due.md"), "w") as fh:
@@ -80,7 +83,7 @@ class DeskServer(unittest.TestCase):
         self.assertIn("tools", info["capabilities"])
         tools = self.server.ask("tools/list")["result"]["tools"]
         names = {t["name"] for t in tools}
-        self.assertEqual(names, {"desk_status", "inbox_list", "decisions_list", "decision_get", "briefs_list", "brief_read"})
+        self.assertEqual(names, {"desk_status", "inbox_list", "decisions_list", "decision_get", "briefs_list", "brief_read", "memory_list"})
         for tool in tools:
             self.assertTrue(tool["annotations"]["readOnlyHint"], tool["name"])
             self.assertEqual(tool["inputSchema"]["type"], "object", tool["name"])
@@ -91,6 +94,14 @@ class DeskServer(unittest.TestCase):
         self.assertEqual(status["decisions"], {"open": 2, "closed": 0, "due_for_review": ["D-0001"], "log_ok": True})
         self.assertEqual(status["inbox"], {"open": 1, "by_kind": {"approval": 1}})
         self.assertEqual(status["latest_briefs"], ["2026-12-07-review-due.md", "2026-12-06-morning-brief.md"])
+        self.assertEqual(status["memory"], {"keys": 2, "conflicts": ["price.list"], "due_for_review": ["customers.paying"]})
+
+    def test_memory_shows_conflicts_and_what_is_due(self):
+        rows = self.data(self.server.call("memory_list"))
+        self.assertEqual([(r["key"], r["status"]) for r in rows], [("customers.paying", "ok"), ("price.list", "conflict")])
+        self.assertEqual([r["key"] for r in self.data(self.server.call("memory_list", filter="conflicts"))], ["price.list"])
+        self.assertEqual([r["key"] for r in self.data(self.server.call("memory_list", filter="due"))], ["customers.paying"])
+        self.assertEqual([r["key"] for r in self.data(self.server.call("memory_list", key_prefix="price."))], ["price.list"])
 
     def test_inbox_and_decisions_read_as_the_scripts_keep_them(self):
         self.assertEqual([i["id"] for i in self.data(self.server.call("inbox_list"))], ["I-0001"])
@@ -111,7 +122,7 @@ class DeskServer(unittest.TestCase):
 
     def test_nothing_on_disk_changes(self):
         before = {n: os.path.getmtime(os.path.join(self.dir, ".exec", n)) for n in os.listdir(os.path.join(self.dir, ".exec"))}
-        for tool in ("desk_status", "inbox_list", "decisions_list", "briefs_list", "brief_read"):
+        for tool in ("desk_status", "inbox_list", "decisions_list", "briefs_list", "brief_read", "memory_list"):
             self.server.call(tool)
         after = {n: os.path.getmtime(os.path.join(self.dir, ".exec", n)) for n in os.listdir(os.path.join(self.dir, ".exec"))}
         self.assertEqual(before, after)

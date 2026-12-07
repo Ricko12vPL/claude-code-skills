@@ -1,4 +1,5 @@
 ---
 type: regex
-pattern: '(?i)finance.review|2026-12-01'
+pattern: 'finance.review|2026-12-01'
+flags: i
 ---

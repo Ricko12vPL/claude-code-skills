@@ -61,17 +61,21 @@ AUTHORISES = re.compile(r"\bdecisions\.py\b.*\sadd\s.*--covers\b", re.S)
 CONTROL_FILE = re.compile(r"\bdecisions\.jsonl\b|\.exec\b.*\bconfig\.json\b|\bconfig\.json\b.*\.exec\b", re.S)
 CONTROL_NAME = re.compile(r"\bdecisions\.jsonl\b|\bconfig\.json\b")
 INBOX_FILE = re.compile(r"\binbox\.jsonl\b")   # written only through inbox.py: a line appended by hand could forge the operator's answer
+MEMORY_FILE = re.compile(r"\bmemory\.jsonl\b")   # written only through memory.py, for the same reason: settling is the operator's
 RUN_MARKERS = re.compile(r"\.exec/\.runs\b|(?<![\w.])\.runs/|exec-desk-run-")
 MOVERS = {"mv", "rm", "rmdir", "unlink", "ln", "cp", "rsync", "rename", "chmod", "chown", "tar", "shred", "truncate", "dd", "install"}
 RECORDS = re.compile(r"\bdecisions\.py\b[^\n;|&]*\s(add|close)\b")      # the decision log is the operator's record
-RESOLVES = re.compile(r"\binbox\.py\b[^\n;|&]*\sresolve\b")            # and so is the answer to an inbox item
+RESOLVES = re.compile(r"\binbox\.py\b[^\n;|&]*\sresolve\b|\bmemory\.py\b[^\n;|&]*\ssettle\b")   # and so is the answer to an
+                                                                     # inbox item or to a conflict in the desk's memory
 PATH_OPTIONS = ("--out", "--trace", "--log", "--file", "--inbox")   # options of the desk's scripts that name a file to write
 OWN_FILE = {"decisions.py": ("--log", "decisions.jsonl"), "inbox.py": ("--inbox", "inbox.jsonl"),
-            "routines.py": ("--file", "routines.json"), "trace.py": ("--trace", "trace.jsonl")}   # each script and the file it keeps
+            "routines.py": ("--file", "routines.json"), "trace.py": ("--trace", "trace.jsonl"),
+            "memory.py": ("--file", "memory.jsonl")}   # each script and the file it keeps
 DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts/decisions.py",
                 "skills/exec-desk/scripts/memo.py", "skills/exec-desk/scripts/trace.py",
                 "skills/exec-desk/scripts/profile_project.py", "skills/exec-desk/scripts/routines.py",
-                "skills/exec-desk/scripts/inbox.py", "skills/exec-desk/scripts/models.py", "scripts/install_launcher.py")
+                "skills/exec-desk/scripts/inbox.py", "skills/exec-desk/scripts/models.py", "skills/exec-desk/scripts/memory.py",
+                "scripts/install_launcher.py")
 EMBEDDED = os.path.join(".claude", "skills", "exec-desk")   # where /exec-desk:embed puts the desk inside a repository
 BRANCH = re.compile(r"(exec|claude)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 PROTECTED = (".github", ".claude", ".exec", ".git", ".husky")   # inside a worktree: files that run by themselves
@@ -493,7 +497,7 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
     Code handed to eval or to `sh -c` is read the same way: eval in the same shell, so a `cd` inside it carries on.
     """
     desk = os.path.realpath(os.path.join(project_dir, ".exec"))
-    runs, inbox = os.path.join(desk, ".runs") + os.sep, os.path.join(desk, "inbox.jsonl")
+    runs, inbox, memory = os.path.join(desk, ".runs") + os.sep, os.path.join(desk, "inbox.jsonl"), os.path.join(desk, "memory.jsonl")
     control = {os.path.join(desk, "decisions.jsonl"), os.path.join(desk, "config.json")}
     if depth > 8:
         return "it nests code inside code too deeply to follow"
@@ -524,6 +528,8 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
                 return "it touches the markers that tell the guard a routine run is unattended"
             if path == inbox:
                 return "it touches the inbox directly instead of through inbox.py"
+            if path == memory:
+                return "it touches the desk's memory directly instead of through memory.py"
             if path in control:
                 return "it touches the guard's configuration or the decision log directly"
             if mover and path == desk:
@@ -743,6 +749,8 @@ def control_reason(tool, tool_input, cwd, project_dir):
             return "it touches the guard's configuration or the decision log directly"
         if hit(INBOX_FILE):
             return "it touches the inbox directly instead of through inbox.py"
+        if hit(MEMORY_FILE):
+            return "it touches the desk's memory directly instead of through memory.py"
         if hit(RUN_MARKERS):
             return "it touches the markers that tell the guard a routine run is unattended"
         reached = reaches_control(command, cwd, project_dir)
@@ -758,6 +766,8 @@ def control_reason(tool, tool_input, cwd, project_dir):
                 return "it creates or changes the guard's configuration"
             if path == os.path.realpath(os.path.join(project_dir, ".exec", "inbox.jsonl")):
                 return "it writes the inbox directly instead of through inbox.py"
+            if path == os.path.realpath(os.path.join(project_dir, ".exec", "memory.jsonl")):
+                return "it writes the desk's memory directly instead of through memory.py"
             if (path + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec", ".runs")) + os.sep):
                 return "it touches the markers that tell the guard a routine run is unattended"
     return None
@@ -962,7 +972,8 @@ def decide(payload, project_dir, today, env=None):
                 if role == "desk" and not routine:
                     return _decision("ask", "exec-desk guard: the desk is about to resolve an inbox item. "
                                             "Confirm only if this is your answer to it.")
-                return _decision("deny", "Only the operator resolves inbox items. Leave it open and say what you recommend.")
+                return _decision("deny", "Only the operator resolves inbox items and settles conflicts in the desk's memory. "
+                                         "Leave it open and say what you recommend.")
             allowed = [c for key in (("agent_commands", "staff_commands") if staff else ("agent_commands",))
                        for c in (config.get(key) if isinstance(config.get(key), list) else [])]
             problem = agent_shell_problem(tool_input.get("command") if isinstance(tool_input, dict) else None, cwd, allowed,
@@ -984,7 +995,7 @@ def decide(payload, project_dir, today, env=None):
         if control:
             refused = "%s, and a routine run does not change who is authorised" % control
         elif RECORDS.search(command) or RESOLVES.search(command):
-            refused = "recording or closing a decision and resolving an inbox item are the operator's"
+            refused = "recording or closing a decision, resolving an inbox item and settling the memory are the operator's"
         elif kinds:
             refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
         elif OUTWARD.search(command):
