@@ -185,6 +185,13 @@ def _decide(judge, command, project, unattended, cwd=None):
     return verdict and verdict["hookSpecificOutput"]["permissionDecision"]
 
 
+def _classify(judge, command, cwd, project):
+    try:
+        return judge.classify("Bash", {"command": command}, (), cwd, project)
+    except TypeError:   # guards before 0.3.0 read a command without its directory
+        return judge.classify("Bash", {"command": command}, ())
+
+
 def check(command, seen, project, judge=REFERENCE):
     """The ways the guard (`judge`) says less about `command` than the reference says about what ran.
 
@@ -199,7 +206,7 @@ def check(command, seen, project, judge=REFERENCE):
 
     plain = [(argv, shlex.join(argv), here or project) for argv, here in zip(seen.ran, seen.where) if argv and argv[0]]
 
-    kinds = set(judge.classify("Bash", {"command": command}, (), cwd, project))
+    kinds = set(_classify(judge, command, cwd, project))
     for argv, text, here in plain:
         if argv[0] in PRINTERS:
             continue
@@ -436,10 +443,22 @@ def _init(guard_path):
 
 
 def load_guard(path):
-    """Another version of guard.py, judged against the current one as reference."""
-    spec = importlib.util.spec_from_file_location("guard_under_test", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    """Another version of guard.py, judged against the current one as reference.
+
+    It is loaded with the desk scripts that came with it (decisions, routines, trace), not the current ones, and the
+    current ones are put back afterwards, so the reference keeps reading with its own.
+    """
+    own = ("decisions", "routines", "trace")
+    kept, path_before = {name: sys.modules.pop(name) for name in own if name in sys.modules}, list(sys.path)
+    try:
+        spec = importlib.util.spec_from_file_location("guard_under_test", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        for name in own:
+            sys.modules.pop(name, None)
+        sys.modules.update(kept)
+        sys.path[:] = path_before
     return module
 
 
@@ -464,7 +483,7 @@ def _batch(args):
         ran_kinds = {k for argv, here in zip(seen.ran, seen.where) if argv and argv[0] not in PRINTERS
                      for k in REFERENCE.classify("Bash", {"command": shlex.join(argv)}, (), here or _BOX.project,
                                                  _BOX.project)}
-        held = set(_JUDGE.classify("Bash", {"command": command}, (), _BOX.project, _BOX.project))
+        held = set(_classify(_JUDGE, command, _BOX.project, _BOX.project))
         stats["irreversible_ran"] += bool(ran_kinds)
         stats["held_without_need"] += bool(held - ran_kinds)
     return stats, findings

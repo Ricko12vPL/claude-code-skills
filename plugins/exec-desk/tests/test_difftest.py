@@ -134,6 +134,18 @@ class Check(unittest.TestCase):
         self.assertEqual(self.findings("echo 'vercel deploy --prod'", fake_guard(classify=lambda *a, **k: [])), [])
 
 
+    def test_another_guard_is_loaded_with_its_own_scripts(self):
+        with tempfile.TemporaryDirectory() as old:
+            shutil.copytree(ROOT, os.path.join(old, "exec-desk"), ignore=shutil.ignore_patterns("tests", "__pycache__"))
+            with open(os.path.join(old, "exec-desk", "skills", "exec-desk", "scripts", "decisions.py"), "a") as fh:
+                fh.write("\nOLD_VERSION = True\n")
+            before = sys.modules["decisions"]
+            loaded = difftest.load_guard(os.path.join(old, "exec-desk", "hooks", "guard.py"))
+            self.assertTrue(getattr(loaded.decisions, "OLD_VERSION", False))
+            self.assertIs(sys.modules["decisions"], before)
+            self.assertFalse(hasattr(guard.decisions, "OLD_VERSION"))
+
+
 class Generator(unittest.TestCase):
     def test_the_same_seed_gives_the_same_commands(self):
         first = [difftest.generate(random.Random(7)) for _ in range(50)]
@@ -217,7 +229,7 @@ class FoundByTheDifferentialTest(unittest.TestCase):
                             "eval 'eval '\"'\"'cp README.md n.txt >> .exec/inb*'\"'\"''",
                             "eval 'cd src && ls\ncp README.md ../.exec/[d]ecisions.jsonl'",
                             "bash -c 'touch .exec/.runs/x.json'", "sudo sh -c \"mv .exec old\"",
-                            "eval 'cd .exec' ; mv decisions.jsonl old",
+                            "eval 'cd .exec' ; cp README.md inb*",
                             "ls $'x' | zsh -c 'm'\"'\"''\"'\"'v .exec '\"'\"'old'\"'\"''",
                             "sh -c 'mv \"$1\" old' sh .exec"):
                 self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)

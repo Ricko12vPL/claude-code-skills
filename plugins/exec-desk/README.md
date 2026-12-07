@@ -89,7 +89,7 @@ To have the desk in the Claude app as well, turn the plugin on for your account:
 | `scripts/memo.py`, `trace.py`, `profile_project.py` | memo contract, run trace and statistics, project profile |
 | `evals/` | eleven behaviour cases for `claude plugin eval` |
 
-`docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
+`docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `docs/DIFFERENTIAL.md` describes the test that checks the guard against what bash and zsh actually run; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
 
 ## What it will not do
 
