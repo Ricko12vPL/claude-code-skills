@@ -88,6 +88,10 @@ What a run may not do is not left to the prompt. In a session that opens with a 
 
 To have the desk in the Claude app as well, turn the plugin on for your account: Customize, Plugins, Add marketplace, `Ricko12vPL/claude-code-skills`. Its skill and commands then load in chat, its agents in the app's tasks, and it reaches Claude Code and cloud sessions as a synced plugin. In a plain chat there are no agents, no hooks and no project files: the skill writes the memos itself and gives you the command to record the decision in the project.
 
+## The desk's state for any agent
+
+The plugin starts a small MCP server, `exec-desk`, with six read-only tools: `desk_status` (profile, open decisions, reviews due, whether the log's hash chain holds, open inbox items, newest briefs), `inbox_list`, `decisions_list` (open, closed, due or all), `decision_get` (one decision with each role's position and the board's verdict), `briefs_list` and `brief_read`. A session, a subagent or another MCP client can answer "what is waiting for me" without running the desk's scripts. Nothing it offers writes: recording and closing decisions and resolving the inbox stay with you, through the desk's commands and under the guard. To use it outside the plugin, run `python3 skills/exec-desk/scripts/desk_mcp.py` with `CLAUDE_PROJECT_DIR` set to the project.
+
 ## What is in the box
 
 | Part | What it does |
@@ -107,7 +111,8 @@ To have the desk in the Claude app as well, turn the plugin on for your account:
 | `scripts/decisions.py` | append-only, hash-chained decision log; Brier score for the log and for each role's own forecasts |
 | `scripts/finance.py` | runway, unit economics, DuPont, break-even |
 | `scripts/memo.py`, `trace.py`, `profile_project.py` | memo contract, run trace and statistics, project profile |
-| `evals/` | eleven behaviour cases for `claude plugin eval` |
+| `scripts/desk_mcp.py`, `.mcp.json` | an MCP server, started with the plugin, that shows the desk's state read-only: status, inbox, decisions, briefs |
+| `evals/` | forty behaviour cases in six categories for `claude plugin eval`, a floor for each, and `tools/evals_report.py` for the results table and the release gate |
 
 `docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `docs/DIFFERENTIAL.md` describes the test that checks the guard against what bash and zsh actually run; `docs/RESULTS.md` has what real runs on Claude Code showed, and `tools/live_check.sh` repeats them on your own machine; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
 

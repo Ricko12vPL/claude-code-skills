@@ -1,0 +1,151 @@
+"""The desk's MCP server: the state of the desk, read-only, over stdio."""
+import json, os, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "skills", "exec-desk", "scripts")
+SERVER = os.path.join(SCRIPTS, "desk_mcp.py")
+
+
+def script(name, *args, cwd):
+    done = subprocess.run([sys.executable, os.path.join(SCRIPTS, name)] + list(args), cwd=cwd, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+class Server:
+    """One server process; requests go in as lines, answers come back as lines."""
+
+    def __init__(self, cwd, env=None):
+        self.proc = subprocess.Popen([sys.executable, SERVER], cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, text=True, env=dict(os.environ, **(env or {})))
+        self.next = 0
+
+    def send(self, message):
+        self.proc.stdin.write(json.dumps(message) + "\n")
+        self.proc.stdin.flush()
+
+    def ask(self, method, params=None):
+        self.next += 1
+        self.send({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params or {}})
+        return json.loads(self.proc.stdout.readline())
+
+    def call(self, tool, **arguments):
+        return self.ask("tools/call", {"name": tool, "arguments": arguments})["result"]
+
+    def close(self):
+        self.proc.stdin.close()
+        self.proc.wait(timeout=10)
+        self.proc.stdout.close()
+        self.proc.stderr.close()
+        return self.proc.returncode
+
+
+class DeskServer(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.dir, ".exec", "briefs"))
+        with open(os.path.join(self.dir, ".exec", "profile.json"), "w") as fh:
+            json.dump({"human": {"confirmed": True, "project_type": "saas-product", "stage": "growth"}, "inferred": {}}, fh)
+        script("decisions.py", "add", "--title", "Move onboarding emails", "--decision", "Use the new provider", "--owner", "Ana",
+               "--reversible", "yes", "--expected", "bounce rate under 2 percent", "--confidence", "0.7",
+               "--date", "2026-10-01", "--review", "2026-11-01", "--position", "cfo:for:0.6", "--board", "pass", cwd=self.dir)
+        script("decisions.py", "add", "--title", "Raise the price", "--decision", "29 USD for new customers", "--owner", "Ana",
+               "--reversible", "yes", "--expected", "MRR up", "--confidence", "0.6", "--date", "2026-12-01",
+               "--review", "2027-03-01", cwd=self.dir)
+        script("inbox.py", "add", "--kind", "approval", "--title", "Deploy v2", "--body", "CI is green", cwd=self.dir)
+        script("inbox.py", "add", "--kind", "note", "--title", "Old note", cwd=self.dir)
+        script("inbox.py", "resolve", "--id", "I-0002", "--status", "done", cwd=self.dir)
+        with open(os.path.join(self.dir, ".exec", "briefs", "2026-12-06-morning-brief.md"), "w") as fh:
+            fh.write("# Morning brief\nOne approval waits.\n")
+        with open(os.path.join(self.dir, ".exec", "briefs", "2026-12-07-review-due.md"), "w") as fh:
+            fh.write("# Review due\nD-0001 is due.\n")
+        with open(os.path.join(self.dir, "secret.txt"), "w") as fh:
+            fh.write("not the desk's\n")
+        self.server = Server(self.dir, {"CLAUDE_PROJECT_DIR": self.dir, "EXEC_DESK_TODAY": "2026-12-07"})
+        self.addCleanup(self.server.close)
+        self.addCleanup(__import__("shutil").rmtree, self.dir, True)
+        self.started = self.server.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                      "clientInfo": {"name": "test", "version": "0"}})
+        self.server.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def data(self, result):
+        self.assertFalse(result.get("isError"), result)
+        return json.loads(result["content"][0]["text"])
+
+    def test_it_introduces_itself_and_lists_read_only_tools(self):
+        info = self.started["result"]
+        self.assertEqual(info["protocolVersion"], "2025-06-18")
+        self.assertEqual(info["serverInfo"]["name"], "exec-desk")
+        self.assertIn("tools", info["capabilities"])
+        tools = self.server.ask("tools/list")["result"]["tools"]
+        names = {t["name"] for t in tools}
+        self.assertEqual(names, {"desk_status", "inbox_list", "decisions_list", "decision_get", "briefs_list", "brief_read"})
+        for tool in tools:
+            self.assertTrue(tool["annotations"]["readOnlyHint"], tool["name"])
+            self.assertEqual(tool["inputSchema"]["type"], "object", tool["name"])
+
+    def test_status_sums_up_the_desk(self):
+        status = self.data(self.server.call("desk_status"))
+        self.assertEqual(status["profile"], {"project_type": "saas-product", "stage": "growth", "confirmed": True})
+        self.assertEqual(status["decisions"], {"open": 2, "closed": 0, "due_for_review": ["D-0001"], "log_ok": True})
+        self.assertEqual(status["inbox"], {"open": 1, "by_kind": {"approval": 1}})
+        self.assertEqual(status["latest_briefs"], ["2026-12-07-review-due.md", "2026-12-06-morning-brief.md"])
+
+    def test_inbox_and_decisions_read_as_the_scripts_keep_them(self):
+        self.assertEqual([i["id"] for i in self.data(self.server.call("inbox_list"))], ["I-0001"])
+        self.assertEqual([i["id"] for i in self.data(self.server.call("inbox_list", status="all"))], ["I-0001", "I-0002"])
+        self.assertEqual([d["id"] for d in self.data(self.server.call("decisions_list"))], ["D-0001", "D-0002"])
+        self.assertEqual([d["id"] for d in self.data(self.server.call("decisions_list", status="due"))], ["D-0001"])
+        one = self.data(self.server.call("decision_get", id="D-0001"))
+        self.assertEqual((one["board"], one["positions"][0]["role"]), ("pass", "cfo"))
+        self.assertTrue(self.server.call("decision_get", id="D-0099")["isError"])
+
+    def test_briefs_are_read_from_the_briefs_folder_only(self):
+        self.assertEqual([b["name"] for b in self.data(self.server.call("briefs_list"))],
+                         ["2026-12-07-review-due.md", "2026-12-06-morning-brief.md"])
+        self.assertIn("D-0001 is due", self.data(self.server.call("brief_read", name="2026-12-07-review-due.md"))["text"])
+        self.assertIn("D-0001 is due", self.data(self.server.call("brief_read"))["text"], "the newest brief by default")
+        for name in ("../../secret.txt", "../decisions.jsonl", "/etc/passwd", "..", ""):
+            self.assertTrue(self.server.call("brief_read", name=name)["isError"], name)
+
+    def test_nothing_on_disk_changes(self):
+        before = {n: os.path.getmtime(os.path.join(self.dir, ".exec", n)) for n in os.listdir(os.path.join(self.dir, ".exec"))}
+        for tool in ("desk_status", "inbox_list", "decisions_list", "briefs_list", "brief_read"):
+            self.server.call(tool)
+        after = {n: os.path.getmtime(os.path.join(self.dir, ".exec", n)) for n in os.listdir(os.path.join(self.dir, ".exec"))}
+        self.assertEqual(before, after)
+
+    def test_bad_requests_get_errors_not_a_crash(self):
+        self.assertEqual(self.server.ask("no/such/method")["error"]["code"], -32601)
+        self.assertTrue(self.server.call("no_such_tool")["isError"])
+        self.assertTrue(self.server.call("inbox_list", status="everything")["isError"])
+        self.server.proc.stdin.write("this is not json\n")
+        self.server.proc.stdin.flush()
+        self.assertEqual(json.loads(self.server.proc.stdout.readline())["error"]["code"], -32700)
+        self.assertEqual(self.server.ask("ping")["result"], {})
+        self.assertEqual(self.server.close(), 0)
+
+
+class NoDesk(unittest.TestCase):
+    def test_a_project_without_a_desk_says_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            server = Server(d, {"CLAUDE_PROJECT_DIR": d})
+            try:
+                server.ask("initialize", {"protocolVersion": "2025-06-18"})
+                result = server.call("desk_status")
+                self.assertTrue(result["isError"])
+                self.assertIn("/exec-desk:init", result["content"][0]["text"])
+            finally:
+                server.close()
+
+
+class Registered(unittest.TestCase):
+    def test_the_plugin_starts_the_server(self):
+        with open(os.path.join(ROOT, ".mcp.json")) as fh:
+            config = json.load(fh)["mcpServers"]["exec-desk"]
+        self.assertEqual(config["command"], "python3")
+        self.assertEqual(config["args"], ["${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/desk_mcp.py"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -18,7 +18,7 @@ Four roles examine a decision independently, an independent board attacks the re
 
 ## Sort the request first
 
-A factual or arithmetic question (runway, break-even, return on equity, what a term means) gets a direct answer, and nobody is dispatched. A figure `finance.py` computes (runway, unit economics, return on equity, break-even) comes from running it. Any other calculation, such as profit from revenue and costs, comes from a calculation you run (`python3 -c ...`), not from working it out in your head. A fact with no calculation behind it is simply answered. One role's view gets that one role. A real decision gets the loop below.
+A factual or arithmetic question (runway, break-even, return on equity, what a term means) gets a direct answer, and nobody is dispatched. A figure `finance.py` computes (runway, unit economics, return on equity, break-even) comes from running it. Any other calculation, such as profit from revenue and costs, comes from a calculation you run (`python3 -c ...`), not from working it out in your head. A fact with no calculation behind it is simply answered. A question about the desk itself (what is waiting, what is due, what was decided) is answered from the `exec-desk` MCP tools when they are present (`desk_status` first), otherwise from `inbox.py list` and `decisions.py list`. One role's view gets that one role. A real decision gets the loop below.
 
 ## The loop
 

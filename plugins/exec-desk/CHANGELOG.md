@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- An MCP server for the desk's state, started with the plugin (`.mcp.json`, `scripts/desk_mcp.py`): `desk_status`, `inbox_list`, `decisions_list`, `decision_get`, `briefs_list` and `brief_read`, all read-only and marked so, standard library only. A brief is read only by a name the briefs folder lists, so no path reaches anything else.
 - `live_check.sh` continues the board session with `/exec-desk:decide`, so the run ends with the operator's decision in the log, each role's position and the verdict beside it, and the log's chain checked.
 - `tools/live_check.sh` runs the plugin for real on the operator's own Claude Code: init, the guard, the board loop, a routine and the eval suite, in a throwaway project, keeping every session's event stream. `docs/RESULTS.md` holds what the first run showed.
 - `tools/difftest.py`: the guard checked against what bash and zsh actually run. Generated commands, built from quoting, escapes, substitutions, subshells, `eval`, `sh -c`, wrappers, redirections and wildcards, run in a real shell whose programs are stand-ins that only record their arguments and working directory, isolated from the network and as an unprivileged user. Every recorded call is judged on its own, in the directory it ran in; whatever the guard let through as a whole that a recorded call would have held is a finding. `make difftest` runs 3000 commands per shell, and CI runs the same on every pull request. The method and its limits are in `docs/DIFFERENTIAL.md`.

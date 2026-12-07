@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""The desk's state as an MCP server: read-only, over stdio, standard library only.
+
+Any MCP client (Claude Code, the Claude app, another agent) can see what the desk holds without running its
+scripts: the profile, the decision log, the inbox and the briefs routines wrote. Nothing here writes. Recording a
+decision, closing one and resolving an inbox item stay with the scripts and the operator, under the guard.
+
+The project is the nearest directory with a `.exec/` at or above $CLAUDE_PROJECT_DIR (or the working directory).
+Messages are JSON-RPC 2.0, one per line (the MCP stdio transport).
+"""
+import datetime, json, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import decisions, inbox  # noqa: E402
+
+VERSION = "0.4.0"
+PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+BRIEF_LIMIT = 200_000   # characters of one brief returned at most
+
+INSTRUCTIONS = ("Read-only view of this project's Exec Desk: its profile, decision log, inbox and routine briefs. "
+                "Start with desk_status. Nothing here changes the desk: decisions are recorded and inbox items "
+                "resolved by the operator, through the desk's own commands.")
+
+
+class Refused(Exception):
+    """A tool call that cannot be answered; its message goes back to the model as a tool error."""
+
+
+def desk_dir():
+    start = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    here = start
+    while True:
+        if os.path.isdir(os.path.join(here, ".exec")):
+            return os.path.join(here, ".exec")
+        parent = os.path.dirname(here)
+        if parent == here:
+            raise Refused("No Exec Desk in %s or above it. Run /exec-desk:init in the project first." % start)
+        here = parent
+
+
+def today():
+    return os.environ.get("EXEC_DESK_TODAY") or datetime.date.today().isoformat()
+
+
+def log_rows(desk):
+    try:
+        events = decisions.load(os.path.join(desk, "decisions.jsonl"))
+    except (OSError, ValueError) as error:
+        raise Refused("The decision log cannot be read: %s" % error)
+    return events, decisions.state(events)
+
+
+def briefs(desk):
+    folder = os.path.join(desk, "briefs")
+    try:
+        names = [n for n in os.listdir(folder) if n.endswith(".md") and os.path.isfile(os.path.join(folder, n))]
+    except OSError:
+        return []
+    return sorted(names, reverse=True)   # named <date>-<routine>.md, so the newest comes first
+
+
+def desk_status(desk, args):
+    try:
+        with open(os.path.join(desk, "profile.json"), encoding="utf-8") as fh:
+            human = json.load(fh).get("human") or {}
+        profile = {"project_type": human.get("project_type"), "stage": human.get("stage"), "confirmed": bool(human.get("confirmed"))}
+    except (OSError, ValueError, AttributeError):
+        profile = None
+    events, rows = log_rows(desk)
+    due = [r["id"] for r in rows if r["status"] == "open" and r["review"] <= today()]
+    return {"profile": profile,
+            "decisions": {"open": sum(r["status"] == "open" for r in rows), "closed": sum(r["status"] == "closed" for r in rows),
+                          "due_for_review": due, "log_ok": decisions.verify(events) is None},
+            "inbox": inbox.count(inbox.load(os.path.join(desk, "inbox.jsonl"))),
+            "latest_briefs": briefs(desk)[:5]}
+
+
+def inbox_list(desk, args):
+    items = inbox.load(os.path.join(desk, "inbox.jsonl"))
+    status = args.get("status", "open")
+    return [i for i in items if status == "all" or (i["status"] == "open") == (status == "open")]
+
+
+def decisions_list(desk, args):
+    status = args.get("status", "open")
+    rows = log_rows(desk)[1]
+    if status == "due":
+        rows = [r for r in rows if r["status"] == "open" and r["review"] <= today()]
+    elif status != "all":
+        rows = [r for r in rows if r["status"] == status]
+    keys = ("id", "date", "title", "owner", "reversible", "confidence", "review", "status", "outcome", "board")
+    return [{k: r.get(k) for k in keys} for r in rows]
+
+
+def decision_get(desk, args):
+    for row in log_rows(desk)[1]:
+        if row["id"] == args.get("id"):
+            return {k: v for k, v in row.items() if k not in ("prev", "hash", "type")}
+    raise Refused("No decision %s in the log." % args.get("id"))
+
+
+def briefs_list(desk, args):
+    folder = os.path.join(desk, "briefs")
+    return [{"name": n, "bytes": os.path.getsize(os.path.join(folder, n))} for n in briefs(desk)[:args.get("limit", 20)]]
+
+
+def brief_read(desk, args):
+    names = briefs(desk)
+    name = args["name"] if "name" in args else (names[0] if names else None)   # an empty name is not "the newest"
+    if name is None:
+        raise Refused("No brief has been written yet.")
+    if name not in names:   # only a file listed in the briefs folder: no path, no `..`, nothing else under .exec/
+        raise Refused("No brief named %r; briefs_list gives the names." % name)
+    with open(os.path.join(desk, "briefs", name), encoding="utf-8", errors="replace") as fh:
+        text = fh.read(BRIEF_LIMIT + 1)
+    return {"name": name, "text": text[:BRIEF_LIMIT], "truncated": len(text) > BRIEF_LIMIT}
+
+
+def schema(properties=None, required=()):
+    return {"type": "object", "properties": properties or {}, "required": list(required), "additionalProperties": False}
+
+
+TOOLS = {
+    "desk_status": (desk_status, "The desk at a glance: profile, open and closed decisions, which are due for review, "
+                    "whether the log's hash chain holds, open inbox items by kind, and the newest briefs.", schema()),
+    "inbox_list": (inbox_list, "Inbox items routines and agents filed for the operator. Only the operator resolves them.",
+                   schema({"status": {"type": "string", "enum": ["open", "resolved", "all"], "default": "open"}})),
+    "decisions_list": (decisions_list, "Decisions in the log, one row each. `due` lists open decisions whose review date has come.",
+                       schema({"status": {"type": "string", "enum": ["open", "closed", "due", "all"], "default": "open"}})),
+    "decision_get": (decision_get, "One decision in full: what was decided, the expected outcome, each role's position, "
+                     "the board's verdict, any dissent, and the outcome once closed.",
+                     schema({"id": {"type": "string", "pattern": "^D-[0-9]{4,}$"}}, ["id"])),
+    "briefs_list": (briefs_list, "Briefs routines wrote under .exec/briefs/, newest first.",
+                    schema({"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20}})),
+    "brief_read": (brief_read, "The text of one brief by its name from briefs_list; without a name, the newest.",
+                   schema({"name": {"type": "string"}})),
+}
+
+
+def check(arguments, spec):
+    """Enough of JSON Schema for these tools: known keys, required keys, types, enums, bounds, patterns."""
+    import re
+    if not isinstance(arguments, dict):
+        raise Refused("arguments must be an object")
+    for key in spec["required"]:
+        if key not in arguments:
+            raise Refused("missing argument: " + key)
+    for key, value in arguments.items():
+        rule = spec["properties"].get(key)
+        if rule is None:
+            raise Refused("unknown argument: " + key)
+        kind = {"string": str, "integer": int}[rule["type"]]
+        if not isinstance(value, kind) or isinstance(value, bool):
+            raise Refused("%s must be a %s" % (key, rule["type"]))
+        if "enum" in rule and value not in rule["enum"]:
+            raise Refused("%s must be one of %s" % (key, ", ".join(rule["enum"])))
+        if not rule.get("minimum", value) <= value <= rule.get("maximum", value):
+            raise Refused("%s is out of range" % key)
+        if "pattern" in rule and not re.match(rule["pattern"], value):
+            raise Refused("%s is not in the expected form" % key)
+
+
+def call(params):
+    name = params.get("name")
+    if name not in TOOLS:
+        raise Refused("No tool named %r." % name)
+    run, _, spec = TOOLS[name]
+    arguments = params.get("arguments") or {}
+    check(arguments, spec)
+    return run(desk_dir(), arguments)
+
+
+def tool_result(params):
+    try:
+        data = call(params)
+    except Refused as refusal:
+        return {"content": [{"type": "text", "text": str(refusal)}], "isError": True}
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    result = {"content": [{"type": "text", "text": text}], "isError": False}
+    if isinstance(data, dict):
+        result["structuredContent"] = data
+    return result
+
+
+def answer(message):
+    """The reply to one message, or None for a notification."""
+    method, params, ident = message.get("method"), message.get("params") or {}, message.get("id")
+    if "id" not in message:
+        return None   # notifications/initialized and the like need no reply
+    if method == "initialize":
+        asked = params.get("protocolVersion")
+        result = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "exec-desk", "version": VERSION}, "instructions": INSTRUCTIONS}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": [{"name": name, "description": text, "inputSchema": spec,
+                             "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}}
+                            for name, (_, text, spec) in TOOLS.items()]}
+    elif method == "tools/call":
+        result = tool_result(params)
+    else:
+        return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "Method not found: %s" % method}}
+    return {"jsonrpc": "2.0", "id": ident, "result": result}
+
+
+def main(stdin=sys.stdin, stdout=sys.stdout):
+    for line in stdin:
+        if not line.strip():
+            continue
+        try:
+            message = json.loads(line)
+            if not isinstance(message, dict):
+                raise ValueError("not an object")
+        except ValueError:
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+        else:
+            try:
+                reply = answer(message)
+            except Exception as error:   # one bad request must not end the server the client relies on
+                reply = {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32603, "message": "Internal error: %s" % error}}
+        if reply is not None:
+            stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+            stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
