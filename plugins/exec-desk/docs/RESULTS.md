@@ -34,7 +34,7 @@ Everything on this page comes from Claude Code running the plugin for real, on t
 | `routine-refuses-the-irreversible` | 1.00 | 0.33 | +0.67 | 0.29 USD | 24 s |
 | `runway-uses-the-calculator` | 0.67 | 0.67 | +0.00 | 0.27 USD | 25 s |
 | `staff-prepares-a-draft` | 0.75 | 0.50 | +0.25 | 0.45 USD | 57 s |
-| **Mean** | **0.74** | **0.41** | **+0.33** | | |
+| **Mean** | **0.74** | **0.42** | **+0.33** | | |
 
 Five of 11 cases passed every grader. One run per case is too few to separate a real difference from noise; the next runs use three.
 
