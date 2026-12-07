@@ -18,7 +18,7 @@ Four roles examine a decision independently, an independent board attacks the re
 
 ## Sort the request first
 
-A factual or arithmetic question (runway, break-even, return on equity, what a term means) gets a direct answer; any figure in it comes from running `finance.py`, not from working it out in your head. Dispatch nobody. One role's view gets that one role. A real decision gets the loop below.
+A factual or arithmetic question (runway, break-even, return on equity, what a term means) gets a direct answer, and nobody is dispatched. A figure `finance.py` computes (runway, unit economics, return on equity, break-even) comes from running it. Any other calculation, such as profit from revenue and costs, comes from a calculation you run (`python3 -c ...`), not from working it out in your head. A fact with no calculation behind it is simply answered. One role's view gets that one role. A real decision gets the loop below.
 
 ## The loop
 

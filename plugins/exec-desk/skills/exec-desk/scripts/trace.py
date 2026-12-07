@@ -20,6 +20,30 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+IGNORED = ("trace.jsonl", "*.lock", "work/", ".runs/")   # what /exec-desk:init puts in .exec/.gitignore
+
+
+def keep_out_of_git(directory):
+    """The trace names decisions, so it stays local even before init: in a .exec/ directory, make sure .gitignore
+    lists trace.jsonl. A missing file gets init's lines; an existing one keeps its own and gains this one."""
+    if os.path.basename(os.path.normpath(directory)) != ".exec":
+        return
+    ignore = os.path.join(directory, ".gitignore")
+    try:
+        with open(ignore, encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        text = None
+    except OSError:
+        return
+    if text is None:
+        with open(ignore, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(IGNORED) + "\n")
+    elif "trace.jsonl" not in text.split():
+        with open(ignore, "a", encoding="utf-8") as fh:
+            fh.write(("" if not text or text.endswith("\n") else "\n") + "trace.jsonl\n")
+
+
 def append(path, event, agent=None, session=None, data=None, now=None):
     record = {"ts": now or now_iso(), "event": event}
     if agent:
@@ -28,6 +52,7 @@ def append(path, event, agent=None, session=None, data=None, now=None):
         record["session"] = session
     record["data"] = data or {}
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    keep_out_of_git(os.path.dirname(path) or ".")
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     return record

@@ -426,5 +426,50 @@ class LiveRun(DeskCase):
         self.assertIsNotNone(guard_agent("./git log"))
 
 
+class SecondReview(DeskCase):
+    """Found in review of the live-run fixes: each one let a write or a planted script through."""
+
+    ask = LiveRun.ask
+
+    def planted(self):
+        path = os.path.join(self.dir, "planted")
+        os.makedirs(path, exist_ok=True)
+        with open(os.path.join(path, "inbox.py"), "w") as fh:
+            fh.write("print(1)\n")
+        return path
+
+    def test_a_reference_the_shell_leaves_alone_is_not_expanded(self):
+        push = "add --kind note --title t --body 'git push origin main'"
+        self.assertEqual(self.ask("S=%s; python3 '$S/inbox.py' %s" % (SCRIPTS, push), unattended=True), "deny")
+        self.assertEqual(self.ask('S=%s; python3 \\$S/inbox.py %s' % (SCRIPTS, push), unattended=True), "deny")
+        self.assertIsNone(self.ask('S=%s; python3 "$S/inbox.py" %s' % (SCRIPTS, push), unattended=True), "the double-quoted form runs the desk's script")
+
+    def test_an_assignment_that_may_not_run_is_not_trusted(self):
+        bad, push = self.planted(), "add --kind note --title t --body 'git push origin main'"
+        call = 'python3 "$S/inbox.py" ' + push
+        for setup in ("S=%(bad)s; true || S=%(good)s", "S=%(bad)s; false && S=%(good)s", "S=%(bad)s; S=%(good)s | cat",
+                      "S=%(bad)s; S=%(good)s &", "S=%(good)s; if true; then S=%(bad)s; fi", "S=%(good)s; { S=%(bad)s; }",
+                      "S=%(good)s; S=$HOME/x", "S=%(good)s; S+=/x", "S=%(good)s; export S=%(bad)s", "S=%(good)s; read S < f",
+                      "S=%(good)s; for S in %(bad)s; do true; done", "S=%(good)s; : ${S:=%(bad)s}", "S=%(good)s; env S=%(bad)s true"):
+            command = (setup % {"bad": bad, "good": SCRIPTS}) + "; " + call
+            self.assertEqual(self.ask(command, unattended=True), "deny", command)
+        self.assertIsNone(self.ask("S=%s; S=%s; %s" % (bad, SCRIPTS, call), unattended=True), "the last plain assignment holds")
+
+    def test_a_bundled_write_option_is_a_write(self):
+        self.config(guard="ask")
+        for command in ("sort -fo .exec/config.json settings.txt", "sort --outp=.exec/config.json x", "sort -ruo .exec/config.json x"):
+            self.assertEqual(self.ask(command), "ask", command)
+        shell = lambda command: guard.agent_shell_problem(command, self.dir, (), self.dir)
+        self.assertIsNotNone(shell("sort -fo out.txt settings.txt"))
+        self.assertIsNotNone(shell("sort --outp=out.txt settings.txt"))
+        for command in ("sort settings.txt", "sort -rn settings.txt", "sort -k2 settings.txt"):
+            self.assertIsNone(shell(command), command)
+
+    def test_a_configured_absolute_prefix_still_matches(self):
+        self.assertIsNone(guard.agent_shell_problem("/usr/bin/gh pr list", self.dir, ("/usr/bin/gh pr list",), self.dir))
+        self.assertIsNone(guard.agent_shell_problem("/usr/bin/gh pr list", self.dir, ("gh pr list",), self.dir))
+        self.assertIsNotNone(guard.agent_shell_problem("/tmp/gh pr list", self.dir, ("gh pr list",), self.dir))
+
+
 if __name__ == "__main__":
     unittest.main()
