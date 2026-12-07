@@ -227,9 +227,10 @@ def shell_form(command):
     out, quote, i, comment = [], None, 0, False
     while i < len(command):
         c, following = command[i], command[i + 1:i + 2]
-        if comment:   # a comment runs to the end of the line; a backslash in it is text and joins nothing
+        if comment:   # a comment runs to the end of the line and is dropped: a quote or backslash in it is not shell
             comment = c not in "\r\n"
-            out.append(c if comment else " ; ")
+            if not comment:
+                out.append(" ; ")
         elif quote == "'":
             quote = None if c == "'" else quote
             out.append(c)
@@ -252,7 +253,8 @@ def shell_form(command):
         else:
             quote = c if c in "'\"" else None
             comment = c == "#" and (not out or out[-1][-1:] in " \t;&|()")
-            out.append(c)
+            if not comment:
+                out.append(c)
         i += 1
     return "".join(out)
 
@@ -466,17 +468,20 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0):
         if name:   # a desk script: only the files it is pointed at are paths
             paths, mover = [v for o, v in path_values(words) if not own_file(name, o, v, cwd, project_dir)], False
         else:
-            words = words if loose else program(words)
+            whole, words = words, (words if loose else program(words))
             if not words:
                 continue
+            # every word but the program is a path, a wrapper's own values included (`env -C .exec/.r* rm s1.json`);
             # read loosely, `A='b c' mv` has lost its quotes and any word may be the program
-            paths, mover = words[1:], (words[0] in MOVERS if not loose else any(w in MOVERS for w in words))
+            paths = whole[:len(whole) - len(words)] + words[1:]
+            mover = words[0] in MOVERS if not loose else any(w in MOVERS for w in words)
         for word in paths:
             for here in list(places):
                 why = reached(word, here, mover)
                 if why:
                     return why
-        starts = [] if name else ([words] if not loose else [words[k:] for k in range(len(words))])
+        starts = () if name else ((words,) if not loose else
+                                  (words[k:] for k, w in enumerate(words) if w == "eval" or os.path.basename(w) in SHELLS))
         for handed in filter(None, map(handed_code, starts)):
             kind, body = handed
             why = reaches_control(body, places[-1], project_dir, places if kind == "eval" else list(places), depth + 1)

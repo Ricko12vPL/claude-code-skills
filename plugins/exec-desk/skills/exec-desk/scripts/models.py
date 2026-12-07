@@ -6,10 +6,14 @@ Opus 5.5 at high effort. The operator changes that in .exec/config.json:
 
   "agents": {"model": "sonnet", "effort": "max", "roles": {"cfo": {"model": "opus", "effort": "medium"}}}
 
-`model` and `effort` at the top apply to every role; an entry under `roles` overrides them for one role.
+`model` and `effort` at the top apply to every role the desk dispatches; an entry under `roles` overrides them
+for one role. The desk session itself is not dispatched: it starts on its agent file's setting, and
+`exd --model <alias>` or `claude --agent exec-desk:desk --model <alias>` starts it on another.
 
   python3 models.py show                 every role: its model, its effort, and what to pass when dispatching it
   python3 models.py show --role cfo      one role
+  python3 models.py show --dir <root>    another project; by default $CLAUDE_PROJECT_DIR, else the nearest
+                                         directory upwards that holds .exec/, else the current one
 
 `pass` holds the `model` and `effort` to give the Agent tool when dispatching that role, empty when the agent
 file's own setting already applies. The Agent tool takes a model alias (opus, sonnet, haiku, fable), so a full
@@ -20,7 +24,7 @@ that Claude Code would not accept or a configuration that cannot be read. Standa
 import argparse, json, os, re, sys
 
 DEFAULT = {"model": "claude-opus-5-5", "effort": "high"}
-ROLES = ("desk", "ceo", "coo", "cfo", "cto", "board", "staff")
+ROLES = ("ceo", "coo", "cfo", "cto", "board", "staff")   # the roles the desk dispatches
 ALIASES = ("opus", "sonnet", "haiku", "fable")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 FULL_ID = re.compile(r"claude-[a-z0-9.-]+")
@@ -28,6 +32,21 @@ FULL_ID = re.compile(r"claude-[a-z0-9.-]+")
 
 class Refused(ValueError):
     pass
+
+
+def project_root(start=None):
+    """$CLAUDE_PROJECT_DIR, else the nearest directory from `start` upwards that holds .exec/, else `start`."""
+    if os.environ.get("CLAUDE_PROJECT_DIR"):
+        return os.environ["CLAUDE_PROJECT_DIR"]
+    here = os.path.realpath(start or os.getcwd())
+    probe = here
+    while True:
+        if os.path.isdir(os.path.join(probe, ".exec")):
+            return probe
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return here
+        probe = parent
 
 
 def settings(project_dir):
@@ -47,7 +66,7 @@ def settings(project_dir):
 
 
 def _checked(values, where):
-    if not isinstance(values, dict) or set(values) - {"model", "effort", "roles"}:
+    if not isinstance(values, dict) or set(values) - {"model", "effort"}:
         raise Refused("%s takes only model and effort" % where)
     out = {}
     model, effort = values.get("model"), values.get("effort")
@@ -73,6 +92,9 @@ def resolve(section):
     roles = section.get("roles", {})
     if not isinstance(roles, dict):
         raise Refused("agents.roles must be an object")
+    if "desk" in roles:
+        raise Refused("agents.roles.desk: the desk session is not dispatched, so this setting would never apply; start it "
+                      "with exd --model <alias> or claude --agent exec-desk:desk --model <alias>")
     unknown = sorted(set(roles) - set(ROLES))
     if unknown:
         raise Refused("agents.roles: no such role %s; the roles are %s" % (", ".join(unknown), ", ".join(ROLES)))
@@ -89,10 +111,10 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     show = sub.add_parser("show", allow_abbrev=False)
     show.add_argument("--role", choices=ROLES)
-    show.add_argument("--dir", default=".", help="the project root (default: the current directory)")
+    show.add_argument("--dir", help="the project root (default: $CLAUDE_PROJECT_DIR, else the nearest .exec/ upwards)")
     args = parser.parse_args(argv)
     try:
-        roles = resolve(settings(args.dir))
+        roles = resolve(settings(args.dir or project_root()))
     except Refused as exc:
         print("models.py: " + str(exc), file=sys.stderr)
         return 2

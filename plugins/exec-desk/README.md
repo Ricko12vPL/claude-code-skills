@@ -46,11 +46,11 @@ From inside any session the same loop is available as commands:
     /exec-desk:routines                    # show, change and schedule the routines
     /exec-desk:run <routine id>            # run one routine now, with you present
 
-Every agent of the desk runs on Claude Opus 5.5 at high effort. To change that for the whole desk or for one role, add an `agents` section to `.exec/config.json` and check it with `models.py show`:
+Every agent of the desk runs on Claude Opus 5.5 at high effort. To change that for the agents the desk dispatches, all of them or one role, add an `agents` section to `.exec/config.json` and check it with `models.py show`:
 
     "agents": {"effort": "max", "roles": {"cfo": {"model": "sonnet", "effort": "medium"}}}
 
-A model is an alias (`opus`, `sonnet`, `haiku`, `fable`), because that is what a dispatch can carry. To run every agent on another full model ID, start Claude Code with `CLAUDE_CODE_SUBAGENT_MODEL=<id>` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`. The desk session itself follows its agent file too; `exd --model <alias>` starts it on another model for one session.
+A model is an alias (`opus`, `sonnet`, `haiku`, `fable`), because that is what a dispatch can carry. To run every agent on another full model ID, start Claude Code with `CLAUDE_CODE_SUBAGENT_MODEL=<id>` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`. The desk session itself is not dispatched, so the section does not reach it: it starts on its agent file's setting, and `exd --model <alias>` starts it on another model.
 
 ## The desk on its own
 

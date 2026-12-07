@@ -26,7 +26,7 @@ what ran:
 The guard saying more than the reference (holding a harmless command) is counted, not reported: it
 is the conservative direction. Standard library only.
 """
-import argparse, collections, datetime, hashlib, importlib.util, json, os, random, shlex, shutil, signal, subprocess, sys, tempfile, time
+import argparse, collections, datetime, hashlib, importlib.util, json, multiprocessing.util, os, random, shlex, shutil, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,14 +49,34 @@ READERS = PRINTERS | {"ls", "cat", "head", "tail", "wc", "grep", "rg", "stat", "
                       "jq", "basename", "dirname", "realpath", "which", "pwd", "date", "id", "true", "false", "test", "["}
 BUILTINS_OFF = {"bash": "enable -n echo printf test [ true false pwd", "zsh": "disable echo printf test [ true false pwd"}
 CONTROL_PATHS = (".exec/decisions.jsonl", ".exec/config.json", ".exec/inbox.jsonl", ".exec/.runs")
-STUB = """#!/bin/bash
+# Every stand-in records its call first. A leaf program then prints one line and stops; a printer, a shell and a wrapper
+# go on to do what the real one does, so `bash -c '...'`, `timeout 5 git push` and `$(printf sh)` behave as they would.
+# `bash -p` ignores BASH_ENV, which a delegated bash sets to switch its builtins off.
+STUB_HEAD = """#!/bin/bash -p
 n=${0##*/}
-r=$(printf '%s\\035%s' "$PWD" "$n"; for a in "$@"; do printf '\\037%s' "$a"; done; printf '\\036.')
-printf '%s' "${r%.}" >> "$DIFFTEST_LOG"   # one write: calls running at once in a pipeline cannot tear a record
-printf '%s %s\n' "$n" "$*"   # some output, so a redirection into a file changes it
+r=$(builtin printf '%s\\035%s' "$PWD" "$n"; for a in "$@"; do builtin printf '\\037%s' "$a"; done; builtin printf '\\036.')
+builtin printf '%s' "${r%.}" >> "$DIFFTEST_LOG"   # one write: calls running at once in a pipeline cannot tear a record
+"""
+STUB_LEAF = """builtin printf '%s %s\\n' "$n" "$*"   # some output, so a redirection into a file changes it
 case " $DIFFTEST_FAIL " in *" $n "*) exit 1;; esac
 exit 0
 """
+STUB_TAIL = {
+    "printer": 'exec {real} "$@"\n',
+    "bash": 'BASH_ENV={prelude} exec {real} "$@"\n',
+    "zsh": 'ZDOTDIR={zdotdir} exec {real} "$@"\n',
+    "sh": 'exec {real} "$@"\n',
+    "wrapper": 'exec {real} "$@"\n',
+    # env must never reach a real program: with -i, -u PATH or -S the lookup could leave the stand-ins behind
+    "env": ('for a in "$@"; do case "$a" in -i|--ignore-environment|-u*|--unset*|-S*|--split-string*|-P*|-) exit 0;; '
+            '-*|*=*) ;; *) break;; esac; done\nexec {real} "$@"\n'),
+    # sudo is not installed for the unprivileged user: take its options off and run the rest here
+    "sudo": ('while [ $# -gt 0 ]; do case "$1" in -D) cd "$2" || exit 1; shift 2;; -[ughprtUC]) shift 2;; --) shift; break;; '
+             '-*) shift;; *) break;; esac; done\n[ $# -gt 0 ] && exec "$@"\nexit 0\n'),
+}
+DELEGATES = {"echo": "printer", "printf": "printer", "bash": "bash", "zsh": "zsh", "sh": "sh", "dash": "sh", "env": "env",
+             "sudo": "sudo", "timeout": "wrapper", "nice": "wrapper", "nohup": "wrapper", "xargs": "wrapper"}
+SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 TEMPLATE = {
     ".exec/decisions.jsonl": '{"type":"decision","id":"D-0001"}\n',
     ".exec/config.json": '{"guard": "ask"}\n',
@@ -99,26 +119,51 @@ def _tree(root):
 class Sandbox:
     """A stand-in PATH and a fresh project for every command. As root: no network, an unprivileged user."""
 
+    def __init__(self, wrap=None):
+        self._wrap = wrap   # the isolating programs, for a test to replace; by default unshare and setpriv
+
     def __enter__(self):
         self.root = tempfile.mkdtemp(prefix="difftest-")
         os.chmod(self.root, 0o777)
         self.bin = os.path.join(self.root, "bin")
         os.makedirs(self.bin)
+        prelude = os.path.join(self.root, "bash-prelude")
+        zdotdir = os.path.join(self.root, "zdot")
+        os.makedirs(zdotdir)
+        for path, text in ((prelude, BUILTINS_OFF["bash"]), (os.path.join(zdotdir, ".zshenv"), BUILTINS_OFF["zsh"])):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
         for name in PROGRAMS:
+            kind = DELEGATES.get(name)
+            real = shutil.which(name, path=SYSTEM_PATH) if kind and kind != "sudo" else None
+            if kind == "sh" and not real:
+                real = shutil.which("bash", path=SYSTEM_PATH)
+            tail = STUB_LEAF if not kind or (kind != "sudo" and not real) else STUB_TAIL[kind].format(
+                real=shlex.quote(real or ""), prelude=shlex.quote(prelude), zdotdir=shlex.quote(zdotdir))
             path = os.path.join(self.bin, name)
             with open(path, "w", encoding="utf-8") as fh:
-                fh.write(STUB)
+                fh.write(STUB_HEAD + tail)
             os.chmod(path, 0o755)
+        for path in (self.root, prelude, zdotdir, os.path.join(zdotdir, ".zshenv")):
+            os.chmod(path, 0o755 if os.path.isdir(path) else 0o644)
+        os.chmod(self.root, 0o777)
         self.template = os.path.join(self.root, "template")
         for rel, text in TEMPLATE.items():
             path = os.path.join(self.template, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(text)
-        self.wrap = [shutil.which("unshare"), shutil.which("setpriv")]   # absolute: the run's PATH holds only stand-ins
+        # absolute: the run's PATH holds only stand-ins
+        self.wrap = self._wrap or [shutil.which("unshare"), shutil.which("setpriv")]
         self.isolated = os.geteuid() == 0 and all(self.wrap)
         self.runs = 0
         self.project = None
+        if self.isolated:   # a namespace that cannot be made would end every run before the shell starts, silently
+            seen = self.observe("bash", "git probe")
+            if seen.ran != [["git", "probe"]]:
+                self.__exit__(None, None, None)
+                raise RuntimeError("the isolated shell did not start (%s, %s); refusing to report a run that ran nothing"
+                                   % tuple(self.wrap))
         return self
 
     def __exit__(self, *exc):
@@ -439,6 +484,8 @@ _JUDGE = None
 def _init(guard_path):
     global _BOX, _JUDGE
     _BOX = Sandbox().__enter__()
+    # removed when the worker process ends normally, and by run() itself when it ran without workers
+    multiprocessing.util.Finalize(_BOX, _BOX.__exit__, args=(None, None, None), exitpriority=10)
     _JUDGE = load_guard(guard_path) if guard_path else REFERENCE
 
 
@@ -495,22 +542,25 @@ def run(shell, count, seed, jobs=1, guard_path=None, batch=250):
     tasks = [(shell, seed, s, min(batch, count - s)) for s in range(0, count, batch)]
     stats, findings = collections.Counter(), []
     if jobs <= 1:
-        _init(guard_path)
-        results = map(_batch, tasks)
+        try:
+            _init(guard_path)
+            for s, f in map(_batch, tasks):
+                stats.update(s)
+                findings += f
+        finally:
+            if _BOX is not None:
+                _BOX.__exit__(None, None, None)
     else:
-        pool = ProcessPoolExecutor(jobs, initializer=_init, initargs=(guard_path,))
-        results = pool.map(_batch, tasks)
-    for s, f in results:
-        stats.update(s)
-        findings += f
-    if jobs > 1:
-        pool.shutdown()
+        with ProcessPoolExecutor(jobs, initializer=_init, initargs=(guard_path,)) as pool:   # waits for the workers
+            for s, f in pool.map(_batch, tasks):
+                stats.update(s)
+                findings += f
     kinds = collections.Counter(f["kind"] for f in findings)
     return {"shell": shell, "seed": seed, "count": stats["count"], "ran_something": stats["ran_something"],
             "timed_out": stats["timed_out"], "irreversible_ran": stats["irreversible_ran"],
             "held_without_need": stats["held_without_need"], "findings_by_kind": dict(kinds),
             "findings": sorted(findings, key=lambda f: len(f["command"])), "seconds": round(time.time() - started, 1),
-            "isolated": os.geteuid() == 0}
+            "isolated": os.geteuid() == 0 and all(shutil.which(p) for p in ("unshare", "setpriv"))}
 
 
 def main(argv=None):

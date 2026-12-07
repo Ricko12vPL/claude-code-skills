@@ -182,7 +182,7 @@ class Models(unittest.TestCase):
     def test_without_settings_every_role_runs_on_the_default(self):
         code, roles, _ = self.show({"guard": "ask"})
         self.assertEqual(code, 0)
-        self.assertEqual(set(roles), {"desk", "ceo", "coo", "cfo", "cto", "board", "staff"})
+        self.assertEqual(set(roles), {"ceo", "coo", "cfo", "cto", "board", "staff"}, "the desk is not dispatched")
         for role, row in roles.items():
             self.assertEqual((row["model"], row["effort"], row["pass"]), ("claude-opus-5-5", "high", {}), role)
 
@@ -199,7 +199,8 @@ class Models(unittest.TestCase):
 
     def test_a_value_claude_code_would_not_accept_is_refused(self):
         for config in ({"agents": {"model": "gpt-5"}}, {"agents": {"effort": "extreme"}},
-                       {"agents": {"roles": {"intern": {"model": "opus"}}}}, {"agents": "opus"}):
+                       {"agents": {"roles": {"intern": {"model": "opus"}}}}, {"agents": "opus"},
+                       {"agents": {"roles": {"cfo": {"roles": {"model": "sonnet"}}}}}):
             code, _, err = self.show(config)
             self.assertEqual(code, 2, config)
             self.assertTrue(err, config)
@@ -217,4 +218,25 @@ class Models(unittest.TestCase):
             code, _, err = run("models.py", "show", "--dir", project)
             self.assertEqual(code, 2)
             self.assertIn("config.json", err)
+
+
+
+    def test_the_desk_session_is_not_set_here(self):
+        code, _, err = self.show({"agents": {"roles": {"desk": {"model": "sonnet"}}}})
+        self.assertEqual(code, 2)
+        self.assertIn("--model", err)
+
+    def test_the_project_root_is_found_from_a_subdirectory(self):
+        with tempfile.TemporaryDirectory() as project:
+            touch(project, ".exec/config.json", json.dumps({"agents": {"model": "sonnet"}}))
+            os.makedirs(os.path.join(project, "src", "deep"))
+            env = dict(os.environ)
+            env.pop("CLAUDE_PROJECT_DIR", None)
+            out = subprocess.run([sys.executable, os.path.join(S, "models.py"), "show", "--role", "cfo"],
+                                 cwd=os.path.join(project, "src", "deep"), capture_output=True, text=True, env=env)
+            self.assertEqual(json.loads(out.stdout)["cfo"]["model"], "sonnet", out.stderr)
+            env["CLAUDE_PROJECT_DIR"] = project
+            out = subprocess.run([sys.executable, os.path.join(S, "models.py"), "show", "--role", "cfo"], cwd=tempfile.gettempdir(),
+                                 capture_output=True, text=True, env=env)
+            self.assertEqual(json.loads(out.stdout)["cfo"]["model"], "sonnet", out.stderr)
 

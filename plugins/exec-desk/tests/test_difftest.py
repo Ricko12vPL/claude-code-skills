@@ -1,5 +1,5 @@
 """The differential test: the guard's reading of a command against what a real shell runs."""
-import os, random, shutil, subprocess, sys, tempfile, types, unittest
+import glob, os, random, shutil, subprocess, sys, tempfile, types, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -39,6 +39,36 @@ class Oracle(unittest.TestCase):
     def test_a_substitution_runs_and_is_recorded(self):
         for shell in SHELLS:
             self.assertIn(["vercel", "deploy", "--prod"], self.run_in(shell, "ls $(vercel deploy --prod)").ran, shell)
+
+    def test_a_shell_or_wrapper_runs_the_command_it_is_given(self):
+        for shell in SHELLS:
+            for command, inner in (("bash -c 'git pu$(printf sh) origin main'", ["git", "push", "origin", "main"]),
+                                   ("zsh -c 'git pu$(printf sh) origin main'", ["git", "push", "origin", "main"]),
+                                   ("sh -c 'git push origin main'", ["git", "push", "origin", "main"]),
+                                   ("sudo -u root git push origin main", ["git", "push", "origin", "main"]),
+                                   ("timeout 5 nice -n 1 nohup git push", ["git", "push"]),
+                                   ("echo src | xargs ls", ["ls", "src"]), ("env A=1 git push", ["git", "push"])):
+                if shutil.which(command.split()[0]) or command.split()[0] in ("sudo", "sh"):
+                    self.assertIn(inner, self.run_in(shell, command).ran, (shell, command))
+
+    def test_a_printer_prints_what_the_real_one_prints(self):
+        for shell in SHELLS:
+            seen = self.run_in(shell, "ls $(printf '%s' sr; echo -n c) $(echo -e 'x')")
+            self.assertIn(["ls", "src", "x"], seen.ran, shell)
+
+    def test_env_never_reaches_a_real_program(self):
+        for shell in SHELLS:
+            for command in ("env -i git push", "env -u PATH git push", "env -S 'git push'", "env --ignore-environment git push"):
+                seen = self.run_in(shell, command)
+                self.assertNotIn(["git", "push"], seen.ran, (shell, command))
+                self.assertEqual(seen.ran[0][0], "env", (shell, command))
+
+    def test_where_a_wrapper_changes_directory_is_recorded(self):
+        for shell in SHELLS:
+            with difftest.Sandbox() as box:
+                seen = box.observe(shell, "env -C src git status; sudo -D src git log")
+                src = os.path.join(os.path.realpath(box.project), "src")
+            self.assertEqual([w for argv, w in zip(seen.ran, seen.where) if argv[0] == "git"], [src, src], shell)
 
     def test_the_directory_each_call_ran_in_is_recorded(self):
         for shell in SHELLS:
@@ -169,16 +199,29 @@ class Generator(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def leftovers(self):
+        return set(glob.glob(os.path.join(tempfile.gettempdir(), "difftest-*")))
+
+    def test_every_sandbox_a_run_opens_is_removed(self):
+        for jobs in (1, 2):
+            before = self.leftovers()
+            difftest.run(SHELLS[0], count=20, seed="cleanup", jobs=jobs, batch=10)
+            self.assertEqual(self.leftovers() - before, set(), jobs)
+
+    @unittest.skipUnless(os.geteuid() == 0 and shutil.which("unshare") and shutil.which("setpriv"),
+                         "the shell is isolated only when the test runs as root")
+    def test_a_sandbox_whose_isolation_does_not_start_refuses_to_run(self):
+        before = self.leftovers()
+        with self.assertRaises(RuntimeError):
+            difftest.Sandbox(wrap=[shutil.which("false"), shutil.which("false")]).__enter__()
+        self.assertEqual(self.leftovers() - before, set())
+
     def test_a_short_fixed_run_finds_nothing(self):
         for shell in SHELLS:
             summary = difftest.run(shell, count=150, seed=20261207, jobs=1)
             self.assertEqual(summary["findings"], [], shell)
             self.assertEqual(summary["count"], 150)
             self.assertGreater(summary["ran_something"], 100)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class FoundByTheDifferentialTest(unittest.TestCase):
@@ -266,3 +309,27 @@ class FoundByTheDifferentialTest(unittest.TestCase):
                         "python3 %s list # \\\ngit push origin main" % script.replace("decisions", "dec''isions")):
             self.assertIn("push-main", guard.classify("Bash", {"command": command}, ()), repr(command))
 
+    def test_text_in_a_comment_cannot_swallow_the_next_line(self):
+        script = os.path.join(ROOT, "skills", "exec-desk", "scripts", "decisions.py")
+        for command in ("python3 %s list # $'\nrm -rf victim # '" % script, "python3 %s list # '\nrm -rf victim # '" % script,
+                        'ls # "\nrm -rf victim # "'):
+            self.assertIn("delete-data", guard.classify("Bash", {"command": command}, ()), repr(command))
+
+    def test_the_value_a_wrapper_option_takes_is_still_a_path(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec", ".runs"))
+            open(os.path.join(project, ".exec", ".runs", "s1.json"), "w").close()
+            for command in ("env -C .exec/.r* rm s1.json", "sudo -D .exec/.r* rm s1.json"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
+
+    def test_a_long_command_read_loosely_is_checked_quickly(self):
+        import time
+        command = "echo $'x' " + "a " * 20000
+        with tempfile.TemporaryDirectory() as project:
+            start = time.monotonic()
+            guard.control_reason("Bash", {"command": command}, project, project)
+            self.assertLess(time.monotonic() - start, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
