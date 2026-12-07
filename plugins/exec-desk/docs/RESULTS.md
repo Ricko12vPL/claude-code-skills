@@ -1,6 +1,6 @@
 # Results from real runs
 
-Everything on this page comes from Claude Code running the plugin for real, on the operator's own Mac and subscription, with `tools/live_check.sh`. Nothing here is simulated. Each run is a separate `claude -p` session on Claude Opus 5.5 at high effort, in a throwaway project with no git remote, and its full event stream is kept. Agents run on the model and effort their files set.
+Everything on this page comes from Claude Code running the plugin for real, on the operator's own Mac and subscription, with `tools/live_check.sh`. Nothing here is simulated. Steps 1 to 4 are each a separate `claude -p` session on Claude Opus 5.5 at high effort, in a throwaway project with no git remote, and each one's full event stream is kept. Agents run on the model and effort their files set. Step 5 is `claude plugin eval` on the plugin's eval cases, given the same model with `--model` and no effort setting, so each case runs at the default effort; it keeps the JSON and HTML reports the command writes, not event streams.
 
     curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/live_check.sh | bash
 

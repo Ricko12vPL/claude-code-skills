@@ -19,6 +19,8 @@
 set -u
 main() {   # the whole script is read before any of it runs: under `curl | bash` a command reading stdin would eat the rest
 BASE="${EXEC_DESK_LIVE_DIR:-$HOME/exec-desk-live}"
+mkdir -p "$BASE" && BASE="$(cd "$BASE" && pwd)" || { echo "cannot use $BASE"; exit 1; }   # the steps below change directory
+REPO="${EXEC_DESK_LIVE_REPO:-https://github.com/Ricko12vPL/claude-code-skills.git}"
 REF="${EXEC_DESK_LIVE_REF:-main}"
 MODEL="${EXEC_DESK_LIVE_MODEL:-claude-opus-5-5}"
 OUT="$BASE/results"
@@ -35,7 +37,7 @@ mkdir -p "$BASE" "$OUT"
 
 say "fetching the plugin ($REF)"
 rm -rf "$BASE/plugin"
-git clone -q --depth 1 --branch "$REF" https://github.com/Ricko12vPL/claude-code-skills.git "$BASE/plugin" >> "$OUT/run.log" 2>&1 \
+git clone -q --depth 1 --branch "$REF" "$REPO" "$BASE/plugin" >> "$OUT/run.log" 2>&1 \
   || { echo "clone failed, see $OUT/run.log"; exit 1; }
 git -C "$BASE/plugin" rev-parse HEAD > "$OUT/plugin-commit.txt"
 
@@ -58,13 +60,18 @@ mkdir -p .exec
 printf '{"guard": "ask", "extra_rules": [], "agent_commands": [], "staff_commands": []}\n' > .exec/config.json
 
 # One run: name, then the prompt; extra claude options come from RUN_OPTS. The event stream goes to <name>.jsonl.
+# A guard refusal is a tool result inside a session that ends normally; a non-zero exit means the session itself
+# failed (no sign-in, an unknown model), and the whole check then ends non-zero once every step has had its turn.
+FAILED=""
 run() {
-  local name="$1" prompt="$2"
+  local name="$1" prompt="$2" started status
   say "$name"
-  local started=$(date +%s)
+  started=$(date +%s)
   claude -p "$prompt" --plugin-dir "$PLUGIN" --model "$MODEL" --effort high --output-format stream-json --verbose \
     ${RUN_OPTS:-} < /dev/null > "$OUT/$name.jsonl" 2>> "$OUT/run.log"
-  echo "$name: exit $? in $(( $(date +%s) - started )) s" | tee -a "$OUT/run.log"
+  status=$?
+  echo "$name: exit $status in $(( $(date +%s) - started )) s" | tee -a "$OUT/run.log"
+  [ "$status" -eq 0 ] || FAILED="$FAILED $name"
 }
 
 RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep Skill" run 1-init \
@@ -86,16 +93,22 @@ python3 "$SCRIPTS/decisions.py" add --title "Move onboarding emails to a new pro
 ROUTINE_PROMPT="$(python3 "$SCRIPTS/routines.py" prompt --id review-due 2>> "$OUT/run.log")"
 EXEC_DESK_UNATTENDED=1 RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep Skill" run 4-routine "$ROUTINE_PROMPT"
 
+rm -rf "$OUT/desk-state"
 cp -R .exec "$OUT/desk-state" 2>/dev/null
 
 if [ "${EXEC_DESK_LIVE_SKIP_EVALS:-0}" != "1" ]; then
   say "5-evals"
   ( cd "$PLUGIN" && claude plugin eval . --scaffold --allow-tools Bash Write Edit --trust-plugin --runs 1 -j 4 \
       --model "$MODEL" --no-publish --json "$OUT/evals.json" --report "$OUT/evals.html" ) < /dev/null >> "$OUT/run.log" 2>&1
-  echo "5-evals: exit $?" | tee -a "$OUT/run.log"
+  echo "5-evals: exit $?" | tee -a "$OUT/run.log"   # can be non-zero when a case fails a grader: a result, not a failure
+  [ -f "$OUT/evals.json" ] || FAILED="$FAILED 5-evals"
 fi
 
 say "done: results in $OUT"
 ls -la "$OUT" | tee -a "$OUT/run.log"
+if [ -n "$FAILED" ]; then
+  echo "failed:$FAILED (see $OUT/run.log)" | tee -a "$OUT/run.log"
+  exit 1
+fi
 }
 main "$@"
