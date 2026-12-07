@@ -1,94 +1,120 @@
-# Claude Code Skills: quant finance, Python, software engineering, ML
+# Claude Code Skills and Exec Desk
 
-Dziesięć Skills dla Claude (Claude Code, claude.ai, API) w formacie
-[Agent Skills](https://agentskills.io/specification). Każdy Skill to folder
-w `skills/` z plikiem `SKILL.md`, a część ma też `references/` i `scripts/`.
+Two Claude Code plugins in one marketplace:
+
+- **`quant-skills`**: ten Skills for quantitative finance, AI engineering, Python, software engineering and machine learning, in the [Agent Skills](https://agentskills.io/specification) format. They also work on claude.ai and through the API.
+- **`exec-desk`**: an executive desk that runs beside your working session. A coordinator, four role agents and an independent board examine a decision, a guard holds irreversible actions until a logged decision covers them, and every decision is scored on how it turned out.
 
 ## Skills
 
-| Skill | Kiedy Claude po niego sięga | Zawartość |
+Each Skill is a folder in `skills/` with a `SKILL.md`; some also have `references/` and `scripts/`.
+
+| Skill | Claude reaches for it when | What is inside |
 |---|---|---|
-| `hedge-fund-blueprint` | budowa lub przegląd całej platformy funduszu systematycznego; pytania "co budować najpierw" i "czy to jest gotowe" | mapa czterech warstw, build sheet z bramkami "done when", cykl życia transakcji, trzy równania, 4 pliki referencyjne, 9 przetestowanych skryptów |
-| `quantitative-finance` | jeden problem quant: backtest, sygnał, statystyka szeregów, portfel, ryzyko, koszty, market making, opcje, filtry i reżimy; wybór biblioteki open source; plan nauki | pięć pytań przed zaufaniem wynikowi, konwencje, wzory, 7 plików z działającym kodem, plany czytania dla 30 celów (półka hft.md), mapa około 195 projektów open source (quantleak) |
-| `ai-engineering` | budowa i ocena aplikacji na LLM (prompty, RAG, agenci, ewaluacja, finetuning, koszt i latencja), wyjaśnianie działania modeli, plan nauki AI dla inżyniera | kwintesencja AI Foundations Roadmap (learn.aiforswes.com) i jej 12 źródeł: drabina adaptacji, ewaluacja, 4 pliki referencyjne, kalkulator KV cache i roofline |
-| `senior-quantitative-developer` | infrastruktura tradingowa, latencja, odporność, gotowość produkcyjna | workflow pomiaru, reguły hot path, szablon raportu zmiany |
-| `senior-quantitative-researcher` | badanie i walidacja sygnału na poziomie instytucjonalnym | pre-rejestracja, pipeline, kryteria dowodu, szablon raportu badawczego |
-| `senior-systematic-trader` | prowadzenie strategii na żywo: TCA, canary, incydenty, uzgodnienia | rutyna dzienna, czytanie TCA, change request, playbook incydentów |
-| `senior-quantitative-trader` | decyzje na poziomie portfela: alokacja ryzyka, sizing, hedging, drawdown | zasady alokacji, reguły drawdown, szablon przeglądu okresowego |
-| `python-programming` | pisanie, przegląd i debugowanie kodu Python | domyślne wybory dla Python 3.11+, typy, błędy, async, testy, pułapki, 2 pliki referencyjne |
-| `software-engineering` | projektowanie systemów, ADR, code review, API, migracje | proces projektowy, wybór architektury, niezawodność, przegląd kodu, 3 pliki referencyjne |
-| `machine-learning` | trenowanie, ewaluacja, debugowanie i wdrażanie modeli | podział danych, metryki, wybór modelu, checklista wycieków, 3 pliki referencyjne |
+| `hedge-fund-blueprint` | building or reviewing a whole systematic fund platform; "what do I build first" and "is this done" | a map of four layers, a build sheet with "done when" gates, the life of a trade, three equations, 4 reference files, 9 tested scripts |
+| `quantitative-finance` | one quant problem: a backtest, a signal, time-series statistics, a portfolio, risk, costs, market making, options, filters and regimes; choosing an open-source library; a study plan | five questions to ask before trusting a result, conventions, formulas, 7 files of working code, reading plans for 30 goals, a map of about 195 open-source projects |
+| `ai-engineering` | building and evaluating LLM applications (prompts, RAG, agents, evaluation, fine-tuning, cost and latency), explaining how models work, an AI study plan for an engineer | the adaptation ladder, evaluation, 4 reference files, a KV cache and roofline calculator |
+| `senior-quantitative-developer` | trading infrastructure, latency, resilience, production readiness | a measurement workflow, hot-path rules, a change report template |
+| `senior-quantitative-researcher` | researching and validating a signal to an institutional standard | pre-registration, pipeline, standards of evidence, a research report template |
+| `senior-systematic-trader` | running a live strategy: TCA, canaries, incidents, reconciliation | a daily routine, reading TCA, change requests, an incident playbook |
+| `senior-quantitative-trader` | portfolio-level decisions: risk allocation, sizing, hedging, drawdown | allocation principles, drawdown rules, a periodic review template |
+| `python-programming` | writing, reviewing and debugging Python | defaults for Python 3.11+, types, errors, async, tests, pitfalls, 2 reference files |
+| `software-engineering` | system design, ADRs, code review, APIs, migrations | a design process, choosing an architecture, reliability, code review, 3 reference files |
+| `machine-learning` | training, evaluating, debugging and deploying models | data splits, metrics, model choice, a leakage checklist, 3 reference files |
 
-## Hedge Fund Blueprint
+### Hedge Fund Blueprint
 
-Nowy Skill opisuje fundusz ilościowy jako jedną pętlę: dane, research,
-produkcja, operacje i z powrotem do researchu. Prowadzi przez sześć buildów
-w kolejności zależności. Każdy build ma bramkę, czyli funkcję zwracającą linie
-PASS/FAIL na Twoich danych.
+This Skill describes a quantitative fund as one loop: data, research, production, operations, and back to research. It leads through six builds in dependency order. Each build has a gate, a function that prints PASS or FAIL lines on your data.
 
-| # | Build | Zacznij od | Gotowe, gdy |
+| # | Build | Start with | Done when |
 |---|---|---|---|
-| 01 | Data store | Parquet, DuckDB | dowolny przeszły dzień odtwarza się dokładnie, razem z universum |
-| 02 | Backtester | Python, Polars | te same surowe dane dają ten sam wynik, za każdym razem |
-| 03 | Risk model | PCA lub czynniki stylu | prognozowana zmienność śledzi zrealizowaną |
-| 04 | Signals | ridge, gradient boosting | przewaga przeżywa koszty na danych, których model nie widział |
-| 05 | Optimizer | cvxpy | ryzyko i obrót mieszczą się w limitach |
-| 06 | Execution | API brokera, konto paper | wypełnienia paper zgadzają się z kosztami z backtestu |
+| 01 | Data store | Parquet, DuckDB | any past day replays exactly, universe included |
+| 02 | Backtester | Python, Polars | the same raw data gives the same result, every time |
+| 03 | Risk model | PCA or style factors | forecast volatility tracks realised volatility |
+| 04 | Signals | ridge, gradient boosting | the edge survives costs on data the model has not seen |
+| 05 | Optimizer | cvxpy | risk and turnover stay inside their limits |
+| 06 | Execution | broker API, paper account | paper fills agree with the costs in the backtest |
 
-Demo wszystkich bramek na syntetycznym rynku (około 20 sekund):
+Run every gate on a synthetic market (about 20 seconds):
 
 ```bash
 pip install numpy pandas cvxpy
 python skills/hedge-fund-blueprint/scripts/run_gates.py
 ```
 
-Demo potwierdza, że kod referencyjny działa. O prawdziwym funduszu nie mówi nic:
-build jest gotowy dopiero wtedy, gdy jego bramka przechodzi na realnych danych.
-Skill to plan inżynierski, a nie porada inwestycyjna.
+The demo shows that the reference code works. It says nothing about a real fund: a build is done only when its gate passes on real data. The Skill is an engineering plan, not investment advice.
 
-## Instalacja
+### Install the Skills
 
-Jako plugin Claude Code (wszystkie Skills naraz, z aktualizacjami):
+As a Claude Code plugin (all Skills at once, with updates):
 
 ```
 /plugin install quant-skills --marketplace Ricko12vPL/claude-code-skills
 ```
 
-Albo przez skopiowanie folderów:
+Or by copying the folders:
 
 ```bash
 git clone https://github.com/Ricko12vPL/claude-code-skills
-mkdir -p ~/.claude/skills && cp -r claude-code-skills/skills/* ~/.claude/skills/   # wszystkie projekty
-# lub tylko bieżący projekt:
+mkdir -p ~/.claude/skills && cp -r claude-code-skills/skills/* ~/.claude/skills/   # every project
+# or only the current project:
 # mkdir -p .claude/skills && cp -r claude-code-skills/skills/* .claude/skills/
 ```
 
-Szczegóły, claude.ai i rozwiązywanie problemów: [INSTALLATION.md](INSTALLATION.md).
+Details, claude.ai and troubleshooting: [INSTALLATION.md](INSTALLATION.md) (in Polish).
 
-## Użycie
+### Use the Skills
 
-Skills uruchamiają się same na podstawie opisu. Wystarczy opisać zadanie:
+Skills load on their own from their descriptions. Describe the task:
 
-| Prośba | Skill |
+| Request | Skill |
 |---|---|
-| "Chcę zbudować mały fundusz systematyczny, od czego zacząć?" | `hedge-fund-blueprint` |
-| "Mój backtest pokazuje Sharpe 4, czy to realne?" | `quantitative-finance` |
-| "Zredukuj P99 latencji feed handlera" | `senior-quantitative-developer` |
-| "Zwaliduj ten sygnał momentum walk-forward z kosztami" | `senior-quantitative-researcher` |
-| "Slippage wzrósł, zrób raport TCA" | `senior-systematic-trader` |
-| "Jesteśmy w drawdownie, ciąć pozycję czy trzymać?" | `senior-quantitative-trader` |
-| "Dodaj type hints i testy do tego modułu" | `python-programming` |
-| "Zrób review tego PR" | `software-engineering` |
-| "Model świetny na walidacji, słaby na produkcji" | `machine-learning` |
-| "RAG czy finetuning? Jak to ocenić?" | `ai-engineering` |
-| "Co przeczytać, żeby zbudować bota market-making?" | `quantitative-finance` |
+| "I want to build a small systematic fund. Where do I start?" | `hedge-fund-blueprint` |
+| "My backtest shows a Sharpe of 4. Is that real?" | `quantitative-finance` |
+| "Cut the P99 latency of the feed handler" | `senior-quantitative-developer` |
+| "Validate this momentum signal walk-forward, with costs" | `senior-quantitative-researcher` |
+| "Slippage went up. Write a TCA report" | `senior-systematic-trader` |
+| "We are in a drawdown. Cut the position or hold?" | `senior-quantitative-trader` |
+| "Add type hints and tests to this module" | `python-programming` |
+| "Review this pull request" | `software-engineering` |
+| "The model is great in validation and poor in production" | `machine-learning` |
+| "RAG or fine-tuning? How do I evaluate it?" | `ai-engineering` |
+| "What should I read to build a market-making bot?" | `quantitative-finance` |
 
-Skill można też wywołać wprost, na przykład `/hedge-fund-blueprint`
-(po instalacji pluginem: `/quant-skills:hedge-fund-blueprint`).
-Więcej przykładów: [EXAMPLES.md](EXAMPLES.md), [PROMPTS.md](PROMPTS.md),
-[PROMPTS_PL.md](PROMPTS_PL.md).
+A Skill can also be called by name, for example `/hedge-fund-blueprint` (after a plugin install: `/quant-skills:hedge-fund-blueprint`). More examples: [EXAMPLES.md](EXAMPLES.md) (in Polish), [PROMPTS.md](PROMPTS.md), [PROMPTS_PL.md](PROMPTS_PL.md).
 
-## Struktura repozytorium
+## Exec Desk
+
+An executive desk for any project. It runs in its own terminal beside the session where you build the product. A coordinator takes your question, four role agents (CEO, COO, CFO, CTO) write independent position memos, an independent board challenges them, and you decide. Every decision goes into a log with an owner, an expected outcome and a review date, so the desk and each role can be scored later on how things turned out. The desk adapts to the project it is enabled in.
+
+Install it into one project, from that project's directory:
+
+```bash
+claude plugin marketplace add Ricko12vPL/claude-code-skills
+claude plugin install exec-desk@ricko12vpl-skills --scope local
+```
+
+Then, once, in a Claude Code session in that project:
+
+```
+/exec-desk:init      # profile the project and confirm it; creates .exec/
+/exec-desk:setup     # install the three-letter launcher, exd
+```
+
+From then on, open a second terminal in the project and type `exd`.
+
+What it does beyond giving advice:
+
+- **Holds irreversible actions.** In a project with a `.exec/` directory, a production deploy, a push to main, a migration or a recursive delete is held in every session until an open decision in the log covers it. Recording such an authorisation always asks you first.
+- **Confines its own agents.** The desk's agents advise. Their file tools write only under `.exec/`, and their shell runs only the desk's scripts and read-only commands. A hook enforces this, not a prompt.
+- **Checks its own output.** Every memo must keep a fixed format with a confidence and a source on each reason; a memo that breaks it is sent back once.
+- **Keeps score.** The decision log is append-only and hash-chained. When you close a decision with its outcome, the log computes a Brier score for the log and for each role.
+
+What it is not: a hosted, always-on agent. It runs on your machine, only while a Claude Code session is open, and it has no computer or accounts of its own. It needs `python3` (3.9 or newer) on the PATH.
+
+Details: [plugins/exec-desk/README.md](plugins/exec-desk/README.md). Design: [plugins/exec-desk/docs/ARCHITECTURE.md](plugins/exec-desk/docs/ARCHITECTURE.md). Threat model: [plugins/exec-desk/SECURITY.md](plugins/exec-desk/SECURITY.md). Exec Desk is released under the MIT licence.
+
+## Repository layout
 
 ```
 skills/
@@ -102,51 +128,25 @@ skills/
   python-programming/       SKILL.md, references/
   software-engineering/     SKILL.md, references/
   machine-learning/         SKILL.md, references/
-plugins/exec-desk/          osobny plugin: Exec Desk (agenci, hooki, dziennik decyzji)
-scripts/validate_skills.py  walidator formatu
-.claude-plugin/             manifest pluginu i marketplace
+plugins/exec-desk/          the Exec Desk plugin: agents, commands, hooks, scripts, evals, tests
+scripts/validate_skills.py  format validator for the Skills
+.claude-plugin/             plugin manifest and marketplace
 ```
 
-`SKILL.md` jest krótki (około 90 do 180 linii) i mówi, jak pracować. Kod i szczegóły
-leżą w `references/` i ładują się tylko wtedy, gdy są potrzebne.
+A `SKILL.md` is short (about 90 to 180 lines) and says how to work. Code and detail live in `references/` and load only when needed.
 
-## Exec Desk: biurko zarządu obok głównej sesji
-
-Drugi, niezależny plugin w tym repozytorium. Działa w osobnym terminalu obok sesji,
-w której powstaje kod: koordynator przyjmuje pytanie, cztery role (CEO, COO, CFO, CTO)
-piszą niezależne stanowiska, niezależny Board je podważa, a decyzję podejmuje człowiek.
-Każda decyzja trafia do dziennika z właścicielem, oczekiwanym wynikiem i datą przeglądu,
-więc po czasie da się policzyć, jak trafne były rady. Plugin sam dopasowuje się do
-projektu, w którym go włączysz.
-
-Instalacja tylko w jednym projekcie (w katalogu tego projektu):
-
-```bash
-claude plugin marketplace add Ricko12vPL/claude-code-skills
-claude plugin install exec-desk@ricko12vpl-skills --scope local
-```
-
-Potem raz w sesji Claude Code: `/exec-desk:init` (profil projektu) i `/exec-desk:setup`
-(komenda `exd`). Od tej chwili w drugim terminalu wystarczy wpisać `exd`.
-
-Szczegóły: [plugins/exec-desk/README.md](plugins/exec-desk/README.md),
-architektura: [plugins/exec-desk/docs/ARCHITECTURE.md](plugins/exec-desk/docs/ARCHITECTURE.md).
-Licencja MIT.
-
-## Weryfikacja
+## Verification
 
 ```bash
 pip install pyyaml
-python scripts/validate_skills.py
+python scripts/validate_skills.py          # the Skills: format, links, script syntax, no emoji
+make -C plugins/exec-desk test             # Exec Desk: unit tests, generated agents in sync
 ```
 
-Walidator sprawdza frontmatter, zgodność nazwy z folderem, limity długości,
-istnienie plików, do których odsyła `SKILL.md`, składnię skryptów i brak emoji.
-To samo uruchamia CI przy każdym pull requeście. Co zostało sprawdzone, a co
-nie: [VERIFICATION.md](VERIFICATION.md).
+The validator checks frontmatter, that each name matches its folder, length limits, that every file a `SKILL.md` points to exists, script syntax, and the absence of emoji. CI runs both commands on every pull request. What has been checked and what has not: [VERIFICATION.md](VERIFICATION.md) (in Polish) for the Skills, and the "Limits worth knowing" section of the Exec Desk architecture notes.
 
-## Dokumentacja Skills
+## Further reading
 
-- [Agent Skills: specyfikacja](https://agentskills.io/specification)
-- [Skills w Claude Code](https://code.claude.com/docs/en/skills)
-- [Pluginy i marketplace](https://code.claude.com/docs/en/plugin-marketplaces)
+- [Agent Skills specification](https://agentskills.io/specification)
+- [Skills in Claude Code](https://code.claude.com/docs/en/skills)
+- [Plugins and marketplaces](https://code.claude.com/docs/en/plugin-marketplaces)
