@@ -212,10 +212,27 @@ class Run(unittest.TestCase):
             self.assertEqual(self.leftovers() - before, set(), jobs)
 
     def test_sandboxes_are_removed_when_a_worker_fails_to_start(self):
-        before = self.leftovers()
-        with self.assertRaises(Exception):
-            difftest.run(SHELLS[0], count=20, seed="cleanup", jobs=2, batch=10, guard_path="/nonexistent/guard.py")
-        self.assertEqual(self.leftovers() - before, set())
+        """Both workers make their sandbox; then one fails loading its guard and the pool terminates the other."""
+        from concurrent.futures.process import BrokenProcessPool
+        with tempfile.TemporaryDirectory() as barrier, tempfile.TemporaryDirectory() as old:
+            path = os.path.join(old, "guard.py")
+            with open(path, "w") as fh:
+                fh.write("import os, time\n"
+                         "d = os.environ['DIFFTEST_BARRIER']\n"
+                         "open(os.path.join(d, str(os.getpid())), 'w').close()\n"
+                         "while len(os.listdir(d)) < 2:\n    time.sleep(0.05)\n"
+                         "if min(os.listdir(d), key=int) == str(os.getpid()):\n"
+                         "    raise RuntimeError('this guard fails to load')\n"
+                         "time.sleep(30)\n")
+            before = self.leftovers()
+            os.environ["DIFFTEST_BARRIER"] = barrier
+            try:
+                with self.assertRaises(BrokenProcessPool):
+                    difftest.run(SHELLS[0], count=20, seed="cleanup", jobs=2, batch=10, guard_path=path)
+            finally:
+                del os.environ["DIFFTEST_BARRIER"]
+            self.assertEqual(len(os.listdir(barrier)), 2, "both workers made a sandbox before one failed")
+            self.assertEqual(self.leftovers() - before, set())
 
     @unittest.skipUnless(os.geteuid() == 0 and shutil.which("unshare") and shutil.which("setpriv"),
                          "the shell is isolated only when the test runs as root")
