@@ -1,11 +1,20 @@
 {
   "name": "quant-skills",
-  "version": "3.0.0",
-  "description": "Nine skills for quantitative finance and engineering work: a hedge fund platform blueprint with build gates, quantitative finance methods, four senior quant role playbooks, Python, software engineering and machine learning.",
+  "version": "3.1.0",
+  "description": "Ten skills for quantitative finance and engineering work: a hedge fund platform blueprint with build gates, quantitative finance methods, four senior quant role playbooks, AI engineering, Python, software engineering and machine learning.",
   "author": {
     "name": "Kacper Saks",
     "url": "https://github.com/Ricko12vPL"
   },
   "repository": "https://github.com/Ricko12vPL/claude-code-skills",
-  "keywords": ["quantitative-finance", "hedge-fund", "trading", "python", "machine-learning", "software-engineering"]
+  "keywords": [
+    "ai-engineering",
+    "hedge-fund",
+    "llm",
+    "machine-learning",
+    "python",
+    "quantitative-finance",
+    "software-engineering",
+    "trading"
+  ]
 }

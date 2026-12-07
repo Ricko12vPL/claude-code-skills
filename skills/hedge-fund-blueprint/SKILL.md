@@ -172,6 +172,10 @@ turnover limits still hold after scaling.
 | `references/production.md` | signal blend, risk model estimation, optimizer details, risk checks, execution |
 | `references/operations.md` | trade lifecycle, event log, reconciliation, attribution, fund administrator, daily schedule |
 
+For libraries that can stand in for a build while you wire the loop, and for
+free books on each concept, see the `quantitative-finance` skill (its open-source
+stack and reading-plan references).
+
 ## Scope
 
 This is an engineering blueprint. Trade on paper until every gate passes on real
