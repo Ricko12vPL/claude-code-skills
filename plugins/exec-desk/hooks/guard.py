@@ -117,9 +117,9 @@ def classify(tool_name, tool_input, extra_rules=(), cwd=None, project_dir=None):
         if len(command) > SCAN_LIMIT:
             kinds.append("other")   # too long to scan: treat as irreversible rather than wave it through
         else:
-            text = shell_text(command, cwd, project_dir)   # the words as the shell sees them; a desk script's arguments are not commands
+            seen = texts(command, cwd, project_dir)   # the words as the shell sees them; a desk script's arguments are not commands
             for kind, pattern in RULES:
-                if kind not in kinds and pattern.search(text):
+                if kind not in kinds and any(pattern.search(text) for text in seen):
                     kinds.append(kind)
     for rule in extra_rules or ():
         if not isinstance(rule, dict) or rule.get("kind") not in decisions.KINDS or not isinstance(rule.get("tool"), str):
@@ -349,14 +349,95 @@ def shell_text(command, cwd=None, project_dir=None):
     return " ; ".join(parts + parsed[1])
 
 
-def reaches_control(command, cwd, project_dir):
-    """Does a path in this command, wildcards and `cd` included, land on the run markers or the inbox, or move the desk away?"""
+KEYWORDS = {"{", "}", "!", "if", "then", "else", "elif", "do", "while", "until", "time"}
+WRAPPERS = {"sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}, "doas": {"-u", "-C"}, "env": {"-u", "-C", "-S"},
+            "nice": {"-n"}, "timeout": {"-s", "-k", "--signal", "--kill-after"}, "stdbuf": {"-i", "-o", "-e"},
+            "xargs": {"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a"}, "exec": {"-a"}, "nohup": set(), "setsid": set(),
+            "command": set(), "builtin": set(), "unbuffer": set()}   # programs that run the program named after them
+LEADING_VALUES = {"timeout": 1}   # timeout 5 git push: the duration comes before the program
+
+
+def program(words):
+    """The words from the program that runs on: shell keywords, assignments and wrappers (sudo, env, timeout 5) skipped."""
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if word in KEYWORDS or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", word):
+            i += 1
+        elif word in WRAPPERS:
+            i += 1
+            while i < len(words) and words[i].startswith("-") and words[i] != "-":
+                if words[i] == "--":
+                    i += 1
+                    break
+                i += 2 if words[i] in WRAPPERS[word] else 1
+            i += LEADING_VALUES.get(word, 0)
+        else:
+            return words[i:]
+    return []
+
+
+def flatten(text, sep=" "):
+    """The text read loosely: quotes and escapes taken out, substitutions opened up.
+
+    Patterns run on this as well as on the text itself. Where the guard could not take a command apart, or where
+    code sits inside an argument (eval, sh -c), a quoted or escaped word is still the word the shell runs:
+    `"kubectl" delete`, `r\\m -rf`, `$'mv' .exec`. Reads some text as code that is not; never the reverse.
+    """
+    out = re.sub(r"\$(?=['\"])", "", text)
+    out = re.sub(r"\\(.)", r"\1", out, flags=re.S)
+    out = out.replace("'", "").replace('"', "")
+    return re.sub(r"\$\(|[`(){}]", sep, out)
+
+
+def texts(command, cwd=None, project_dir=None):
+    """What patterns are matched against: the words as the shell sees them, and the same read loosely."""
+    text = shell_text(command, cwd, project_dir)
+    return [text, flatten(text)]
+
+
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+
+
+def handed_code(words):
+    """The code a call hands to a shell: ('eval', body) runs in this shell, ('shell', body) in a new one.
+
+    For `sh -c` the words after the code are read with it: they are its $0, $1 ... (`sh -c 'mv "$1" x' sh .exec`),
+    and a command read loosely has its code split into words.
+    """
+    if not words:
+        return None
+    if words[0] == "eval" and len(words) > 1:
+        return "eval", " ".join(words[1:])
+    if os.path.basename(words[0]) in SHELLS:
+        for i, word in enumerate(words[1:-1], 1):
+            if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word):
+                return "shell", " ".join(words[i + 1:])
+    return None
+
+
+def reaches_control(command, cwd, project_dir, places=None, depth=0):
+    """Does a path in this command, wildcards and `cd` included, land on the run markers or the inbox, or move the desk away?
+
+    Code handed to eval or to `sh -c` is read the same way: eval in the same shell, so a `cd` inside it carries on.
+    """
     desk = os.path.realpath(os.path.join(project_dir, ".exec"))
     runs, inbox = os.path.join(desk, ".runs") + os.sep, os.path.join(desk, "inbox.jsonl")
+    control = {os.path.join(desk, "decisions.jsonl"), os.path.join(desk, "config.json")}
+    if depth > 8:
+        return "it nests code inside code too deeply to follow"
     parsed = segments_of(command, cwd, project_dir)
     if not parsed:
-        try:
-            parsed = ([(_tokens(command), None)], [])   # could not be taken apart: every word is looked at as a path
+        try:   # could not be taken apart: read loosely, split wherever a command could end, every word looked at as a path
+            parsed, current = ([], []), []
+            for token in _tokens(flatten(command, " ; ").replace("\n", " ; ")) + [";"]:
+                if token and set(token) <= set("();<>|&"):
+                    if current:
+                        parsed[0].append((current, None))
+                        parsed[1].extend(current)
+                    current = []
+                else:
+                    current.append(token)
         except (ValueError, TypeError):
             return None
 
@@ -366,22 +447,29 @@ def reaches_control(command, cwd, project_dir):
                 return "it touches the markers that tell the guard a routine run is unattended"
             if path == inbox:
                 return "it touches the inbox directly instead of through inbox.py"
+            if path in control:
+                return "it touches the guard's configuration or the decision log directly"
             if mover and path == desk:
                 return "it moves or removes the desk's directory, which would switch the guard off"
         return None
 
-    places = [cwd]   # every directory the shell is in at some point of the command
+    places = places if places is not None else [cwd]   # every directory the shell is in at some point of the command
     for words, name in parsed[0]:
         if name:   # a desk script: only the files it is pointed at are paths
             paths, mover = [v for o, v in path_values(words) if not own_file(name, o, v, cwd, project_dir)], False
         else:
-            while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
-                words = words[1:]
+            words = program(words)
             if not words:
                 continue
             paths, mover = words[1:], words[0] in MOVERS
         for word in paths:
             why = reached(word, places[-1], mover)
+            if why:
+                return why
+        handed = None if name else handed_code(words)
+        if handed:
+            kind, body = handed
+            why = reaches_control(body, places[-1], project_dir, places if kind == "eval" else list(places), depth + 1)
             if why:
                 return why
         if not name and words[0] == "cd" and len(words) > 1:
@@ -530,15 +618,16 @@ def control_reason(tool, tool_input, cwd, project_dir):
         return None
     if tool == "Bash" and isinstance(tool_input.get("command"), str):
         command = tool_input["command"]
-        text = shell_text(command, cwd, project_dir)   # a command quoted in an inbox item is not a command that runs
-        if AUTHORISES.search(text):
+        seen = texts(command, cwd, project_dir)   # a command quoted in an inbox item is not a command that runs
+        hit = lambda pattern: any(pattern.search(text) for text in seen)
+        if hit(AUTHORISES):
             return "it records a decision that authorises irreversible actions"
         in_desk = (resolve(".", cwd) + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec")) + os.sep)
-        if CONTROL_FILE.search(text) or (in_desk and CONTROL_NAME.search(text)):
+        if hit(CONTROL_FILE) or (in_desk and hit(CONTROL_NAME)):
             return "it touches the guard's configuration or the decision log directly"
-        if INBOX_FILE.search(text):
+        if hit(INBOX_FILE):
             return "it touches the inbox directly instead of through inbox.py"
-        if RUN_MARKERS.search(text):
+        if hit(RUN_MARKERS):
             return "it touches the markers that tell the guard a routine run is unattended"
         reached = reaches_control(command, cwd, project_dir)
         if reached:
@@ -713,7 +802,7 @@ def decide(payload, project_dir, today, env=None):
     mode = config.get("guard") if config.get("guard") in MODES else "ask"
     kinds = classify(tool, tool_input, extra, cwd, project_dir)
     command = tool_input.get("command") if tool == "Bash" and isinstance(tool_input, dict) else None
-    command = shell_text(command, cwd, project_dir) if isinstance(command, str) else ""   # what runs, not what is quoted
+    command = " ;\n".join(texts(command, cwd, project_dir)) if isinstance(command, str) else ""   # what runs, not what is quoted
     routine = unattended(payload, project_dir, env)
     broken = None if config_ok else ("exec-desk guard: .exec/config.json cannot be read, so its mode and project rules are "
                                      "unknown. Fix or remove the file; until then this call needs your confirmation.")

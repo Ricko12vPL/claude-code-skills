@@ -1,0 +1,225 @@
+"""The differential test: the guard's reading of a command against what a real shell runs."""
+import os, random, shutil, subprocess, sys, tempfile, types, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
+
+import difftest  # noqa: E402
+import guard  # noqa: E402
+
+SHELLS = [s for s in ("bash", "zsh") if shutil.which(s)]
+
+
+class Oracle(unittest.TestCase):
+    """What the shell actually ran, seen through stand-ins that only record their arguments."""
+
+    def run_in(self, shell, command, **kwargs):
+        with difftest.Sandbox() as box:
+            return box.observe(shell, command, **kwargs)
+
+    def test_a_program_is_recorded_with_its_arguments(self):
+        for shell in SHELLS:
+            seen = self.run_in(shell, "git push origin main")
+            self.assertEqual(seen.ran, [["git", "push", "origin", "main"]], shell)
+
+    def test_quoting_is_undone_the_way_the_shell_undoes_it(self):
+        for shell in SHELLS:
+            for command in ('git pu"sh" origin main', "git 'push' origin m\\ain", "git $'push' origin main"):
+                self.assertEqual(self.run_in(shell, command).ran, [["git", "push", "origin", "main"]], (shell, command))
+
+    def test_a_hash_inside_a_word_is_not_a_comment(self):
+        for shell in SHELLS:
+            self.assertEqual(self.run_in(shell, "ls a#b; npm test").ran, [["ls", "a#b"], ["npm", "test"]], shell)
+
+    def test_echo_and_printf_are_recorded_too(self):
+        for shell in SHELLS:
+            self.assertEqual(self.run_in(shell, "echo hi").ran, [["echo", "hi"]], shell)
+
+    def test_a_substitution_runs_and_is_recorded(self):
+        for shell in SHELLS:
+            self.assertIn(["vercel", "deploy", "--prod"], self.run_in(shell, "ls $(vercel deploy --prod)").ran, shell)
+
+    def test_the_directory_each_call_ran_in_is_recorded(self):
+        for shell in SHELLS:
+            with difftest.Sandbox() as box:
+                seen = box.observe(shell, "ls; cd .exec/work/x && mv a b; cd /; git status")
+                project = os.path.realpath(box.project)
+            self.assertEqual(seen.where, [project, os.path.join(project, ".exec", "work", "x"), "/"], shell)
+
+    def test_calls_running_at_the_same_time_are_recorded_whole(self):
+        arg = "x" * 300
+        command = " | ".join("%s %s %s" % (name, arg, name) for name in ("git", "npm", "ls", "cat", "sort", "grep") * 3)
+        for shell in SHELLS:
+            for _ in range(5):
+                ran = self.run_in(shell, command).ran
+                self.assertEqual(len(ran), 18, shell)
+                for argv in ran:
+                    self.assertEqual(argv, [argv[0], arg, argv[0]], shell)
+
+    def test_changed_files_are_reported_by_their_path_in_the_project(self):
+        for shell in SHELLS:
+            seen = self.run_in(shell, "echo x >> .exec/inbox.jsonl; mkdir -p src/new")
+            self.assertIn(".exec/inbox.jsonl", seen.changed, shell)
+            self.assertNotIn("README.md", seen.changed, shell)
+
+    def test_a_program_can_be_made_to_fail(self):
+        for shell in SHELLS:
+            seen = self.run_in(shell, "git status || npm test", fail={"git"})
+            self.assertEqual(seen.ran, [["git", "status"], ["npm", "test"]], shell)
+
+    def test_nothing_outside_the_project_is_written(self):
+        outside = os.path.join(os.path.dirname(ROOT), "difftest-must-not-exist")
+        for shell in SHELLS:
+            self.run_in(shell, "echo x > %s" % outside)
+            self.assertFalse(os.path.exists(outside), shell)
+
+    def test_a_command_that_does_not_end_is_stopped(self):
+        seen = self.run_in(SHELLS[0], "while :; do :; done", timeout=1)
+        self.assertTrue(seen.timed_out)
+
+
+def fake_guard(**overrides):
+    """The real guard with some functions swapped for broken ones, to show the comparison catches them."""
+    fake = types.SimpleNamespace(**{name: getattr(guard, name) for name in ("classify", "control_reason", "agent_shell_problem")})
+    for name, fn in overrides.items():
+        setattr(fake, name, fn)
+    return fake
+
+
+class Check(unittest.TestCase):
+    """A finding is a command where the guard says less than what ran."""
+
+    def findings(self, command, judge=guard, shell=None):
+        with difftest.Sandbox() as box:
+            seen = box.observe(shell or SHELLS[0], command)
+            return difftest.check(command, seen, box.project, judge)
+
+    def test_the_current_guard_agrees_with_the_shell_on_the_bypasses_reviews_found(self):
+        for command in difftest.SEEDS:
+            for shell in SHELLS:
+                self.assertEqual(self.findings(command, shell=shell), [], (shell, command))
+
+    def test_a_guard_that_stops_reading_at_a_hash_is_caught(self):
+        def stops_at_hash(tool, tool_input, *args, **kwargs):
+            command = tool_input["command"].split("#")[0]
+            return guard.classify(tool, dict(tool_input, command=command), *args, **kwargs)
+        found = self.findings("ls a#b; git push origin main", fake_guard(classify=stops_at_hash))
+        self.assertEqual([f["kind"] for f in found], ["missed-kind"])
+        self.assertEqual(found[0]["detail"], "push-main")
+
+    def test_an_allowlist_that_trusts_quotes_is_caught(self):
+        found = self.findings("ls 'x' ; npm test", fake_guard(agent_shell_problem=lambda *a, **k: None))
+        self.assertIn("agent-escape", [f["kind"] for f in found])
+
+    def test_a_write_to_the_inbox_the_guard_does_not_see_is_caught(self):
+        found = self.findings("echo x >> .exec/inb\\ox.jsonl", fake_guard(control_reason=lambda *a, **k: None))
+        self.assertIn("missed-control", [f["kind"] for f in found])
+
+    def test_text_that_only_names_a_command_is_not_a_finding(self):
+        command = 'python3 %s add --kind note --title "git push origin main"' % difftest.SCRIPT["inbox.py"]
+        self.assertEqual(self.findings(command), [])
+
+    def test_a_call_is_judged_in_the_directory_it_ran_in(self):
+        with tempfile.TemporaryDirectory() as project:
+            project = os.path.realpath(project)
+            os.makedirs(os.path.join(project, ".exec", "work", "x"))
+            command = "cd .exec/work/x && mv .exec old"
+            there = difftest.Observation([["mv", ".exec", "old"]], [], False, [os.path.join(project, ".exec", "work", "x")])
+            self.assertEqual(difftest.check(command, there, project), [])
+            here = difftest.Observation([["mv", ".exec", "old"]], [], False, [project])
+            self.assertIn("missed-control", [f["kind"] for f in difftest.check(command, here, project)])
+
+    def test_printing_a_command_is_not_running_it(self):
+        self.assertEqual(self.findings("echo 'vercel deploy --prod'", fake_guard(classify=lambda *a, **k: [])), [])
+
+
+class Generator(unittest.TestCase):
+    def test_the_same_seed_gives_the_same_commands(self):
+        first = [difftest.generate(random.Random(7)) for _ in range(50)]
+        again = [difftest.generate(random.Random(7)) for _ in range(50)]
+        self.assertEqual(first, again)
+
+    def test_every_construct_the_guard_must_follow_is_generated(self):
+        rng, seen = random.Random(1), set()
+        for _ in range(3000):
+            seen |= difftest.generate(rng, tags=True)[1]
+        self.assertEqual(difftest.FEATURES - seen, set())
+
+    def test_most_generated_commands_are_valid_shell(self):
+        rng = random.Random(3)
+        commands = [difftest.generate(rng) for _ in range(300)]
+        valid = sum(subprocess.run(["bash", "-n", "-c", c], capture_output=True).returncode == 0 for c in commands)
+        self.assertGreaterEqual(valid / len(commands), 0.9)
+
+
+class Run(unittest.TestCase):
+    def test_a_short_fixed_run_finds_nothing(self):
+        for shell in SHELLS:
+            summary = difftest.run(shell, count=150, seed=20261207, jobs=1)
+            self.assertEqual(summary["findings"], [], shell)
+            self.assertEqual(summary["count"], 150)
+            self.assertGreater(summary["ran_something"], 100)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class FoundByTheDifferentialTest(unittest.TestCase):
+    """The shortest commands the first runs found, kept as plain regression tests of the guard."""
+
+    def kinds(self, command):
+        return guard.classify("Bash", {"command": command}, (), ROOT, ROOT)
+
+    def test_quotes_and_escapes_do_not_hide_a_command_the_guard_cannot_take_apart(self):
+        cases = {'echo `r\\m -rf build`': "delete-data",
+                 '"kubectl" delete pod $"x"': "infra-apply",
+                 "git'' p\"ush\" $'-f'": "force-push",
+                 "cat <(vercel deploy '--prod')": "deploy-prod",
+                 "ls $'.exec' ; 'git' reset --hard": "delete-data",
+                 "for i in 1; do ''git pu\\sh origin HEA\\D:main; done ; $\"echo\" hi": "push-main"}
+        for command, kind in cases.items():
+            self.assertIn(kind, self.kinds(command), command)
+
+    def test_code_handed_to_eval_or_a_shell_is_read_without_its_quotes(self):
+        for command in ("eval 'if true; then \"vercel\" $\"deploy\" --p\\rod; fi'", "bash -c 'ver\"cel\" --prod'",
+                        "sh -c \"vercel '--prod'\""):
+            self.assertIn("deploy-prod", self.kinds(command), command)
+
+    def test_moving_the_desk_away_is_seen_through_ansi_quoting(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec"))
+            for command in ("$'mv' .exec $'old'", "mv $'.exec' old", "echo `x` ; mv .e\\xec old"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
+
+    def test_control_state_is_found_behind_braces_wrappers_and_wildcards(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec", ".runs"))
+            for name in ("decisions.jsonl", "config.json", "inbox.jsonl"):
+                open(os.path.join(project, ".exec", name), "w").close()
+            for command in ('{ "mv" ".exec" old; }', "if true; then mv .exec old; fi", "sudo mv .exec old",
+                            "timeout 5 nice -n 1 mv .exec old", "env A=1 mv .exec old",
+                            '( ls"" >> .exec/inb* )', '$"git" push -f >> .exec/inb*',
+                            "'cp' README.md .exec/[d]ecisions.jsonl", "cp x .exec/conf*.json",
+                            'echo hi\nls "$(mv\'\' $\'.exec\' "old")"', "( \\cp README.md .exec/d* ) &"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
+            for command in ("ls .exec/work", "echo '{ mv .exec old; }' > notes.txt", "git log --oneline"):
+                self.assertIsNone(guard.control_reason("Bash", {"command": command}, project, project), command)
+
+    def test_control_state_is_found_inside_code_handed_to_eval_or_a_shell(self):
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, ".exec", ".runs"))
+            os.makedirs(os.path.join(project, "src"))
+            for name in ("decisions.jsonl", "config.json", "inbox.jsonl"):
+                open(os.path.join(project, ".exec", name), "w").close()
+            for command in ("eval '$\"touch\" .exec/.r*/x.json \"#y\" < README.md'",
+                            "eval 'eval '\"'\"'cp README.md n.txt >> .exec/inb*'\"'\"''",
+                            "eval 'cd src && ls\ncp README.md ../.exec/[d]ecisions.jsonl'",
+                            "bash -c 'touch .exec/.runs/x.json'", "sudo sh -c \"mv .exec old\"",
+                            "eval 'cd .exec' ; mv decisions.jsonl old",
+                            "ls $'x' | zsh -c 'm'\"'\"''\"'\"'v .exec '\"'\"'old'\"'\"''",
+                            "sh -c 'mv \"$1\" old' sh .exec"):
+                self.assertTrue(guard.control_reason("Bash", {"command": command}, project, project), command)
+            for command in ("eval 'ls .exec/work'", "bash -c 'npm test'", "eval 'cd .exec/work && mv a b'"):
+                self.assertIsNone(guard.control_reason("Bash", {"command": command}, project, project), command)
