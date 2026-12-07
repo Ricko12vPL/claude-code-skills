@@ -18,3 +18,19 @@ jobs:
         run: python skills/hedge-fund-blueprint/scripts/run_gates.py
       - name: AI engineering calculators
         run: python skills/ai-engineering/scripts/llm_math.py
+  exec-desk:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+    defaults:
+      run:
+        working-directory: plugins/exec-desk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install pyyaml
+      - name: Unit tests and generated agents
+        run: make test

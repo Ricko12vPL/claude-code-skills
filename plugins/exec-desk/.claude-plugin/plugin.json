@@ -1,0 +1,24 @@
+{
+  "name": "exec-desk",
+  "displayName": "Exec Desk",
+  "version": "0.2.0",
+  "description": "An executive desk that runs beside your working session: a coordinator, CEO, COO, CFO and CTO role agents and an independent board; a guard that holds irreversible actions until a logged decision covers them; a hash-chained decision log scored on outcomes. Adapts to the project it runs in.",
+  "author": {
+    "name": "Kacper Saks",
+    "url": "https://github.com/Ricko12vPL"
+  },
+  "repository": "https://github.com/Ricko12vPL/claude-code-skills",
+  "license": "MIT",
+  "keywords": [
+    "agents",
+    "multi-agent",
+    "decision-making",
+    "guardrails",
+    "management",
+    "finance",
+    "operations"
+  ],
+  "network": {
+    "hosts": []
+  }
+}
