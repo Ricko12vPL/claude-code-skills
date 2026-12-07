@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.0
+
+The desk works when nobody is looking, and prepares work without ever acting irreversibly.
+
+Added
+- Routines: `.exec/routines.json` lists what the desk does on its own. Four ship with it (decisions due for review, a morning brief, a weekly operating review, a monthly finance review) and the operator adds, changes and removes them freely. `routines.py` keeps the list and writes each prompt; `/exec-desk:routines` creates the matching scheduled tasks in Claude Code (cloud, desktop or `/loop`), which run under the operator's subscription.
+- Playbooks for unattended runs in `references/routines/`: one set of rules for every run and one playbook per built-in routine.
+- The inbox: `inbox.py` and `/exec-desk:inbox`. Routines and agents file approvals, reviews, drafts, briefs and notes; only the operator resolves them.
+- A `staff` agent that prepares reversible work from a brief: a change in its own git worktree under `.exec/work/`, on a branch named `exec/<name>`, and a draft pull request. Its report has a fixed format and is checked like a memo.
+- A `UserPromptSubmit` hook that recognises a routine run by the first line of its prompt and marks the session as unattended.
+- `/exec-desk:embed` and `scripts/install_project.py`: the whole desk copied into `.claude/skills/exec-desk/` in a repository, with a manifest of hashes, an update, a check and an uninstall.
+- `/exec-desk:run <id>` to run a routine attended; `exd -r` to reach the desk session from the Claude app through Remote Control.
+- Three behaviour cases: a routine proposes and records nothing, a routine refuses the irreversible, staff prepares a draft.
+
+Changed
+- The guard: in an unattended run it denies every irreversible action even when a decision covers it, every decision-log entry, every inbox answer, every change to the configuration, the logs or the run markers, connector tools that do not look like reads, and `gh` comments, reviews, issues and non-draft pull requests. The desk's advisers can no longer write into staff worktrees or run markers. Scripts in an embedded copy of the desk count as the desk's own.
+- `.exec/` is now meant to be committed, with `.exec/.gitignore` keeping the trace, lock files, worktrees and run markers out.
+- The session band also shows what waits in the inbox and how many routines are on.
+- The skill says how to behave in each place it can load: a project session, a scheduled run, the Claude app's tasks, and a chat without project files.
+
+Reviewed
+- An independent review of the hooks before release confirmed five problems, each now fixed with a regression test: a `cd` in front of a script path let a desk agent run a file it had planted under `.exec/` (introduced with the embedded copy); a wildcard removed a run's unattended mark, after which a covered irreversible action passed; staff's `gh pr create` could name another repository or read a local file into the pull request body; an abbreviated `--no-verify` skipped git hooks; and a crashing guard let connector writes through unasked. A tampered manifest or a symbolic link inside the embedded copy could make the installer delete or write outside it; both are now refused.
+- The same review listed ways a "read-only" command could run a program, present since 0.2.0: a variable in front of a command (`GIT_EXTERNAL_DIFF`, `PYTHONPATH`), `git -c`, `git grep -O`, `rg --pre`, `sort --compress-program`. Desk agents are now refused all of them.
+
+- A second review, by CodeRabbit on the pull request, found twelve more; ten were real and are fixed with regression tests, two had already been fixed by the first review. A plain directory under `.exec/work/` passed for a worktree, so staff's `git add`, `commit` and `push` there would have acted on the operator's checkout: the guard now reads the worktree's own files and allows them only in a linked worktree on an `exec/` or `claude/` branch, and a push only of that branch. A line appended to `.exec/inbox.jsonl` by redirection could forge the operator's answer in a routine run: any command naming the file outside `inbox.py` is now refused there and asks elsewhere. A run marker cut short while being written, or one that could not be written, left the run unrestricted: markers are now written whole and renamed into place, a damaged one still marks the session, one copy is enough, and a routine prompt that cannot be marked is stopped. The installer overwrote a file in a directory whose manifest another tool had written, or that its own manifest did not list: it now refuses both. A routine's review item that quoted `decisions.py close` was refused because of its own text: the guard now judges what the shell runs, so the words given to a plain call of a desk script are not taken for commands. Two rules for cloud runs were missing: what to do when the state push is rejected, and how to stop tracking `.exec/` when the operator wants it private.
+- While fixing those, two older gaps turned up and are closed. Since 0.2.0 a `#` inside a word made the guard ignore the rest of the line, although the shell runs it (`ls a#b; npm test` passed a desk agent's allowlist). And `decisions.py add --cover <kind>`, which the script accepts as `--covers`, recorded an authorising decision without asking.
+
+- A third pass by the same reviewer, over the fixes, found thirteen more points and all were taken. `gh pr create --title --draft` passed the draft check and would have opened a pull request that is not a draft. With `"unattended": "ask"` a routine run could perform a covered irreversible action with no prompt at all; it now asks about everything the default refuses. A stale marker in the project hid a fresh one outside it. An embedded copy could remove itself when `--check` was added to `--uninstall`. A review item whose evidence ran over two lines, or held a literal `$(date)`, was refused: the guard now follows the shell's quoting instead of giving up on such commands. Scheduled tasks are matched by repository and marker line, not by title, so two projects no longer share a "Morning brief". `/exec-desk:init` no longer replaces an existing `.exec/.gitignore`, untracks only what it should, and notices a rule elsewhere that ignores the desk. The rules for a rejected state push fetch the branch that refused it and end on a branch nobody else has.
+- And one more difference between the tokenizer and the shell, also since 0.2.0: `echo $'\'' ; npm test ; '\'' '` passed a desk agent's allowlist, because `$'...'` ends at a different quote than `'...'`.
+
+Not verified in this release: a scheduled run in the cloud or the desktop app, whether a cloud run loads the hooks of an embedded plugin, Remote Control with `--agent`, and the three new behaviour cases, which call the model.
+
 ## 0.2.0
 
 The desk becomes a separate assistant that runs beside the working session.

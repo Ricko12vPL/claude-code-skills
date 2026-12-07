@@ -2,6 +2,8 @@
 
 An executive desk for any project, as a Claude Code plugin. It runs beside your working session, in its own terminal: a coordinator agent takes your question, four role agents (CEO, COO, CFO, CTO) examine it independently, an independent board challenges the result, and you decide. Every decision is logged with an owner, an expected outcome and a review date, so the desk and each role can be scored on how things turned out.
 
+Since 0.3.0 the desk also works when you are not looking. Routines run on a schedule, in the cloud or on your computer, under your own Claude subscription: decisions due for review, a morning brief, a weekly operating review, a monthly finance review, and routines you write yourself. What they find waits in an inbox and reaches you as a notification. A staff agent prepares reversible work as a draft pull request. Nothing irreversible happens without you: a hook refuses it to the desk's agents and to every unattended run.
+
 The desk adapts to the project it runs in. A profiler reads file names and dependency manifests, infers the project type and stage, and each role takes its focus and data sources from that profile. A person confirms the profile once.
 
 Open source under the MIT licence. Python standard library only; no services, no telemetry, no network calls of its own.
@@ -19,6 +21,8 @@ Then, once, in a Claude Code session in that project:
 
     /exec-desk:init      # profile the project and confirm it; creates .exec/
     /exec-desk:setup     # install the three-letter launcher, exd
+    /exec-desk:embed     # optional: copy the whole desk into the repository (see below)
+    /exec-desk:routines  # optional: schedule what the desk does on its own
 
 Requirements: `python3` (3.9 or newer) on the PATH, because the hooks are Python scripts, and a current Claude Code (checked with 2.1.337). The guard and the other hooks work only in a project that has a `.exec/` directory, which `/exec-desk:init` creates; before that, and on a machine without `python3`, nothing is held.
 
@@ -28,15 +32,41 @@ Open a second terminal (or a tmux pane) in the project and talk to the desk:
 
     exd                                # talk to the desk
     exd -s                             # open it in a tmux pane beside the current one
+    exd -r                             # also reach this desk session from the Claude app (Remote Control)
     exd "should we raise the price?"   # start with a question
 
-`exd` is `claude --agent exec-desk:desk`. The desk session and your working session share nothing but the `.exec/` directory in the project. The desk does not touch product code. A hook, not good intentions, keeps it there: its file tools write only under `.exec/` and its memory directory, and its shell runs only the desk's own scripts and read-only commands.
+`exd` is `claude --agent exec-desk:desk`. The desk session and your working session share nothing but the `.exec/` directory in the project. The desk does not touch your checkout. A hook, not good intentions, keeps it there: its file tools write only under `.exec/` and its memory directory, and its shell runs only the desk's own scripts and read-only commands. When you ask for something to be prepared, it dispatches the staff agent, which works in its own git worktree under `.exec/work/` and hands back a branch or a draft pull request.
 
 From inside any session the same loop is available as commands:
 
     /exec-desk:board <question>            # role memos, board verdict, decision memo
     /exec-desk:decide <what was decided>   # record it with owner, expectation, review date
-    /exec-desk:status                      # reviews due, authorisations, calibration, statistics
+    /exec-desk:status                      # inbox, reviews due, authorisations, calibration, routines
+    /exec-desk:inbox                       # go through what the desk left for you
+    /exec-desk:routines                    # show, change and schedule the routines
+    /exec-desk:run <routine id>            # run one routine now, with you present
+
+## The desk on its own
+
+Routines are listed in `.exec/routines.json` and are yours to change: turn one off, move it, or add your own with a task in your own words. `/exec-desk:routines` shows them and creates the matching scheduled tasks in Claude Code. A routine runs in one of three places:
+
+| Where | Runs | Sees | Needs |
+|---|---|---|---|
+| `cloud` | on Anthropic's infrastructure, also when your computer is off; at most once an hour | a fresh clone of the repository, and the connectors you include | the desk in the repository (`/exec-desk:embed`) or the plugin turned on for your Claude account |
+| `desktop` | as a local scheduled task of the Claude desktop app, while the app is open | your local files and tools | the desktop app |
+| `session` | with `/loop`, inside one open session | that session | the session to stay open |
+
+Every run counts against your subscription usage like an interactive session; there is no separate bill and no API key.
+
+A run reads, calculates and writes: a brief under `.exec/briefs/`, items in the inbox, and at most a draft on a `claude/` branch. Its last message is short on purpose, because that is what the notification shows. A cloud run saves `.exec/` on the branch `claude/exec-desk-state` and keeps one draft pull request open for it; you merge it when you have read it. The next time you open the desk, or any session in the project, the first line tells you how much is waiting.
+
+What a run may not do is not left to the prompt. In a session that opens with a routine's marker line, the guard refuses every irreversible action, whether or not a decision covers it, every entry in the decision log, every answer to an inbox item, every connector tool that does not look like a read, and every comment, review, issue or non-draft pull request. The run files a request and carries on.
+
+## The desk in the repository and in the Claude app
+
+`/exec-desk:embed` copies the desk to `.claude/skills/exec-desk/` in the project. Claude Code loads a plugin folder kept there as part of the project, so a teammate who clones and trusts the repository, and a scheduled run on a fresh clone, get the same agents, hooks and scripts at the same version. Commit the folder; update it with the same command; `--check` shows local changes.
+
+To have the desk in the Claude app as well, turn the plugin on for your account: Customize, Plugins, Add marketplace, `Ricko12vPL/claude-code-skills`. Its skill and commands then load in chat, its agents in the app's tasks, and it reaches Claude Code and cloud sessions as a synced plugin. In a plain chat there are no agents, no hooks and no project files: the skill writes the memos itself and gives you the command to record the decision in the project.
 
 ## What is in the box
 
@@ -45,19 +75,27 @@ From inside any session the same loop is available as commands:
 | `agents/desk` | coordinator: sorts the request, frames the decision, dispatches roles, takes the memos to the board, records what you decide |
 | `agents/ceo`, `coo`, `cfo`, `cto` | role agents; each returns a position memo in one fixed format with a confidence and its sources |
 | `agents/board` | independent gate with read-only tools; ends with PASS, PASS WITH CONDITIONS or BLOCK |
-| `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents |
-| `hooks/observe.py` | checks every memo against the format, sends a broken one back once, and traces what the agents did |
-| `hooks/session.py` | one line at session start: open decisions, reviews due, live authorisations |
+| `agents/staff` | prepares reversible work from a brief: a change in its own worktree and branch, and a draft pull request |
+| `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
+| `hooks/prompt.py` | recognises a routine run by the first line of its prompt and marks the session as unattended |
+| `hooks/observe.py` | checks every memo and staff report against its format, sends a broken one back once, and traces what the agents did |
+| `hooks/session.py` | one line at session start: open decisions, reviews due, live authorisations, the inbox, routines |
+| `scripts/routines.py` | the list of routines, the prompt for each, and the plan to schedule them |
+| `scripts/inbox.py` | append-only inbox: approvals, reviews, drafts, briefs, notes |
+| `references/routines/` | the rules for every unattended run and a playbook for each built-in routine |
+| `scripts/install_project.py` | copies the desk into a repository, and updates, checks or removes that copy |
 | `scripts/decisions.py` | append-only, hash-chained decision log; Brier score for the log and for each role's own forecasts |
 | `scripts/finance.py` | runway, unit economics, DuPont, break-even |
 | `scripts/memo.py`, `trace.py`, `profile_project.py` | memo contract, run trace and statistics, project profile |
-| `evals/` | eight behaviour cases for `claude plugin eval` |
+| `evals/` | eleven behaviour cases for `claude plugin eval` |
 
-`docs/ARCHITECTURE.md` explains the design; `SECURITY.md` has the threat model.
+`docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
 
 ## What it will not do
 
-It advises; you decide. Its agents do not spend money, deploy, send messages to people outside the session, or delete data, and the guard refuses them if they try. Roles speak in their own voice and do not imitate any real person. It does not measure whether its advice is good until you close decisions with their outcomes; until ten are closed, it says "too few to judge".
+It advises and prepares; you decide and you act. Its agents and its routines do not spend money, merge, deploy, send messages to anyone, or delete data, and the guard refuses them if they try. Roles speak in their own voice and do not imitate any real person. It does not measure whether its advice is good until you close decisions with their outcomes; until ten are closed, it says "too few to judge".
+
+It is not a hosted agent with a computer of its own. There is no process that stays awake: Claude Code starts each run, at most once an hour in the cloud, and a run cannot drive a browser or sign in anywhere. It reaches outside services only through the connectors you include in a scheduled task, and it reads from them; it does not write.
 
 ## Develop
 

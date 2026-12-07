@@ -39,8 +39,24 @@ def parse(text):
     return fields
 
 
+STAFF_LABELS = ("BRIEF", "DONE", "BRANCH", "PULL REQUEST", "FILES", "CHECKS NOT RUN", "NOT DONE", "FOR THE OPERATOR")
+
+
+def validate_report(text):
+    """Problems in a staff report: every section present, and the ones that carry the result not left empty."""
+    found = {}
+    for raw in str(text or "").splitlines():
+        for label in STAFF_LABELS:
+            if raw.strip().startswith(label + ":") and label not in found:
+                found[label] = raw.strip()[len(label) + 1:].strip()
+    errors = ["missing section: " + label for label in STAFF_LABELS if label not in found]
+    return errors + [label + " is empty" for label in ("BRIEF", "DONE", "CHECKS NOT RUN", "NOT DONE") if label in found and not found[label]]
+
+
 def validate(text, kind="role"):
     """Return a list of problems; an empty list means the memo keeps the format."""
+    if kind == "staff":
+        return validate_report(text)
     if not str(text or "").strip():
         return ["empty memo"]
     f, errors = parse(text), []
@@ -90,7 +106,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("validate")
-    v.add_argument("--kind", choices=("role", "board"), default="role")
+    v.add_argument("--kind", choices=("role", "board", "staff"), default="role")
     v.add_argument("file", help="path to the memo, or - for standard input")
     args = ap.parse_args(argv)
     if args.file == "-":

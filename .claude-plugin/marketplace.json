@@ -13,7 +13,7 @@
     {
       "name": "exec-desk",
       "source": "./plugins/exec-desk",
-      "description": "An executive desk beside your working session: a coordinator, four role agents and a board, a guard for irreversible actions, and a decision log scored on outcomes."
+      "description": "An executive desk beside your working session: a coordinator, four role agents, a board and a staff agent; scheduled routines with an inbox; a guard for irreversible actions; a decision log scored on outcomes."
     }
   ]
 }

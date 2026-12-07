@@ -11,20 +11,31 @@ For everyone in the project:
 2. Recording a decision that authorises such actions, or touching the guard's configuration or the
    decision log directly, always asks the operator. Nobody authorises themselves quietly.
 
-For the desk's own agents, which advise and do not act:
+For the desk's own agents:
 3. They never run an irreversible action, covered or not.
-4. Their file tools write only under .exec/ and their memory directory, never to the guard's
-   configuration or the log.
+4. The advisers' file tools write only under .exec/ and their memory directory, never to the guard's
+   configuration, the log, the inbox or the run markers.
 5. Their shell is an allowlist: the desk's own scripts and read-only commands, no redirection.
+6. The staff agent prepares reversible work: it writes only inside a git worktree under .exec/work/,
+   on a branch named exec/... or claude/..., may commit and push that branch and open a draft pull
+   request, and never touches files that run automatically (.github, .claude, .exec, .git, .husky).
+
+For a routine run, which nobody attends:
+7. An irreversible action is refused even when a decision covers it, and so is recording or closing
+   a decision or resolving an inbox item. The run files a request in the inbox instead.
+8. It sends nothing: connector tools that do not look like reads are refused, and so are gh comments,
+   reviews, issues and pull requests that are not drafts.
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
 """
-import datetime, json, os, re, shlex, sys
+import datetime, fnmatch, json, os, re, shlex, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "skills", "exec-desk", "scripts"))
-import decisions, trace  # noqa: E402
+import decisions, routines, trace  # noqa: E402
+
+shadow_marker = routines.shadow_marker
 
 GIT = r"\bgit(?:\s+(?:-[cC]\s+\S+|-\S+))*\s+"
 REST = r"[^\n;|&]*"
@@ -45,14 +56,42 @@ RULES = [
 SCAN_LIMIT = 100000
 MODES = ("ask", "note", "block", "off")
 WRITERS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-AGENT = re.compile(r"exec-desk:(desk|ceo|coo|cfo|cto|board)")   # plugin agents report the plugin-scoped name
+AGENT = re.compile(r"exec-desk:(desk|ceo|coo|cfo|cto|board|staff)")   # plugin agents report the plugin-scoped name
 AUTHORISES = re.compile(r"\bdecisions\.py\b.*\sadd\s.*--covers\b", re.S)
 CONTROL_FILE = re.compile(r"\bdecisions\.jsonl\b|\.exec\b.*\bconfig\.json\b|\bconfig\.json\b.*\.exec\b", re.S)
 CONTROL_NAME = re.compile(r"\bdecisions\.jsonl\b|\bconfig\.json\b")
-PATH_OPTIONS = ("--out", "--trace", "--log")   # options of the desk's scripts that name a file to write
+INBOX_FILE = re.compile(r"\binbox\.jsonl\b")   # written only through inbox.py: a line appended by hand could forge the operator's answer
+RUN_MARKERS = re.compile(r"\.exec/\.runs\b|(?<![\w.])\.runs/|exec-desk-run-")
+MOVERS = {"mv", "rm", "rmdir", "unlink", "ln", "cp", "rsync", "rename", "chmod", "chown", "tar", "shred", "truncate", "dd", "install"}
+RECORDS = re.compile(r"\bdecisions\.py\b[^\n;|&]*\s(add|close)\b")      # the decision log is the operator's record
+RESOLVES = re.compile(r"\binbox\.py\b[^\n;|&]*\sresolve\b")            # and so is the answer to an inbox item
+PATH_OPTIONS = ("--out", "--trace", "--log", "--file", "--inbox")   # options of the desk's scripts that name a file to write
+OWN_FILE = {"decisions.py": ("--log", "decisions.jsonl"), "inbox.py": ("--inbox", "inbox.jsonl"),
+            "routines.py": ("--file", "routines.json"), "trace.py": ("--trace", "trace.jsonl")}   # each script and the file it keeps
 DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts/decisions.py",
                 "skills/exec-desk/scripts/memo.py", "skills/exec-desk/scripts/trace.py",
-                "skills/exec-desk/scripts/profile_project.py", "scripts/install_launcher.py")
+                "skills/exec-desk/scripts/profile_project.py", "skills/exec-desk/scripts/routines.py",
+                "skills/exec-desk/scripts/inbox.py", "scripts/install_launcher.py")
+EMBEDDED = os.path.join(".claude", "skills", "exec-desk")   # where /exec-desk:embed puts the desk inside a repository
+BRANCH = re.compile(r"(exec|claude)/[A-Za-z0-9][A-Za-z0-9._/-]*")
+PROTECTED = (".github", ".claude", ".exec", ".git", ".husky")   # inside a worktree: files that run by themselves
+STAFF_GIT = ("add", "commit", "push", "fetch")
+GH_READ = ("view", "list", "checks", "diff", "status")
+MARKER_HOURS = 12
+# What an unattended run may not send: anything a person would be notified of, and a pull request that is not a draft.
+OUTWARD = re.compile(r"\bgh\s+pr\s+(ready|comment|review)\b|\bgh\s+issue\s+(create|comment)\b"
+                     r"|\bgh\s+pr\s+create\b(?![^\n;|&]*\s(?:--draft|-d)\b)")
+# A connector tool counts as a read when its name says so and nothing in it says otherwise. A heuristic, erring towards refusal.
+READ_WORDS = {"get", "list", "search", "read", "fetch", "find", "query", "describe", "view", "show", "whoami", "count",
+              "retrieve", "download", "lookup", "aggregate", "analytics"}
+WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete", "trash", "untrash", "write", "publish", "deploy",
+               "redeploy", "merge", "invite", "comment", "schedule", "upload", "apply", "execute", "run", "set", "add", "remove",
+               "pause", "unpause", "restore", "cancel", "approve", "accept", "pay", "buy", "label", "unlabel", "mark", "unmark",
+               "move", "copy", "share", "edit", "rename", "reset", "rotate", "stop", "start", "restart", "resolve", "respond",
+               "submit", "install", "uninstall", "enable", "disable", "fork", "promote", "rollback", "purge", "import", "link",
+               "unlink", "sign", "generate", "spawn", "convert", "duplicate", "complete", "claim", "react", "drop", "put",
+               "patch", "stage", "kill", "extend", "record", "fire", "request", "transfer", "replace", "assign", "authorize",
+               "change", "manage", "save", "sync", "or"}
 READ_ONLY = {"ls", "cat", "head", "tail", "wc", "grep", "egrep", "rg", "find", "date", "pwd", "echo", "sort", "uniq",
              "cut", "tr", "jq", "du", "stat", "file", "tree", "cd", "test", "true", "basename", "dirname", "realpath",
              "which", "nl", "column", "diff", "cmp", "comm"}
@@ -60,7 +99,9 @@ GIT_READ = {"log", "status", "diff", "show", "shortlog", "rev-parse", "rev-list"
             "cat-file", "grep"}
 GIT_LIST = {"branch": {"--show-current", "-a", "-r", "-v", "-vv", "--list"}, "tag": {"-l", "--list"}, "remote": {"-v"}}
 OPERATORS = {"&&", "||", ";", "|"}
-WRITES_FILES = {"sort": ("-o", "--output"), "tree": ("-o",), "git": ("--output",)}   # options that make a reader write
+# Options that make a read-only command write a file or run a program.
+BAD_OPTIONS = {"sort": ("-o", "--output", "--compress-program"), "tree": ("-o",), "rg": ("--pre",), "file": ("-C", "--compile"),
+               "git": ("--output", "--open-files-in-pager", "-O", "--ext-diff", "--exec", "--upload-pack", "--receive-pack")}
 
 
 def role_of(agent_type):
@@ -68,18 +109,17 @@ def role_of(agent_type):
     return match.group(1) if match else None
 
 
-def classify(tool_name, tool_input, extra_rules=()):
+def classify(tool_name, tool_input, extra_rules=(), cwd=None, project_dir=None):
     """Which irreversible kinds does this tool call fall under? [] for everything else."""
     kinds = []
     if tool_name == "Bash" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str):
         command = tool_input["command"].replace("\\\r\n", " ").replace("\\\n", " ")
-        if desk_script_call(command):
-            pass   # one call to a desk script: its arguments are text to record, not commands to run
-        elif len(command) > SCAN_LIMIT:
+        if len(command) > SCAN_LIMIT:
             kinds.append("other")   # too long to scan: treat as irreversible rather than wave it through
         else:
+            text = shell_text(command, cwd, project_dir)   # the words as the shell sees them; a desk script's arguments are not commands
             for kind, pattern in RULES:
-                if kind not in kinds and pattern.search(command):
+                if kind not in kinds and pattern.search(text):
                     kinds.append(kind)
     for rule in extra_rules or ():
         if not isinstance(rule, dict) or rule.get("kind") not in decisions.KINDS or not isinstance(rule.get("tool"), str):
@@ -111,8 +151,8 @@ def covering(rows, kind, today):
     return None
 
 
-def verdict(tool_name, tool_input, rows, today, extra_rules=()):
-    kinds = classify(tool_name, tool_input, extra_rules)
+def verdict(tool_name, tool_input, rows, today, extra_rules=(), cwd=None, project_dir=None):
+    kinds = classify(tool_name, tool_input, extra_rules, cwd, project_dir)
     covered, uncovered = [], []
     for kind in kinds:
         row = covering(rows, kind, today)
@@ -143,23 +183,214 @@ def read_config(project_dir):
 def _tokens(command):
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""   # shlex ends a line at any #, the shell only at one that starts a word: never drop what may run
     return list(lexer)
 
 
-def desk_script_call(command, cwd=None):
-    """The desk script this command runs, when the whole command is one plain call to it; otherwise None."""
-    if "\n" in command or "`" in command or "$(" in command or len(command) > SCAN_LIMIT:
+def script_paths(project_dir=None):
+    """Real paths of the desk's scripts: this plugin's, and the copy embedded in the project if there is one."""
+    roots = [PLUGIN_ROOT] + ([os.path.join(project_dir, EMBEDDED)] if project_dir else [])
+    paths = {os.path.realpath(os.path.join(root, rel)): os.path.basename(rel) for root in roots for rel in DESK_SCRIPTS}
+    return {path: name for path, name in paths.items() if os.path.isfile(path)}   # a path that could exist is not a script
+
+
+def _expand(pattern, base, limit=200):
+    """Paths a shell could expand this pattern to, hidden names included; [] when it has no wildcard."""
+    if not any(c in pattern for c in "*?["):
+        return []
+    start = os.sep if pattern.startswith("/") else base
+    found = [start]
+    for part in [p for p in os.path.expanduser(pattern).split("/") if p]:
+        grown = []
+        for directory in found:
+            if any(c in part for c in "*?["):
+                try:
+                    names = os.listdir(directory)
+                except OSError:
+                    names = []
+                grown += [os.path.join(directory, n) for n in names if fnmatch.fnmatchcase(n, part)]
+            else:
+                grown.append(os.path.join(directory, part))
+        found = grown[:limit]
+    return [os.path.realpath(p) for p in found]
+
+
+def shell_form(command):
+    """The command on one line, each newline between commands turned into `;`, or None when the shell would run or
+    read text this guard cannot follow: a substitution outside single quotes, or $'...' and $"..." quoting.
+
+    Follows the shell's quoting, so a newline or `$(date)` inside a quoted argument stays what it is there: text.
+    The lines of a here-document come out as commands, which errs towards holding them.
+    """
+    if not isinstance(command, str) or len(command) > SCAN_LIMIT:
+        return None
+    out, quote, i = [], None, 0
+    while i < len(command):
+        c, following = command[i], command[i + 1:i + 2]
+        if quote == "'":
+            quote = None if c == "'" else quote
+            out.append(c)
+        elif c == "\\" and following:
+            if following not in "\r\n":
+                out.append(c + following)   # the next character is taken literally
+            elif command[i + 1:i + 3] == "\r\n":
+                i += 1                       # a backslash at the end of a line joins it to the next
+            i += 2
+            continue
+        elif c == "`" or (c == "$" and following == "("):
+            return None
+        elif quote == '"':
+            quote = None if c == '"' else quote
+            out.append(c)
+        elif c == "$" and following in ("'", '"'):
+            return None   # $'...' ends at a different quote than '...' does, and shlex only knows the second
+        elif c in "\r\n":
+            out.append(" ; ")
+        else:
+            quote = c if c in "'\"" else None
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def option_named(arg, names):
+    """Is this argument one of these long options, spelled out or shortened the way argparse accepts?"""
+    option = arg.split("=", 1)[0]
+    return len(option) > 2 and option.startswith("--") and any(name.startswith(option) for name in names)
+
+
+def segments_of(command, cwd=None, project_dir=None):
+    """The command as the shell runs it: ([(words, desk script name or None), ...], [redirection targets]).
+
+    A segment is a plain call to a desk script when it is `python3 <one of the desk's scripts> ...` and the shell
+    has not changed directory before it. Returns None when the text cannot be told apart safely (substitution,
+    a subshell, $'...' quoting, unbalanced quotes); the caller then matches the whole text.
+    """
+    line = shell_form(command)
+    if line is None:
         return None
     try:
-        tokens = _tokens(command)
+        tokens = _tokens(line)
     except ValueError:
         return None
-    if len(tokens) < 2 or tokens[0] not in ("python3", "python") or any(t and set(t) <= set("();<>|&") for t in tokens):
+    scripts, base = script_paths(project_dir), cwd or os.getcwd()
+    segments, targets, current, moved, redirect = [], [], [], False, False
+    for token in tokens + [";"]:
+        if token and set(token) <= set("();<>|&"):
+            if "(" in token or ")" in token:
+                return None
+            if "<" in token or ">" in token:
+                redirect = True   # the next word names a file; the command carries on after it
+                continue
+            if current:
+                plain = not moved and len(current) > 1 and current[0] in ("python3", "python")
+                segments.append((current, scripts.get(resolve(current[1], base)) if plain else None))
+                moved = moved or current[0] in ("cd", "pushd", "popd")
+            current = []
+        elif redirect:
+            targets.append(token)
+            redirect = False
+        else:
+            current.append(token)
+    return segments, targets
+
+
+def subcommand(words):
+    """The first plain word after the script: what a desk script is asked to do."""
+    i = 2
+    while i < len(words):
+        if option_named(words[i], PATH_OPTIONS + ("--dir",)) and "=" not in words[i]:
+            i += 2
+        elif words[i].startswith("-"):
+            i += 1
+        else:
+            return words[i]
+    return None
+
+
+def path_values(words):
+    """[(option, value), ...] for the options of a desk script call that name a file or a directory."""
+    found = []
+    for i, arg in enumerate(words[2:], 2):
+        if option_named(arg, PATH_OPTIONS + ("--dir",)):
+            found.append((arg.split("=", 1)[0], arg.split("=", 1)[1] if "=" in arg else (words[i + 1] if i + 1 < len(words) else "")))
+    return found
+
+
+def own_file(name, option, value, cwd, project_dir):
+    """Is this the script's own file in this project's desk, such as --inbox .exec/inbox.jsonl for inbox.py?"""
+    own = OWN_FILE.get(name)
+    if not own or not option_named(option, (own[0],)):
+        return False
+    return resolve(value, cwd or os.getcwd()) == os.path.join(os.path.realpath(os.path.join(project_dir or cwd or ".", ".exec")), own[1])
+
+
+def shell_text(command, cwd=None, project_dir=None):
+    """The text to match patterns against: what the shell runs, without the words a desk script is only given to record.
+
+    A plain call to a desk script is reduced to its name, what it is asked to do, and any file it is pointed at
+    other than its own; `--covers` is kept because it changes who is authorised. Everything else is kept whole.
+    """
+    parsed = segments_of(command, cwd, project_dir)
+    if not parsed:
+        return command if isinstance(command, str) else ""
+    parts = []
+    for words, name in parsed[0]:
+        if not name:
+            parts.append(" ".join(words))
+            continue
+        kept = ["python3", name, subcommand(words) or ""]
+        if name == "decisions.py" and any(option_named(arg, ("--covers",)) for arg in words[2:]):
+            kept.append("--covers")
+        for option, value in path_values(words):
+            if not own_file(name, option, value, cwd, project_dir):
+                kept += [option, value]
+        parts.append(" ".join(kept))
+    return " ; ".join(parts + parsed[1])
+
+
+def reaches_control(command, cwd, project_dir):
+    """Does a path in this command, wildcards and `cd` included, land on the run markers or the inbox, or move the desk away?"""
+    desk = os.path.realpath(os.path.join(project_dir, ".exec"))
+    runs, inbox = os.path.join(desk, ".runs") + os.sep, os.path.join(desk, "inbox.jsonl")
+    parsed = segments_of(command, cwd, project_dir)
+    if not parsed:
+        try:
+            parsed = ([(_tokens(command), None)], [])   # could not be taken apart: every word is looked at as a path
+        except (ValueError, TypeError):
+            return None
+
+    def reached(word, here, mover=False):
+        for path in [resolve(word, here)] + _expand(word, here):
+            if (path + os.sep).startswith(runs):
+                return "it touches the markers that tell the guard a routine run is unattended"
+            if path == inbox:
+                return "it touches the inbox directly instead of through inbox.py"
+            if mover and path == desk:
+                return "it moves or removes the desk's directory, which would switch the guard off"
         return None
-    script = resolve(tokens[1], cwd or os.getcwd())
-    for rel in DESK_SCRIPTS:
-        if script == os.path.realpath(os.path.join(PLUGIN_ROOT, rel)):
-            return os.path.basename(rel)
+
+    places = [cwd]   # every directory the shell is in at some point of the command
+    for words, name in parsed[0]:
+        if name:   # a desk script: only the files it is pointed at are paths
+            paths, mover = [v for o, v in path_values(words) if not own_file(name, o, v, cwd, project_dir)], False
+        else:
+            while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
+                words = words[1:]
+            if not words:
+                continue
+            paths, mover = words[1:], words[0] in MOVERS
+        for word in paths:
+            why = reached(word, places[-1], mover)
+            if why:
+                return why
+        if not name and words[0] == "cd" and len(words) > 1:
+            places.append(resolve(words[1], places[-1]))
+    for word in parsed[1]:   # a redirection writes its target, wherever in the command it stands
+        for here in places:
+            why = reached(word, here)
+            if why:
+                return why
     return None
 
 
@@ -182,7 +413,115 @@ def inside_desk(path, project_dir):
     roots = [os.path.join(project_dir, ".exec"), os.path.join(project_dir, ".claude", "agent-memory"),
              os.path.join(project_dir, ".claude", "agent-memory-local"),
              os.path.join(os.path.expanduser("~"), ".claude", "agent-memory")]
+    closed = [os.path.join(project_dir, ".exec", "work"), os.path.join(project_dir, ".exec", ".runs")]
+    if any((path + os.sep).startswith(os.path.realpath(root) + os.sep) for root in closed):
+        return False
     return any(path.startswith(os.path.realpath(root) + os.sep) for root in roots)
+
+
+def staff_write_problem(path, project_dir):
+    """Why the staff agent may not write this file, or None. It writes only inside a worktree under .exec/work/."""
+    work = os.path.realpath(os.path.join(project_dir, ".exec", "work")) + os.sep
+    if not path.startswith(work):
+        return "outside its worktree under .exec/work/"
+    parts = path[len(work):].split(os.sep)
+    if len(parts) < 2:
+        return "not inside a worktree"
+    hit = [part for part in parts[1:] if part in PROTECTED]
+    return "%s, which holds files that run by themselves" % hit[0] if hit else None
+
+
+def worktree_branch(base, project_dir):
+    """The branch of the linked git worktree under .exec/work/ that holds this path, when staff may work on it; else None.
+
+    A plain directory there is not a worktree: git run inside it finds the operator's checkout and acts on that.
+    Read from the files `git worktree add` leaves, without running git.
+    """
+    work = os.path.realpath(os.path.join(project_dir, ".exec", "work")) + os.sep
+    if not (base + os.sep).startswith(work) or base + os.sep == work:
+        return None
+    root = os.path.join(work, (base + os.sep)[len(work):].split(os.sep)[0])
+    pointer = os.path.join(root, ".git")
+    try:
+        if os.path.islink(pointer) or not os.path.isfile(pointer):
+            return None
+        with open(pointer, encoding="utf-8") as fh:
+            first = fh.readline().strip()
+        gitdir = resolve(first[len("gitdir:"):].strip(), root) if first.startswith("gitdir:") else ""
+        if os.path.basename(os.path.dirname(gitdir)) != "worktrees":
+            return None
+        with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as fh:
+            head = fh.read().strip()
+    except (OSError, ValueError):
+        return None
+    branch = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else ""
+    return branch if BRANCH.fullmatch(branch) else None
+
+
+def _words(args, flags=(), valued=(), seen=None):
+    """The plain words among args when every option is a known one, otherwise None. After `--` everything is a word.
+    Flags met as options, not as another option's value, are added to `seen`."""
+    words, i = [], 0
+    while i < len(args):
+        arg = args[i]
+        name, equals, _ = arg.partition("=")
+        if arg == "--":
+            return words + list(args[i + 1:])
+        if not arg.startswith("-"):
+            words.append(arg)
+        elif name in valued:
+            i += 0 if equals else 1
+        elif arg not in flags:
+            return None
+        elif seen is not None:
+            seen.append(arg)
+        i += 1
+    return words
+
+
+def staff_allows(segment, cwd, project_dir):
+    """Is this one command part of preparing reversible work in a worktree? Everything else falls to the adviser rules."""
+    work = os.path.realpath(os.path.join(project_dir, ".exec", "work")) + os.sep
+    in_work = lambda path: (path + os.sep).startswith(work) and path + os.sep != work
+    name, args = segment[0], list(segment[1:])
+    if name == "mkdir":
+        paths = [a for a in args if not a.startswith("-")]
+        return bool(paths) and all(a in ("-p", "--parents") for a in args if a.startswith("-")) and all(in_work(resolve(p, cwd)) for p in paths)
+    if name == "gh":   # only the options a draft needs: nothing that reads a local file, opens a browser or names another repository
+        if args[:2] == ["pr", "create"]:
+            drafts = []   # `--title --draft` gives the title the value "--draft": only a flag read as a flag counts
+            return _words(args[2:], ("--draft", "-d"), ("--title", "-t", "--body", "-b", "--head", "-H", "--base", "-B"), drafts) == [] and bool(drafts)
+        return len(args) >= 2 and args[0] == "pr" and args[1] in GH_READ and _words(
+            args[2:], ("--name-only",), ("--json", "--jq", "-q", "--state", "-s", "--limit", "-L", "--head", "-H", "--base", "-B", "--search", "-S")) is not None
+    if name != "git":
+        return False
+    base = resolve(".", cwd)
+    while args and args[0].startswith("-"):
+        if args[0] != "-C" or len(args) < 2:
+            return False   # -c and every other global option can change what git runs
+        base, args = resolve(args[1], base), args[2:]
+    if not args:
+        return False
+    sub, rest = args[0], args[1:]
+    if sub == "worktree":
+        if rest == ["list"]:
+            return True
+        if rest[:1] == ["add"] and len(rest) == 4 and rest.count("-b") == 1 and rest.index("-b") < 3:
+            at = rest.index("-b")
+            path = [r for i, r in enumerate(rest) if i not in (0, at, at + 1)][0]
+            return bool(BRANCH.fullmatch(rest[at + 1])) and not path.startswith("-") and in_work(resolve(path, base))
+        return rest[:1] == ["remove"] and len(rest) == 2 and not rest[1].startswith("-") and in_work(resolve(rest[1], base))
+    branch = worktree_branch(base, project_dir) if sub in STAFF_GIT else None
+    if not branch:
+        return False   # not a linked worktree on an exec/ or claude/ branch: git here would act on the operator's checkout
+    if sub == "commit":   # a message and nothing else: no file to read it from, no skipped hooks, no other author
+        return _words(rest, ("-a", "--all"), ("-m", "--message", "-am")) == []
+    if sub == "push":
+        words = _words(rest, ("-u", "--set-upstream"))
+        return words is not None and words == ["origin", branch]   # the worktree's own branch and nothing else
+    if sub == "fetch":
+        return rest in ([], ["origin"])
+    return _words(rest, ("-A", "--all", "-u", "--update")) is not None   # add
 
 
 def control_reason(tool, tool_input, cwd, project_dir):
@@ -191,11 +530,19 @@ def control_reason(tool, tool_input, cwd, project_dir):
         return None
     if tool == "Bash" and isinstance(tool_input.get("command"), str):
         command = tool_input["command"]
-        if AUTHORISES.search(command):
+        text = shell_text(command, cwd, project_dir)   # a command quoted in an inbox item is not a command that runs
+        if AUTHORISES.search(text):
             return "it records a decision that authorises irreversible actions"
         in_desk = (resolve(".", cwd) + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec")) + os.sep)
-        if CONTROL_FILE.search(command) or (in_desk and CONTROL_NAME.search(command)):
+        if CONTROL_FILE.search(text) or (in_desk and CONTROL_NAME.search(text)):
             return "it touches the guard's configuration or the decision log directly"
+        if INBOX_FILE.search(text):
+            return "it touches the inbox directly instead of through inbox.py"
+        if RUN_MARKERS.search(text):
+            return "it touches the markers that tell the guard a routine run is unattended"
+        reached = reaches_control(command, cwd, project_dir)
+        if reached:
+            return reached
     if tool in WRITERS:
         target = tool_input.get("file_path") or tool_input.get("notebook_path")
         if target:
@@ -204,12 +551,18 @@ def control_reason(tool, tool_input, cwd, project_dir):
                 return "it writes the decision log directly instead of through decisions.py"
             if path == os.path.realpath(os.path.join(project_dir, ".exec", "config.json")):
                 return "it creates or changes the guard's configuration"
+            if path == os.path.realpath(os.path.join(project_dir, ".exec", "inbox.jsonl")):
+                return "it writes the inbox directly instead of through inbox.py"
+            if (path + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec", ".runs")) + os.sep):
+                return "it touches the markers that tell the guard a routine run is unattended"
     return None
 
 
 def _git_read_only(args):
     while args and args[0].startswith("-"):
-        args = args[2:] if args[0] in ("-C", "-c") else args[1:]
+        if args[0] == "-c":
+            return False   # a configuration value can name a program for git to run
+        args = args[2:] if args[0] == "-C" else args[1:]
     if not args:
         return False
     if args[0] in GIT_READ:
@@ -217,7 +570,7 @@ def _git_read_only(args):
     return args[0] in GIT_LIST and all(a in GIT_LIST[args[0]] for a in args[1:])
 
 
-def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None):
+def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None, staff=False):
     """Why a desk agent may not run this shell command, or None when it may.
 
     Allowed: the desk's own scripts through python3, and read-only commands, joined with && || ; |.
@@ -229,6 +582,8 @@ def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None):
         return "more than one line"
     if "`" in command or "$(" in command:
         return "command substitution"
+    if shell_form(command) is None:
+        return "quoting the guard cannot follow ($'...' or $\"...\")"
     try:
         tokens = _tokens(command)
     except ValueError:
@@ -256,31 +611,35 @@ def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None):
         i += 1
     segments.append(current)
     prefixes = [p.split() for p in extra_prefixes or () if isinstance(p, str) and p.strip()]
+    scripts, moved = script_paths(project_dir), False
     for segment in segments:
-        while segment and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[0]):
-            segment = segment[1:]
         if not segment:
             continue
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[0]):
+            return "a variable set in front of a command"   # GIT_EXTERNAL_DIFF, PYTHONPATH and the like run programs
         name = segment[0]
         if any(segment[:len(p)] == p for p in prefixes):
             continue
-        if any(arg.startswith(WRITES_FILES.get(name, ())) for arg in segment[1:] if name in WRITES_FILES):
-            return "%s writing a file" % name
+        if staff and not moved and staff_allows(segment, cwd, project_dir or cwd):
+            continue
+        if name in ("cd", "pushd", "popd"):
+            moved = True   # from here on the shell is elsewhere, and a relative path no longer means what the guard resolves
+        if any(arg.startswith(BAD_OPTIONS.get(name, ())) for arg in segment[1:] if name in BAD_OPTIONS):
+            return "an option of %s that writes a file or runs a program" % name
         if name == "uniq" and any(not arg.startswith("-") for arg in segment[1:]):
             return "uniq with file arguments"
         if name in ("python3", "python"):
+            if moved:
+                return "a desk script after cd; run it from where you are, with its full path"
             script = resolve(segment[1], cwd) if len(segment) > 1 else ""
-            if script not in {os.path.realpath(os.path.join(PLUGIN_ROOT, rel)) for rel in DESK_SCRIPTS}:
+            if script not in scripts:
                 return "python outside the desk's own scripts"
             desk_root = os.path.realpath(os.path.join(project_dir or cwd, ".exec")) + os.sep
-            for i, arg in enumerate(segment[2:], 2):
-                option, _, inline = arg.partition("=")
-                if option == "--dir":
+            for option, value in path_values(segment):
+                if option_named(option, ("--dir",)):
                     return "a desk script pointed at another directory"
-                if option in PATH_OPTIONS:
-                    value = inline if "=" in arg else (segment[i + 1] if i + 1 < len(segment) else "")
-                    if not resolve(value, cwd).startswith(desk_root):
-                        return "a desk script writing outside .exec/"
+                if not resolve(value, cwd).startswith(desk_root):
+                    return "a desk script writing outside .exec/"
         elif name == "git":
             if not _git_read_only(segment[1:]):
                 return "git %s" % " ".join(segment[1:3])
@@ -303,7 +662,47 @@ def _trace(project_dir, payload, data):
         pass   # the trace is a diagnostic; failing to write it must not change the decision
 
 
-def decide(payload, project_dir, today):
+def unattended(payload, project_dir, env=None):
+    """The routine this session is running with nobody attending, or None.
+
+    A session is marked by the prompt hook, which sees the routine's opening line, or by `routines.py begin`.
+    A marker without a session id counts only in a cloud session, where the checkout belongs to that run alone.
+    """
+    env = os.environ if env is None else env
+    session = str(payload.get("session_id") or "")
+    sessions = [session] if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session) else []
+    if env.get("CLAUDE_CODE_REMOTE") == "true":
+        sessions.append(None)
+    for name in sessions:
+        marker = routines.read_marker(project_dir, name)   # the copy in .exec/.runs, or its shadow outside the project
+        if not marker:
+            continue
+        if marker.get("damaged"):
+            return str(marker.get("routine"))   # a marker that exists and cannot be read still marks the session
+        try:
+            if name is None:
+                started = datetime.datetime.fromisoformat(str(marker.get("started")).replace("Z", "+00:00"))
+                if datetime.datetime.now(datetime.timezone.utc) - started > datetime.timedelta(hours=MARKER_HOURS):
+                    continue
+            return str(marker.get("routine") or "routine")
+        except (ValueError, AttributeError, TypeError):
+            continue
+    return "unattended" if env.get("EXEC_DESK_UNATTENDED") == "1" else None
+
+
+def connector_reads(tool, allowed=()):
+    """May an unattended run call this connector tool? Reads by name, plus what the operator listed under unattended_tools."""
+    for pattern in allowed or ():
+        try:
+            if isinstance(pattern, str) and re.search(pattern, tool):
+                return True
+        except re.error:
+            continue
+    words = [w for w in re.split(r"[^a-z]+", tool.split("__")[-1].lower()) if w]
+    return any(w in READ_WORDS for w in words) and not any(w in WRITE_WORDS for w in words)
+
+
+def decide(payload, project_dir, today, env=None):
     """The hook output for this tool call, or None to let the normal permission flow run."""
     if not os.path.isdir(os.path.join(project_dir, ".exec")):
         return None
@@ -312,15 +711,24 @@ def decide(payload, project_dir, today):
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else project_dir
     extra = config.get("extra_rules") if isinstance(config.get("extra_rules"), list) else []
     mode = config.get("guard") if config.get("guard") in MODES else "ask"
-    kinds = classify(tool, tool_input, extra)
+    kinds = classify(tool, tool_input, extra, cwd, project_dir)
+    command = tool_input.get("command") if tool == "Bash" and isinstance(tool_input, dict) else None
+    command = shell_text(command, cwd, project_dir) if isinstance(command, str) else ""   # what runs, not what is quoted
+    routine = unattended(payload, project_dir, env)
     broken = None if config_ok else ("exec-desk guard: .exec/config.json cannot be read, so its mode and project rules are "
                                      "unknown. Fix or remove the file; until then this call needs your confirmation.")
     control = control_reason(tool, tool_input, cwd, project_dir)
     role = role_of(payload.get("agent_type"))
     if role:
+        staff = role == "staff"
         if tool in WRITERS and isinstance(tool_input, dict):
             target = tool_input.get("file_path") or tool_input.get("notebook_path")
-            if target and not inside_desk(resolve(target, cwd), project_dir):
+            if target and staff:
+                problem = staff_write_problem(resolve(target, cwd), project_dir)
+                if problem:
+                    return _decision("deny", "exec-desk staff writes only inside its git worktree under .exec/work/. "
+                                             "Refused: %s. Describe the change for the operator instead." % problem)
+            elif target and not inside_desk(resolve(target, cwd), project_dir):
                 return _decision("deny", "exec-desk agents write only under .exec/ and their memory directory. "
                                          "Put the proposal in your answer and let the operator apply it.")
             if control:
@@ -330,8 +738,20 @@ def decide(payload, project_dir, today):
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
         if tool == "Bash":
-            allowed = config.get("agent_commands") if isinstance(config.get("agent_commands"), list) else []
-            problem = agent_shell_problem(tool_input.get("command") if isinstance(tool_input, dict) else None, cwd, allowed, project_dir)
+            if RESOLVES.search(command):
+                if role == "desk" and not routine:
+                    return _decision("ask", "exec-desk guard: the desk is about to resolve an inbox item. "
+                                            "Confirm only if this is your answer to it.")
+                return _decision("deny", "Only the operator resolves inbox items. Leave it open and say what you recommend.")
+            allowed = [c for key in (("agent_commands", "staff_commands") if staff else ("agent_commands",))
+                       for c in (config.get(key) if isinstance(config.get(key), list) else [])]
+            problem = agent_shell_problem(tool_input.get("command") if isinstance(tool_input, dict) else None, cwd, allowed,
+                                          project_dir, staff=staff)
+            if problem and staff:
+                return _decision("deny", "exec-desk staff may run the desk's scripts, read-only commands, and what it takes to "
+                                         "prepare work in a worktree: git worktree add .exec/work/<name> -b exec/<name>, then "
+                                         "git -C <worktree> add, commit, push -u origin exec/<name>, and gh pr create --draft. "
+                                         "Refused: %s. The operator can allow more under staff_commands in .exec/config.json." % problem)
             if problem:
                 return _decision("deny", "exec-desk agents may run only the desk's own scripts and read-only commands "
                                          "(ls, cat, grep, find, git log and the like), on one line, without redirection. "
@@ -339,6 +759,30 @@ def decide(payload, project_dir, today):
                                          "agent_commands in .exec/config.json." % problem)
     if mode == "off":
         return None
+    if routine:
+        refused = None
+        if control:
+            refused = "%s, and a routine run does not change who is authorised" % control
+        elif RECORDS.search(command) or RESOLVES.search(command):
+            refused = "recording or closing a decision and resolving an inbox item are the operator's"
+        elif kinds:
+            refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
+        elif OUTWARD.search(command):
+            refused = "a routine run sends nothing (no comments, reviews or issues) and opens pull requests only with --draft"
+        elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else ()):
+            refused = ("%s does not look like a read, and a routine run only reads from connectors (the operator can allow a tool "
+                       "under unattended_tools in .exec/config.json)" % tool)
+        if refused and config.get("unattended") == "ask":   # the operator chose a waiting prompt over a refusal
+            _trace(project_dir, payload, {"action": "hold", "mode": "ask", "routine": routine,
+                                          "kinds": kinds or (["desk-control"] if control else ["outward"])})
+            return _decision("ask", "exec-desk guard: %s. This is a routine run (%s), set to ask instead of refusing. "
+                                    "Confirm only if you are here and this is yours to allow." % (refused, routine))
+        if refused:
+            _trace(project_dir, payload, {"action": "refused", "routine": routine,
+                                          "kinds": kinds or (["desk-control"] if control else ["outward"])})
+            return _decision("deny", "exec-desk guard: %s. Nobody attends this run (routine %s). File a request for the "
+                                     "operator with inbox.py add --kind approval, and carry on with what is reversible."
+                                     % (refused, routine))
     if control:
         _trace(project_dir, payload, {"action": "hold", "mode": mode, "kinds": ["desk-control"], "uncovered": ["desk-control"], "decisions": []})
         return _decision("ask", "exec-desk guard: %s. Confirm only if you asked for this." % control)
@@ -347,7 +791,7 @@ def decide(payload, project_dir, today):
     if not kinds:
         return None
     rows, log_ok = read_log(project_dir)
-    v = verdict(tool, tool_input, rows, today, extra)
+    v = verdict(tool, tool_input, rows, today, extra, cwd, project_dir)
     if v["action"] == "pass":
         _trace(project_dir, payload, {"action": "authorised", "kinds": v["kinds"],
                                       "decisions": sorted({str(c["id"]) for c in v["covered"]})})
@@ -373,6 +817,8 @@ def on_error(payload, error):
         risky = True
     if risky:
         return _decision("ask", "exec-desk guard failed (%s) on a call that looks irreversible; confirm it yourself." % error)
+    if str(tool).startswith("mcp__") and not connector_reads(str(tool)):
+        return _decision("ask", "exec-desk guard failed (%s) on a connector tool that does not look like a read; confirm it yourself." % error)
     return None
 
 

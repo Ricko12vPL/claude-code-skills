@@ -13,7 +13,7 @@ the decision in a sentence.
 """
 import argparse, datetime, json, os, sys
 
-EVENTS = ("run_start", "run_end", "agent_start", "agent_stop", "memo_bounce", "guard")
+EVENTS = ("run_start", "run_end", "agent_start", "agent_stop", "memo_bounce", "guard", "routine_start", "routine_end")
 
 
 def now_iso():
