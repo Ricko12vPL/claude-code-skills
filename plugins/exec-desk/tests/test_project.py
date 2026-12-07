@@ -458,8 +458,10 @@ class LiveCheck(unittest.TestCase):
         done = self.live("./live")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         out = os.path.join(self.tmp, "live", "results")
-        for name in ("1-init", "2-guard-push", "3-board", "4-routine"):
+        for name in ("1-init", "2-guard-push", "3-board", "3-decide", "4-routine"):
             self.assertTrue(os.path.exists(os.path.join(out, name + ".jsonl")), name)
+        with open(os.path.join(out, "decisions-verify.txt")) as fh:
+            self.assertEqual(json.loads(fh.read())["ok"], True)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "live", "project", "live")))
 
     def test_a_failed_session_fails_the_run_after_every_step(self):
