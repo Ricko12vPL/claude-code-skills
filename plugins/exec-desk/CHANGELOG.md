@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Added
+- `tools/difftest.py`: the guard checked against what bash and zsh actually run. Generated commands, built from quoting, escapes, substitutions, subshells, `eval`, `sh -c`, wrappers, redirections and wildcards, run in a real shell whose programs are stand-ins that only record their arguments and working directory, isolated from the network and as an unprivileged user. Every recorded call is judged on its own, in the directory it ran in; whatever the guard let through as a whole that a recorded call would have held is a finding. `make difftest` runs 3000 commands per shell, and CI runs the same on every pull request. The method and its limits are in `docs/DIFFERENTIAL.md`.
+
+- Every agent runs on Claude Opus 5.5 at high effort (`model: claude-opus-5-5`, `effort: high`) instead of inheriting the session's model. The operator changes it for the dispatched agents, all of them or one role, in an `agents` section of `.exec/config.json`; `models.py show` checks the settings and lists what the desk passes when it dispatches each role. The desk session starts on its agent file's setting, or on `exd --model <alias>`.
+
+Fixed
+- The first runs found commands the guard passed although the shell ran something it holds, every one present in 0.3.0. A command the guard could not take apart (`$'...'`, a substitution) was matched as raw text, so quotes or a backslash inside a word hid it: `npm $"publish"`, `$'rm' -\rf build`, `find . $'-delete'`, `gh $'pr' me\rge 12`. Such a command is now also read with its quotes and escapes removed, and code handed to `eval` or `sh -c` is read the same way. The control check missed a program behind braces, a keyword or a wrapper (`{ "mv" ".exec" old; }`, `sudo mv .exec old`, `timeout 5 nice -n 1 mv .exec old`), the decision log or the configuration reached through a wildcard (`cp x .exec/[d]ecisions.jsonl`), a redirection in a command it could not take apart, and control state reached inside code handed to `eval` or `sh -c`, including the words after the code (`sh -c 'mv "$1" old' sh .exec`) and a `cd` inside `eval`, which carries on in the same shell. Later runs found three more: a `cd` in a pipeline or a background job changes nothing, so a path after it is now checked against every directory the shell may be in; `A='b c' mv .exec old`, read loosely, made `c` the program; and a backslash at the end of a line, which the shell uses to join two lines, split the command for the guard, while a backslash at the end of a comment made the guard carry the comment onto the next line and miss a push to main. Each now has a regression test. The final guard shows no finding on 100 000 generated commands per shell.
+
 ## 0.3.0
 
 The desk works when nobody is looking, and prepares work without ever acting irreversibly.

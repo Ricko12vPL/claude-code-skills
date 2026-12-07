@@ -231,6 +231,13 @@ class Structure(unittest.TestCase):
             self.assertIn(needle, staff)
         self.assertNotIn("POSITION:", staff, "staff reports, it does not write position memos")
 
+    def test_every_agent_runs_on_opus_5_5_at_high_effort_unless_the_operator_says_otherwise(self):
+        for role in ROLES:
+            meta = front(os.path.join(ROOT, "agents", role + ".md"))[0]
+            self.assertEqual((meta.get("model"), meta.get("effort")), ("claude-opus-5-5", "high"), role)
+        desk = front(os.path.join(ROOT, "agents", "desk.md"))[1]
+        self.assertIn("models.py", desk, "the desk reads the operator's model settings before it dispatches")
+
     def test_every_referenced_plugin_path_and_agent_exists(self):
         files = glob.glob(os.path.join(ROOT, "commands", "*.md")) + glob.glob(os.path.join(ROOT, "agents", "*.md")) + \
             [os.path.join(ROOT, "skills", "exec-desk", "SKILL.md")]

@@ -2,7 +2,7 @@
 
 Every entry below was a real defect in this plugin. Each was found by a review or by a test written for something else, and each now has a regression test in `tests/`. They are kept in one place because the pattern behind each will return in any system that lets a model call tools.
 
-Three things found them: a second agent that reviewed the hooks without having seen them written, the automated review on each pull request, and deliberate mutations of the checks (remove a line, see whether a test notices).
+Four things found them: a second agent that reviewed the hooks without having seen them written, the automated review on each pull request, deliberate mutations of the checks (remove a line, see whether a test notices), and, since the fourth such entry below, a differential test that runs generated commands in a real bash and zsh and compares what ran with what the guard said (`docs/DIFFERENTIAL.md`).
 
 ## The checker and the shell read different programs
 
@@ -16,7 +16,9 @@ Three things found them: a second agent that reviewed the hooks without having s
 
 **A flag passed as another option's value still looked like a flag.** `gh pr create --title --draft --body x` contains `--draft`, and creates a pull request that is not a draft, titled "--draft". The check now asks the same parse that consumes the values.
 
-What this taught: a check that parses a command differently from the program that will run it is checking some other command. Where the two can differ, parse so that more text counts as code, and prefer a list of what is allowed to a list of what is not.
+**The fourth time, a machine found it, and found a whole family.** The guard falls back to matching raw text when it cannot take a command apart, and in raw text quotes and backslashes split words: `npm $"publish"` and `$'rm' -\rf build` passed 0.3.0. The same differential run found the control check blind behind braces, keywords and wrappers (`{ "mv" ".exec" old; }`, `sudo mv .exec old`), through a wildcard on the decision log, and inside code handed to `eval` or `sh -c`, where a `cd` inside `eval` moves the rest of the line and the words after `sh -c` code are its arguments. On 1500 generated commands, 477 held a call that 0.3.0 let through. Every case is fixed with a regression test, and the same run now gates each pull request.
+
+What this taught: a check that parses a command differently from the program that will run it is checking some other command. Where the two can differ, parse so that more text counts as code, and prefer a list of what is allowed to a list of what is not. And stop finding the differences by review: the program that will run the command is available, so ask it.
 
 ## Text taken for a command, and a command taken for text
 

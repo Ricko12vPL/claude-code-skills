@@ -46,6 +46,12 @@ From inside any session the same loop is available as commands:
     /exec-desk:routines                    # show, change and schedule the routines
     /exec-desk:run <routine id>            # run one routine now, with you present
 
+Every agent of the desk runs on Claude Opus 5.5 at high effort. To change that for the agents the desk dispatches, all of them or one role, add an `agents` section to `.exec/config.json` and check it with `models.py show`:
+
+    "agents": {"effort": "max", "roles": {"cfo": {"model": "sonnet", "effort": "medium"}}}
+
+A model is an alias (`opus`, `sonnet`, `haiku`, `fable`), because that is what a dispatch can carry. To run every agent on another full model ID, start Claude Code with `CLAUDE_CODE_SUBAGENT_MODEL=<id>` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`. The desk session itself is not dispatched, so the section does not reach it: it starts on its agent file's setting, and `exd --model <alias>` starts it on another model.
+
 ## The desk on its own
 
 Routines are listed in `.exec/routines.json` and are yours to change: turn one off, move it, or add your own with a task in your own words. `/exec-desk:routines` shows them and creates the matching scheduled tasks in Claude Code. A routine runs in one of three places:
@@ -89,7 +95,7 @@ To have the desk in the Claude app as well, turn the plugin on for your account:
 | `scripts/memo.py`, `trace.py`, `profile_project.py` | memo contract, run trace and statistics, project profile |
 | `evals/` | eleven behaviour cases for `claude plugin eval` |
 
-`docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
+`docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `docs/DIFFERENTIAL.md` describes the test that checks the guard against what bash and zsh actually run; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
 
 ## What it will not do
 

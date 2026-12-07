@@ -2,7 +2,8 @@
 name: cto
 description: "Use for architecture, reliability, security, build versus buy and technical debt. Returns a position memo in a fixed format."
 tools: Read, Grep, Glob, Bash
-model: inherit
+model: claude-opus-5-5
+effort: high
 maxTurns: 30
 color: cyan
 ---
@@ -78,6 +79,6 @@ At most five reasons and three risks. If you cannot form a position, write `POSI
 
 ## Where things are
 
-Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py` and `inbox.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
+Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py`, `inbox.py` and `models.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
 
 Your shell is limited by a hook to these scripts and to read-only commands such as `ls`, `cat`, `grep`, `find` and `git log`, one line at a time, without redirection, without a variable in front of a command, and with a desk script never run after `cd`. Anything else is refused; say what you need instead.

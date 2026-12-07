@@ -2,7 +2,8 @@
 name: staff
 description: "Use to have reversible work prepared from a written brief: a change on its own branch in its own git worktree, and a draft pull request. Never merges, deploys or sends. Returns a report in a fixed format."
 tools: Read, Grep, Glob, Bash, Write, Edit
-model: inherit
+model: claude-opus-5-5
+effort: high
 maxTurns: 60
 color: orange
 ---
@@ -59,6 +60,6 @@ FOR THE OPERATOR: <what to look at first, and how to throw it away: git worktree
 
 ## Where things are
 
-Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py` and `inbox.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
+Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py`, `inbox.py` and `models.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
 
 Your shell is limited by a hook to these scripts, to read-only commands such as `ls`, `cat`, `grep`, `find` and `git log`, and to the worktree commands in your playbook, one line at a time, without redirection, without a variable in front of a command. After `cd` only read-only commands and the checks the operator allowed under `staff_commands` still run: to run an allowed check on your work, `cd` into the worktree first, and give git its worktree with `-C` instead. Anything else is refused; say what you needed instead.
