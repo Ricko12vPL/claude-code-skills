@@ -105,8 +105,9 @@ From then on, open a second terminal in the project and type `exd`.
 
 What it does beyond giving advice:
 
-- **Holds irreversible actions.** In a project with a `.exec/` directory, a production deploy, a push to main, a migration or a recursive delete is held in every session until an open decision in the log covers it. Recording such an authorisation always asks you first.
-- **Confines its own agents.** The desk's agents advise. Their file tools write only under `.exec/`, and their shell runs only the desk's scripts and read-only commands. A hook enforces this, not a prompt.
+- **Holds irreversible actions.** In a project with a `.exec/` directory, a guard recognises common irreversible commands by pattern: production deploys, pushes to main, migrations run with Supabase, Prisma or Alembic, recursive deletes. In its default mode, `ask`, it stops such a command for your confirmation unless an open decision in the log covers it. The other modes are `note` (remark on it and let it through), `block` (refuse it) and `off`. Recording an authorisation asks you first, except when the guard is off.
+- **Has limits you should know.** A command the patterns do not recognise is not held: a project's own deploy script, or `python manage.py migrate`, passes until you add a rule for it in `.exec/config.json`. A session that was already open when the plugin was installed has no guard until it runs `/reload-plugins` or restarts. See "Limits worth knowing" in the [architecture notes](plugins/exec-desk/docs/ARCHITECTURE.md).
+- **Confines its own agents.** The desk's agents advise. Their file tools write only under `.exec/` and the agent-memory directories of the project and the user, and their shell runs only the desk's scripts and read-only commands. A hook enforces this, not a prompt.
 - **Checks its own output.** Every memo must keep a fixed format with a confidence and a source on each reason; a memo that breaks it is sent back once.
 - **Keeps score.** The decision log is append-only and hash-chained. When you close a decision with its outcome, the log computes a Brier score for the log and for each role.
 
