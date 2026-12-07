@@ -115,7 +115,7 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `scripts/desk_mcp.py`, `.mcp.json` | an MCP server, started with the plugin, that shows the desk's state read-only: status, inbox, decisions, briefs |
 | `evals/` | 44 behaviour cases in six categories for `claude plugin eval`, a floor for each, and `tools/evals_report.py` for the results table and the release gate |
 
-`docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `docs/DIFFERENTIAL.md` describes the test that checks the guard against what bash and zsh actually run; `docs/RESULTS.md` has what real runs on Claude Code showed, and `tools/live_check.sh` repeats them on your own machine; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
+`docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `docs/DIFFERENTIAL.md` describes the test that checks the guard against what bash and zsh actually run; `docs/RESULTS.md` has what real runs on Claude Code showed and `docs/LESSONS.md` what they taught about building and testing a harness, and `tools/live_check.sh` repeats them on your own machine; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
 
 ## What it will not do
 

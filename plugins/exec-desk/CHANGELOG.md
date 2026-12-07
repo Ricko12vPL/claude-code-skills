@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `docs/LESSONS.md`: what the first live run taught about building and testing an agent harness: guards that block their own playbooks, trust decisions hidden in parser conveniences, graders that cannot see a false claim about tool use, graders as code with tests, ablation over raw scores, and cost and time as results.
 - Memory the desk can trust: `scripts/memory.py` keeps `.exec/memory.jsonl`, append-only. Every fact has a source, the date it was learnt and a date to check it again (90 days unless given). A value that contradicts the one held is recorded beside it and the key is flagged as a conflict; nothing is overwritten, and only the operator settles a conflict (the guard refuses `memory.py settle` to agents and unattended runs, and holds a hand edit of the file). The desk reads the memory when it frames a decision and passes remembered facts to the roles with their sources.
 - An MCP server for the desk's state, started with the plugin (`.mcp.json`, `scripts/desk_mcp.py`): `desk_status`, `inbox_list`, `decisions_list`, `decision_get`, `memory_list`, `briefs_list` and `brief_read`, all read-only and marked so, standard library only. A brief is read only by a name the briefs folder lists, so no path reaches anything else.
 - `live_check.sh` continues the board session with `/exec-desk:decide`, so the run ends with the operator's decision in the log, each role's position and the verdict beside it, and the log's chain checked.
