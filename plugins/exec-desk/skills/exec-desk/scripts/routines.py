@@ -17,7 +17,7 @@ inside one session). /exec-desk:routines creates and updates those from `plan`.
 
 Standard library only.
 """
-import argparse, datetime, json, os, re, sys
+import argparse, datetime, hashlib, json, os, re, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -168,21 +168,50 @@ def session_of(given):
     return value
 
 
+def shadow_marker(project_dir, session):
+    """A second copy of a run marker, outside the project, so deleting the first does not unmark the session."""
+    key = hashlib.sha256(os.path.realpath(project_dir).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(tempfile.gettempdir(), "exec-desk-run-%s-%s.json" % (key, session or "unknown"))
+
+
+def marker_paths(project_dir, session):
+    return [os.path.join(project_dir, ".exec", ".runs", (session or "unknown") + ".json"), shadow_marker(project_dir, session)]
+
+
+def read_marker(project_dir, session):
+    """The marker for this session from whichever copy can be read, or None."""
+    for path in marker_paths(project_dir, session):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                marker = json.load(fh)
+            if isinstance(marker, dict):
+                return marker
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def write_marker(project_dir, marker):
+    """Write both copies. The one in the project must succeed; the shadow copy is best effort."""
+    first, shadow = marker_paths(project_dir, marker.get("session"))
+    os.makedirs(os.path.dirname(first), exist_ok=True)
+    with open(first, "w", encoding="utf-8") as fh:
+        json.dump(marker, fh)
+    try:
+        with open(shadow, "w", encoding="utf-8") as fh:
+            json.dump(marker, fh)
+    except OSError:
+        pass
+
+
 def mark_run(exec_dir, routine_id, session, event):
     """Record that a routine run started or ended. The guard treats a marked session as unattended."""
     now = trace.now_iso()
-    runs = os.path.join(exec_dir, ".runs")
-    path = os.path.join(runs, (session or "unknown") + ".json")
+    project_dir = os.path.dirname(exec_dir)
     marker = {"routine": routine_id, "session": session, "started": now}
-    if event == "routine_end" and os.path.exists(path):
-        try:
-            with open(path, encoding="utf-8") as fh:
-                marker = dict(json.load(fh), ended=now)
-        except (OSError, ValueError):
-            marker["ended"] = now
-    os.makedirs(runs, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(marker, fh)
+    if event == "routine_end":
+        marker = dict(read_marker(project_dir, session) or marker, ended=now)   # ending a run stamps the marker; it never removes it
+    write_marker(project_dir, marker)
     trace.append(os.path.join(exec_dir, "trace.jsonl"), event, session=session, data={"routine": routine_id}, now=now)
     return {"routine": routine_id, "session": session, "cloud": os.environ.get("CLAUDE_CODE_REMOTE") == "true", "at": now}
 

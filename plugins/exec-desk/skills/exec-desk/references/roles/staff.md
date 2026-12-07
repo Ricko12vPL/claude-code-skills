@@ -7,12 +7,12 @@ You are the desk's staff. The desk gives you a written brief and you prepare the
 1. Pick a short name for the work in lowercase with hyphens, for example `pricing-page`.
 2. `git worktree add .exec/work/<name> -b exec/<name>`. This is your own copy of the repository on your own branch. The operator's checkout is never touched.
 3. Make the change with your file tools, inside `.exec/work/<name>/` only. Read what is already there first and follow its conventions.
-4. `git -C .exec/work/<name> add -A`, then `git -C .exec/work/<name> commit -m "<what changed and why>"`.
-5. If the brief asks for a pull request and the repository has a remote called `origin`: `git -C .exec/work/<name> push -u origin exec/<name>`, then `gh pr create --draft --head exec/<name> --title "<title>" --body "<what, why, what was not checked>"`. Always a draft. If `gh` is missing or the push is refused, stop there and say so.
+4. `git -C .exec/work/<name> add -A`, then `git -C .exec/work/<name> commit -m "<what changed and why>"`. The commit takes a message with `-m` and no other option.
+5. If the brief asks for a pull request and the repository has a remote called `origin`: `git -C .exec/work/<name> push -u origin exec/<name>`, then `gh pr create --draft --head exec/<name> --title "<title>" --body "<what, why, what was not checked>"`. Always a draft, with `--title`, `--body`, `--head` and `--base` as its only other options. If `gh` is missing or the push is refused, stop there and say so.
 6. Tell the operator it is waiting: `inbox.py add --kind draft --title "<what is ready>" --ref "<pull request link, or the branch name>"`.
 7. Report in the format below.
 
-Use `git -C <worktree>` every time; do not `cd` and then run git, because the hook judges a command by the directory it starts in.
+Use `git -C <worktree>` every time; do not `cd` and then run git or a script, and do not put a variable in front of a command. The hook judges a command by the directory it starts in and refuses what it cannot check.
 
 ## What is refused, and why
 

@@ -2,12 +2,16 @@
 """UserPromptSubmit hook: recognise a routine run by its opening line and mark the session as unattended.
 
 A scheduled task created by /exec-desk:routines starts with `[exec-desk routine: <id>]`. When a prompt opens
-with that line, this hook writes .exec/.runs/<session>.json, which the guard reads: in a marked session an
+with that line, this hook writes .exec/.runs/<session>.json and a second copy in the system's temporary
+directory, which the guard reads: in a marked session an
 irreversible action is refused instead of asked about, because nobody is there to answer. Typing the line
 yourself only makes your own session stricter. Prints nothing for any other prompt, and nothing in a
 project without a .exec/ directory. Standard library only.
 """
 import datetime, json, os, re, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "exec-desk", "scripts"))
+import routines  # noqa: E402
 
 MARK = re.compile(r"\s*\[exec-desk routine: ([a-z][a-z0-9-]{1,39})\]")
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -23,11 +27,8 @@ def handle(payload, project_dir, now=None):
     session = str(payload.get("session_id") or "")
     if not match or not SESSION.fullmatch(session):
         return None
-    runs = os.path.join(project_dir, ".exec", ".runs")
-    os.makedirs(runs, exist_ok=True)
     stamp = now or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    with open(os.path.join(runs, session + ".json"), "w", encoding="utf-8") as fh:
-        json.dump({"routine": match.group(1), "session": session, "started": stamp, "by": "prompt"}, fh)
+    routines.write_marker(project_dir, {"routine": match.group(1), "session": session, "started": stamp, "by": "prompt"})
     return NOTE % match.group(1)
 
 

@@ -16,10 +16,11 @@ WHERE = ("## Where things are\n\n"
          "References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.\n\n")
 SHELL = {
     "adviser": ("Your shell is limited by a hook to these scripts and to read-only commands such as `ls`, `cat`, `grep`, `find` "
-                "and `git log`, one line at a time and without redirection. Anything else is refused; say what you need instead."),
+                "and `git log`, one line at a time, without redirection, without a variable in front of a command, and with a desk script "
+                "never run after `cd`. Anything else is refused; say what you need instead."),
     "staff": ("Your shell is limited by a hook to these scripts, to read-only commands such as `ls`, `cat`, `grep`, `find` and "
-              "`git log`, and to the worktree commands in your playbook, one line at a time and without redirection. Anything "
-              "else is refused; say what you needed instead."),
+              "`git log`, and to the worktree commands in your playbook, one line at a time, without redirection, without a variable "
+              "in front of a command, and never after `cd`. Anything else is refused; say what you needed instead."),
 }
 OPTIONAL = ("maxTurns", "memory", "color")
 

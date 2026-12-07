@@ -50,6 +50,21 @@ def read_manifest(target):
         return None
 
 
+def outside(rel):
+    """Is this manifest entry anything but a plain path inside the copy?"""
+    return not isinstance(rel, str) or not rel or os.path.isabs(rel) or "\\" in rel or rel != os.path.normpath(rel) \
+        or ".." in rel.split("/")
+
+
+def first_link(target):
+    """A symbolic link anywhere inside the copy, or None. The copy is written and removed only through real directories."""
+    for base, dirs, names in os.walk(target):
+        for name in dirs + names:
+            if os.path.islink(os.path.join(base, name)):
+                return os.path.relpath(os.path.join(base, name), target)
+    return None
+
+
 def compare(target, manifest):
     changed, missing = [], []
     for rel, want in sorted(manifest["files"].items()):
@@ -87,7 +102,13 @@ def main(argv=None):
             return fail("%s is a symbolic link; the desk is only written into real directories" % path)
     if os.path.realpath(ROOT) == os.path.realpath(target):
         return fail("this is the embedded copy itself; run the script from the installed plugin to update it")
+    link = first_link(target) if os.path.isdir(target) else None
+    if link:
+        return fail("%s holds a symbolic link (%s); remove it yourself, the desk is only written through real directories" % (target, link))
     manifest = read_manifest(target)
+    if manifest and any(outside(rel) for rel in manifest["files"]):
+        return fail("the manifest in %s names paths outside the copy, so it was not written by this script; "
+                    "nothing was changed. Remove the directory yourself." % target)
     if args.uninstall:   # only ever removes the files the manifest lists, so a foreign directory is simply left alone
         if manifest:
             remove_ours(target, manifest)

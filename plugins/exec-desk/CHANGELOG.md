@@ -20,6 +20,10 @@ Changed
 - The session band also shows what waits in the inbox and how many routines are on.
 - The skill says how to behave in each place it can load: a project session, a scheduled run, the Claude app's tasks, and a chat without project files.
 
+Reviewed
+- An independent review of the hooks before release confirmed five problems, each now fixed with a regression test: a `cd` in front of a script path let a desk agent run a file it had planted under `.exec/` (introduced with the embedded copy); a wildcard removed a run's unattended mark, after which a covered irreversible action passed; staff's `gh pr create` could name another repository or read a local file into the pull request body; an abbreviated `--no-verify` skipped git hooks; and a crashing guard let connector writes through unasked. A tampered manifest or a symbolic link inside the embedded copy could make the installer delete or write outside it; both are now refused.
+- The same review listed ways a "read-only" command could run a program, present since 0.2.0: a variable in front of a command (`GIT_EXTERNAL_DIFF`, `PYTHONPATH`), `git -c`, `git grep -O`, `rg --pre`, `sort --compress-program`. Desk agents are now refused all of them.
+
 Not verified in this release: a scheduled run in the cloud or the desktop app, whether a cloud run loads the hooks of an embedded plugin, Remote Control with `--agent`, and the three new behaviour cases, which call the model.
 
 ## 0.2.0
