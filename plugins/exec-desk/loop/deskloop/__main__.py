@@ -39,7 +39,10 @@ def events_for(project, quiet, session):
 
     def events(kind, data):
         if os.path.isdir(os.path.join(project, ".exec")):
-            desk_trace.append(path, "loop_" + kind, agent="deskloop", session=session, data=data)
+            try:
+                desk_trace.append(path, "loop_" + kind, agent="deskloop", session=session, data=data)
+            except OSError:
+                pass   # the trace is a diagnostic: a linked or unwritable trace.jsonl does not stop the run
         if not quiet and kind in ("tool_refused", "tool_failed", "run_end"):
             sys.stderr.write("[%s] %s\n" % (kind, json.dumps(data, ensure_ascii=False)[:300]))
     return events

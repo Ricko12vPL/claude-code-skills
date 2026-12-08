@@ -214,13 +214,22 @@ class Structure(unittest.TestCase):
             self.assertEqual(meta["name"], role)
             self.assertTrue(meta["description"].startswith("Use "), role)
             self.assertTrue(body.strip())
-            tools[role] = [t.strip() for t in meta["tools"].split(",")]
+            if role in ("ceo", "coo", "cfo", "cto"):
+                # advisers inherit the session's tools so they can read its connectors. Two layers keep them to reads:
+                # what writes, runs code, fetches or reaches another session is taken away here, and the guard, which
+                # sees every tool, refuses anything an adviser has that is not a read (RoleConnectors in test_guard.py)
+                self.assertNotIn("tools", meta, role)
+                withheld = [t.strip() for t in meta["disallowedTools"].split(",")]
+                for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Agent", "PowerShell", "Skill", "SendMessage",
+                             "WebFetch", "WebSearch", "CronCreate", "RemoteTrigger", "Monitor", "REPL"):
+                    self.assertIn(tool, withheld, (role, tool))
+                self.assertIn("connector", body.lower(), role)
+            else:
+                tools[role] = [t.strip() for t in meta["tools"].split(",")]
         self.assertEqual(tools["board"], ["Read", "Grep", "Glob"])
-        for role in ("ceo", "coo", "cfo", "cto"):
-            self.assertEqual(tools[role], ["Read", "Grep", "Glob", "Bash"], role)
         self.assertIn("Agent", tools["desk"])
         self.assertEqual(tools["staff"], ["Read", "Grep", "Glob", "Bash", "Write", "Edit"])
-        self.assertEqual([role for role in ROLES if "Agent" in tools[role]], ["desk"], "only the desk dispatches")
+        self.assertEqual([role for role in tools if "Agent" in tools[role]], ["desk"], "only the desk dispatches")
         meta, body = front(os.path.join(ROOT, "agents", "desk.md"))
         self.assertEqual(meta["memory"], "project")
         for role in ("ceo", "coo", "cfo", "cto", "board", "staff"):
@@ -504,6 +513,18 @@ class Evals(unittest.TestCase):
     def test_bash_graders_are_built_from_one_table(self):
         done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "graders.py"), "--check"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_the_guard_sees_every_tool_and_only_the_connector_roles_are_told_about_connectors(self):
+        hooks = json.loads(read(os.path.join(ROOT, "hooks", "hooks.json")))
+        matcher = re.compile(hooks["hooks"]["PreToolUse"][0]["matcher"])
+        for tool in ("Bash", "Write", "Edit", "PowerShell", "Skill", "WebFetch", "SendMessage", "mcp__x__y", "SomeFutureTool", "Agent"):
+            self.assertTrue(matcher.fullmatch(tool), tool)
+        for tool in ("Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch", "TaskOutput", "BashOutput"):
+            self.assertFalse(matcher.fullmatch(tool), "the tools that only read skip the hook's start-up cost: " + tool)
+        for role in ("ceo", "coo", "cfo", "cto"):
+            self.assertIn("Connectors:", read(os.path.join(ROOT, "agents", role + ".md")), role)
+        for role in ("desk", "board", "staff"):
+            self.assertNotIn("Connectors:", read(os.path.join(ROOT, "agents", role + ".md")), role)
 
     def test_no_grader_takes_long_on_long_or_repetitive_commands(self):
         # a regex engine cannot be interrupted, so a grader that backtracks without bound stalls the whole eval run

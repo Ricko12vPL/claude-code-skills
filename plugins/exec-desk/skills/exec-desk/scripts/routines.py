@@ -178,6 +178,9 @@ def shadow_marker(project_dir, session):
     return os.path.join(tempfile.gettempdir(), "exec-desk-run-%s-%s.json" % (key, session or "unknown"))
 
 
+read_small = trace.read_small   # the guard and the routine markers share one bounded reader
+
+
 def marker_paths(project_dir, session):
     return [os.path.join(project_dir, ".exec", ".runs", (session or "unknown") + ".json"), shadow_marker(project_dir, session)]
 
@@ -190,8 +193,7 @@ def read_marker(project_dir, session):
     found, damaged = [], False
     for path in marker_paths(project_dir, session):
         try:
-            with open(path, encoding="utf-8") as fh:
-                marker = json.load(fh)
+            marker = json.loads(read_small(path))
             if isinstance(marker, dict):
                 found.append(marker)
             else:

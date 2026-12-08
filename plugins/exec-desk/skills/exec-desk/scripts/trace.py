@@ -11,13 +11,49 @@ the decision in a sentence.
   python3 trace.py stats
   python3 trace.py show --last 20
 """
-import argparse, datetime, json, os, sys
+import argparse, datetime, json, os, stat, sys
 
 EVENTS = ("run_start", "run_end", "agent_start", "agent_stop", "memo_bounce", "guard", "routine_start", "routine_end")
 
 
 def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def read_small(path, limit=1 << 20, follow=True):
+    """A small regular file's text. Refuses a pipe, a device or a folder (opened without blocking, so a pipe cannot
+    hang the caller), anything over `limit` bytes, and, with follow=False, a link. `.exec/` travels with the
+    repository, so a link in it could point at /dev/zero, and a read done in C would hold up the guard's deadline."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags if follow else flags | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError("not a regular file: %s" % path)
+        if info.st_size > limit:   # refused by its size, without reading it
+            raise ValueError("over %d bytes: %s" % (limit, path))
+        chunks, size = [], 0
+        while size <= limit:
+            chunk = os.read(fd, limit + 1 - size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if size > limit:
+            raise ValueError("over %d bytes: %s" % (limit, path))
+        return b"".join(chunks).decode("utf-8")
+    finally:
+        os.close(fd)
+
+
+def open_to_append(path, create=True):
+    """A regular file opened for appending, never through a link and never blocking on a pipe."""
+    flags = os.O_WRONLY | os.O_APPEND | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags | (os.O_CREAT if create else 0), 0o644)
+    if not stat.S_ISREG(os.fstat(fd).st_mode) or os.path.islink(path):
+        os.close(fd)
+        raise OSError("not a regular file: %s" % path)
+    return os.fdopen(fd, "a", encoding="utf-8")
 
 
 IGNORED = ("trace.jsonl", "*.lock", "work/", ".runs/")   # what /exec-desk:init puts in .exec/.gitignore
@@ -44,18 +80,20 @@ def keep_out_of_git(directory):
         return
     ignore = os.path.join(directory, ".gitignore")
     try:
-        with open(ignore, encoding="utf-8") as fh:
-            text = fh.read()
+        text = read_small(ignore, follow=False)
     except FileNotFoundError:
         text = None
+    except (OSError, ValueError):   # a link, a pipe, a huge or undecodable file: leave it to the operator
+        return
+    try:
+        if text is None:
+            with open_to_append(ignore) as fh:
+                fh.write("\n".join(IGNORED) + "\n")
+        elif not ignores_trace(text):
+            with open_to_append(ignore, create=False) as fh:
+                fh.write(("" if not text or text.endswith("\n") else "\n") + "trace.jsonl\n")
     except OSError:
         return
-    if text is None:
-        with open(ignore, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(IGNORED) + "\n")
-    elif not ignores_trace(text):
-        with open(ignore, "a", encoding="utf-8") as fh:
-            fh.write(("" if not text or text.endswith("\n") else "\n") + "trace.jsonl\n")
 
 
 def append(path, event, agent=None, session=None, data=None, now=None):
@@ -67,7 +105,7 @@ def append(path, event, agent=None, session=None, data=None, now=None):
     record["data"] = data or {}
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     keep_out_of_git(os.path.dirname(path) or ".")
-    with open(path, "a", encoding="utf-8") as fh:
+    with open_to_append(path) as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     return record
 

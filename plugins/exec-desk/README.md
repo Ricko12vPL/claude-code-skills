@@ -38,7 +38,7 @@ Then, once, in a Claude Code session in that project:
     /exec-desk:embed     # optional: copy the whole desk into the repository (see below)
     /exec-desk:routines  # optional: schedule what the desk does on its own
 
-Requirements: `python3` (3.9 or newer) on the PATH, because the hooks are Python scripts, and a current Claude Code (checked with 2.1.337). The guard and the other hooks work only in a project that has a `.exec/` directory, which `/exec-desk:init` creates; before that, and on a machine without `python3`, nothing is held.
+Requirements: `python3` (3.9 or newer; 3.11 or newer, or at least 3.9.14 or 3.10.7, so that the guard parses a crafted huge number in a desk file within its deadline) on the PATH, because the hooks are Python scripts, and a current Claude Code (checked with 2.1.337). The guard and the other hooks work only in a project that has a `.exec/` directory, which `/exec-desk:init` creates; before that, and on a machine without `python3`, nothing is held.
 
 ## Use
 
@@ -126,9 +126,9 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 
 ## What it will not do
 
-It advises and prepares; you decide and you act. Its agents and its routines do not spend money, merge, deploy, send messages to anyone, or delete data, and the guard refuses them if they try. Roles speak in their own voice and do not imitate any real person. It does not measure whether its advice is good until you close decisions with their outcomes; until ten are closed, it says "too few to judge".
+It advises and prepares; you decide and you act. Its agents and its routines do not spend money, merge, deploy, send messages to anyone, or delete data, and the guard refuses what it recognises as such. Roles speak in their own voice and do not imitate any real person. It does not measure whether its advice is good until you close decisions with their outcomes; until ten are closed, it says "too few to judge".
 
-It is not a hosted agent with a computer of its own. There is no process that stays awake: Claude Code starts each run, at most once an hour in the cloud, and a run cannot drive a browser or sign in anywhere. It reaches outside services only through the connectors you include in a scheduled task, and it reads from them; it does not write.
+It is not a hosted agent with a computer of its own. There is no process that stays awake: Claude Code starts each run, at most once an hour in the cloud, and a run cannot drive a browser or sign in anywhere. It reaches outside services only through the connectors you include in a scheduled task, and the guard lets a run call only connector tools whose names say they read, unless you allow a tool by name under `unattended_tools`.
 
 ## Develop
 

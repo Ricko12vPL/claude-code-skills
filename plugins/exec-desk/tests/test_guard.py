@@ -471,5 +471,292 @@ class SecondReview(DeskCase):
         self.assertIsNotNone(guard.agent_shell_problem("/tmp/gh pr list", self.dir, ("gh pr list",), self.dir))
 
 
+
+class RoleConnectors(DeskCase):
+    """Advisers read the project's connectors; the guard refuses whatever would change something through them."""
+
+    def call(self, tool, role="exec-desk:cfo", config=None, tool_input=None):
+        if config:
+            self.config(**config)
+        payload = {"tool_name": tool, "tool_input": tool_input or {}, "cwd": self.dir, "session_id": "s", "agent_type": role}
+        out = guard.decide(payload, self.dir, "2026-12-08", env={})
+        return out and out["hookSpecificOutput"]["permissionDecision"]
+
+    def test_an_adviser_reads_through_a_connector(self):
+        for tool in ("mcp__stripe__list_charges", "mcp__claude_ai_Linear__get_issue", "mcp__sentry__search_issues",
+                     "mcp__plugin_exec-desk_exec-desk__desk_status"):
+            self.assertIsNone(self.call(tool), tool)
+
+    def test_an_adviser_never_changes_anything_through_a_connector(self):
+        for role in ("exec-desk:ceo", "exec-desk:coo", "exec-desk:cfo", "exec-desk:cto", "exec-desk:board"):
+            for tool in ("mcp__stripe__create_refund", "mcp__slack__send_message", "mcp__linear__update_issue",
+                         "mcp__x__toggle_status", "mcp__x__run_query", "mcp__github__merge_pull_request"):
+                self.assertEqual(self.call(tool, role), "deny", (role, tool))
+
+    def test_the_operator_can_allow_a_named_connector_tool(self):
+        self.assertIsNone(self.call("mcp__warehouse__run_query", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__run_query$"]}))
+        self.assertEqual(self.call("mcp__warehouse__drop_table", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__run_query$"]}), "deny")
+
+    def test_the_desk_and_staff_are_not_advisers(self):
+        self.assertNotEqual(self.call("mcp__slack__send_message", role="exec-desk:desk"), "deny")
+        self.assertNotEqual(self.call("mcp__slack__send_message", role="exec-desk:staff"), "deny")
+
+    def test_an_adviser_has_only_its_reading_tools(self):
+        # without a tools list an adviser inherits every tool; the guard sees them all and keeps the ones that read
+        for tool in ("PowerShell", "Skill", "SendMessage", "WebFetch", "WebSearch", "CronCreate", "RemoteTrigger", "Monitor",
+                     "REPL", "Artifact", "SendUserFile", "PushNotification", "EnterWorktree", "TaskStop", "SomeFutureTool"):
+            self.assertEqual(self.call(tool, tool_input={"command": "git push --force origin main"}), "deny", tool)
+        for tool in ("Read", "Grep", "Glob", "LSP", "ToolSearch", "TodoWrite", "ListMcpResourcesTool", "ReadMcpResourceTool"):
+            self.assertIsNone(self.call(tool, tool_input={"file_path": os.path.join(self.dir, "x")}), tool)
+
+    def test_other_sessions_keep_their_tools(self):
+        for role in (None, "exec-desk:desk", "exec-desk:staff"):
+            self.assertIsNone(self.call("WebFetch", role=role, tool_input={"url": "https://example.com"}), role)
+
+    def test_a_connector_given_sql_is_not_a_read_unless_the_operator_allows_it(self):
+        # SQL can write through a SELECT (INTO, a function with side effects), so no statement counts as a read where the guard looks
+        for sql in ("SELECT count(*) FROM users", "DROP TABLE users", "SELECT * INTO backup_t FROM t",
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity", "SELECT purge_inactive_users()",
+                    "  -- note\n  select 1", "/* x */ WITH x AS (DELETE FROM users RETURNING *) SELECT * FROM x"):
+            self.assertEqual(self.call("mcp__warehouse__query", tool_input={"sql": sql}), "deny", sql)
+        for sql in ("DO $$ BEGIN DELETE FROM t; END $$", "CALL purge()", "CALL purge('x')", "SET search_path = evil",
+                    "DELETE t FROM t JOIN u ON t.id = u.id", "INSERT t VALUES (1)", "INSERT IGNORE INTO t VALUES (1)",
+                    "REPLACE t VALUES (1)", "UPDATE t1, t2 SET a = 1", "UPDATE ONLY t SET a = 1", 'UPDATE "my t" SET a = 1',
+                    "MERGE t USING u ON 1 = 1", "; DELETE FROM t", "-- c\rDELETE FROM t", "# c\nDELETE FROM t",
+                    "/*!50000 DELETE FROM t */", "KILL 12", "LOAD DATA INFILE 'x' INTO TABLE t", "RENAME TABLE a TO b",
+                    "LOCK TABLES t WRITE", "REFRESH MATERIALIZED VIEW v", "NOTIFY ch", "COMMENT ON TABLE t IS 'x'",
+                    "PREPARE p AS DELETE FROM t", "START TRANSACTION", "(DELETE FROM t)", "END; DELETE FROM t",
+                    "ABORT; DROP TABLE t", "FETCH ALL FROM c; DELETE FROM t", "pricing review; DELETE FROM t",
+                    "DECLARE @x int; DELETE FROM t", "/* /* */ x */ DELETE FROM t", "{CALL purge()}", "REASSIGN OWNED BY a TO b",
+                    "XA COMMIT 'x'", "CHANGE MASTER TO MASTER_HOST='h'", "STOP SLAVE"):
+            self.assertEqual(self.call("mcp__mysql__mysql_query", tool_input={"sql": sql}), "deny", sql)
+        for shape in ({"q": "DELETE FROM t"}, {"sql": ["DELETE FROM t"]}, {"statements": [{"text": "UPDATE t SET a = 1"}]}):
+            self.assertEqual(self.call("mcp__Cloudflare__d1_database_query", tool_input=shape), "deny", shape)
+        self.assertIsNone(self.call("mcp__warehouse__query", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__query$"]},
+                                    tool_input={"sql": "SELECT 1"}))
+
+    def test_sql_nested_below_a_sql_key_is_found_on_any_connector(self):
+        for shape in ({"sql": {"text": "DELETE FROM t"}}, {"statement": {"body": "DROP TABLE t"}},
+                      {"request": {"mysql_text": "UPDATE t SET a = 1"}}, {"sql": [{"text": "DELETE FROM t"}]}):
+            self.assertEqual(self.call("mcp__x__get_rows", tool_input=shape), "deny", shape)
+        self.assertEqual(self.call("mcp__x__list_saved_queries", tool_input={"q": "DELETE FROM t"}), "deny")
+        self.assertIsNone(self.call("mcp__Slack__slack_search_public", tool_input={"query": "update on Q3"}))
+        self.assertIsNone(self.call("mcp__x__get_rows", tool_input={"filter": {"status": "stop"}}))
+
+    def test_a_server_named_for_sql_has_every_string_checked(self):
+        for tool in ("mcp__mysql__get_rows", "mcp__x__mysql_get_rows", "mcp__x__bigquery_get_rows", "mcp__x__getStatementRows"):
+            self.assertEqual(self.call(tool, tool_input={"q": "DELETE FROM t"}), "deny", tool)
+        self.assertIsNone(self.call("mcp__mysql__get_rows", tool_input={"q": "pricing review"}))
+
+    def test_statements_led_by_rarer_words_are_sql(self):
+        for sql in ("BULK INSERT t FROM 'f'", "DISABLE TRIGGER trg ON t", "ENABLE TRIGGER trg ON t", "REPAIR TABLE t",
+                    "RESTART", "RECONFIGURE", "ADD JAR x.jar", "EXCHANGE PARTITION p", "FLASHBACK TABLE t TO BEFORE DROP",
+                    "WRITETEXT t.c @p 'x'", "UPDATETEXT t.c @p 0 0 'x'", "IF 1=1 DELETE FROM t",
+                    "WHILE 1=1 DELETE TOP (1) FROM t", "IF EXISTS (SELECT 1) DROP TABLE t", "WAITFOR DELAY '0:0:1'",
+                    "GO\nDELETE FROM t", "PRINT 'x' DELETE FROM t", "OPEN c UPDATE t SET a = 1", "RAISERROR('x', 16, 1)",
+                    "THROW 50000, 'x', 1", "GOTO done", "RETURN 1; DROP TABLE t", "\ufeffDELETE FROM t",
+                    "PRINT 'x' SELECT * INTO t2 FROM t", "GO\nSELECT * INTO t2 FROM t", "PRINT 'x' SELECT dbo.f()",
+                    "OPEN c\nWITH a AS (SELECT 1) SELECT * INTO t9 FROM a", "GO\npurge_old_rows 30",
+                    "go\r\nsp_configure 'x', 1", "GO 2\npurge_old_rows 30", "GO -- c\npurge_old_rows 30",
+                    "PRINT 1\nGO -- c\npurge_old_rows 30"):
+            self.assertEqual(self.call("mcp__x__get_rows", tool_input={"sql": sql}), "deny", sql)
+
+    def test_batch_and_cursor_words_count_only_before_a_statement(self):
+        # open, close, fetch, move, go, print and return start harmless T-SQL and ordinary sentences alike
+        for text in ("Open action items from standup", "Go-to-market review", "Print run costs", "Return policy",
+                     "Close rate by quarter", "OPEN c", "FETCH NEXT FROM c"):
+            self.assertIsNone(self.call("mcp__Notion__notion-query-meeting-notes", tool_input={"query": text}), text)
+
+    def test_input_too_large_or_deep_to_walk_is_refused_quickly(self):
+        import time
+        def chain(depth, leaf, key="k"):
+            node = leaf
+            for _ in range(depth):
+                node = {key: node}
+            return node
+        wide = chain(200, [{"v": "x"}] * 20000, key="f" * 1000)
+        deep_list = "DELETE"
+        for _ in range(3000):
+            deep_list = [deep_list]
+        for shape in ({"filter": wide, "sql": "DELETE FROM t"}, {"filter": deep_list, "sql": "DELETE FROM t"}):
+            start = time.monotonic()
+            self.assertEqual(self.call("mcp__x__get_rows", tool_input=shape), "deny")
+            self.assertLess(time.monotonic() - start, 3)
+
+    def test_git_options_cannot_make_the_patterns_backtrack(self):
+        import time
+        start = time.monotonic()
+        self.assertEqual(self.call("Bash", tool_input={"command": "git " + "-c " * 200 + "x; rm -rf /tmp/v"}), "deny")
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_a_call_the_guard_cannot_judge_in_time_is_not_let_through(self):
+        import time
+        script = os.path.join(ROOT, "hooks", "guard.py")
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.dir, EXEC_DESK_GUARD_DEADLINE="1")
+        command = "cd a; " * 8000 + "mv " + "w " * 10000 + "; rm -rf /tmp/v"
+        for role, unattended, expected in (("exec-desk:cfo", "0", "deny"), (None, "1", "deny"), (None, "0", "ask")):
+            body = json.dumps({"tool_name": "Bash", "agent_type": role, "cwd": self.dir, "session_id": "s",
+                               "tool_input": {"command": command}})
+            start = time.monotonic()
+            out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True,
+                                 env=dict(env, EXEC_DESK_UNATTENDED=unattended))
+            self.assertLess(time.monotonic() - start, 5)
+            self.assertEqual(out.returncode, 0, out.stderr[-300:])
+            self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], expected, role)
+
+    def run_hook(self, body, **env):
+        script = os.path.join(ROOT, "hooks", "guard.py")
+        out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True, timeout=30,
+                             env=dict(os.environ, CLAUDE_PROJECT_DIR=self.dir, **env))
+        self.assertEqual(out.returncode, 0, out.stderr[-300:])
+        return out.stdout and json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"]
+
+    def test_a_routine_run_is_refused_whatever_stops_the_guard(self):
+        crash = '{"tool_name": "Bash", "cwd": %s, "session_id": "s", "tool_input": {"command": "cd /tmp/\\ud800; gh pr create -t x -b y"}}' % json.dumps(self.dir)
+        self.assertEqual(self.run_hook(crash, EXEC_DESK_UNATTENDED="1"), "deny")
+        deep = '{"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "ls", "x": %s}}' % ("[" * 20000 + "]" * 20000)
+        self.assertEqual(self.run_hook(deep, EXEC_DESK_UNATTENDED="1"), "deny")
+        self.assertEqual(self.run_hook(deep, EXEC_DESK_UNATTENDED="0"), "ask")
+
+    def test_a_deadline_from_the_environment_is_kept_within_bounds(self):
+        body = json.dumps({"tool_name": "Bash", "agent_type": "exec-desk:cfo", "cwd": self.dir, "session_id": "s",
+                           "tool_input": {"command": "rm -rf /tmp/v"}})
+        for value in ("-1", "inf", "nan", "1e300", "0", "x"):
+            self.assertEqual(self.run_hook(body, EXEC_DESK_GUARD_DEADLINE=value), "deny", value)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero") and hasattr(os, "mkfifo"), "needs /dev/zero and named pipes")
+    def test_desk_files_that_never_end_are_not_read(self):
+        import time
+        sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
+        import routines
+        fifo = os.path.join(self.dir, "pipe")
+        os.mkfifo(fifo)
+        for path in ("/dev/zero", fifo, self.dir):
+            with self.assertRaises((OSError, ValueError)):
+                routines.read_small(path)
+        os.symlink("/dev/zero", os.path.join(self.dir, ".exec", "config.json"))
+        os.makedirs(os.path.join(self.dir, ".exec", ".runs"), exist_ok=True)
+        os.symlink(fifo, os.path.join(self.dir, ".exec", ".runs", "s.json"))
+        start = time.monotonic()
+        self.assertEqual(guard.load_config(self.dir), ({}, False))
+        self.assertTrue(routines.read_marker(self.dir, "s").get("damaged"))
+        self.assertLess(time.monotonic() - start, 2)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero") and hasattr(os, "mkfifo"), "needs /dev/zero and named pipes")
+    def test_files_the_trace_touches_cannot_stall_or_redirect_it(self):
+        import time
+        os.makedirs(os.path.join(self.dir, ".exec", ".runs"), exist_ok=True)
+        with open(os.path.join(self.dir, ".exec", ".runs", "s1.json"), "w") as fh:
+            json.dump({"routine": "weekly", "started": "2026-12-08T00:00:00Z"}, fh)
+        body = json.dumps({"tool_name": "Bash", "cwd": self.dir, "session_id": "s1",
+                           "tool_input": {"command": "git push --force origin main"}})
+        ignore = os.path.join(self.dir, ".exec", ".gitignore")
+        if os.path.lexists(ignore):
+            os.remove(ignore)
+        os.symlink("/dev/zero", ignore)
+        start = time.monotonic()
+        self.assertEqual(self.run_hook(body), "deny")
+        self.assertLess(time.monotonic() - start, 3)
+        os.remove(ignore)
+        with open(ignore, "wb") as fh:
+            fh.write(b"\xff\xfe not utf-8\n")
+        self.assertEqual(self.run_hook(body), "deny")
+        outside = os.path.join(self.dir, "outside.jsonl")
+        open(outside, "w").close()
+        log = os.path.join(self.dir, ".exec", "trace.jsonl")
+        if os.path.lexists(log):
+            os.remove(log)
+        os.symlink(outside, log)
+        self.assertEqual(self.run_hook(body), "deny")
+        self.assertEqual(os.path.getsize(outside), 0)
+        os.remove(log)
+        os.mkfifo(log)
+        start = time.monotonic()
+        self.assertEqual(self.run_hook(body), "deny")
+        self.assertLess(time.monotonic() - start, 3)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs links")
+    def test_a_linked_desk_folder_gets_no_trace(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, other, True)
+        project = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, project, True)
+        os.symlink(other, os.path.join(project, ".exec"))
+        guard._trace(project, {"session_id": "s"}, {"decision": "deny"})
+        self.assertEqual(os.listdir(other), [])
+
+    def test_a_file_over_the_limit_is_refused_before_it_is_read(self):
+        sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
+        import trace as desk_trace
+        big = os.path.join(self.dir, "big.json")
+        with open(big, "wb") as fh:
+            fh.truncate(64 << 20)   # sparse: refused by its size, not after reading 64 MB
+        with self.assertRaises(ValueError):
+            desk_trace.read_small(big, 1 << 20)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero"), "needs /dev/zero")
+    def test_a_decision_log_that_never_ends_is_broken_not_read(self):
+        log = os.path.join(self.dir, ".exec", "decisions.jsonl")
+        if os.path.lexists(log):
+            os.remove(log)
+        os.symlink("/dev/zero", log)
+        import time
+        start = time.monotonic()
+        self.assertEqual(guard.read_log(self.dir), ([], False))
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_the_hook_process_refuses_input_nested_past_what_json_can_load(self):
+        script = os.path.join(ROOT, "hooks", "guard.py")
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.dir)
+        deep = "[" * 20000 + "]" * 20000
+        for tool, role in (("mcp__x__delete_rows", "exec-desk:cfo"), ("mcp__Supabase__execute_sql", None)):
+            body = '{"tool_name": %s, "agent_type": %s, "cwd": %s, "session_id": "s", "tool_input": {"sql": "DROP TABLE users", "x": %s}}' % (
+                json.dumps(tool), json.dumps(role), json.dumps(self.dir), deep)
+            out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True, env=env)
+            self.assertEqual(out.returncode, 0, out.stderr[-300:])
+            self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], "deny" if role else "ask", tool)
+
+    def test_a_query_in_words_is_a_read(self):
+        for tool, given in (("mcp__Notion__notion-query-sessions", {"query": "pricing review"}),
+                            ("mcp__datadog__query_metrics", {"query": "avg:system.cpu.user{*}"}),
+                            ("mcp__granola__query_granola_meetings", {"query": "what did we decide about updates"}),
+                            ("mcp__notion__query_data_sources", {"filter": {"status": "open"}})):
+            self.assertIsNone(self.call(tool, tool_input=given), tool)
+
+    def test_nouns_that_are_also_verbs_do_not_hide_a_read(self):
+        for tool in ("mcp__github__get_commit", "mcp__stripe__retrieve_charge", "mcp__gong__get_call_transcript",
+                     "mcp__github__getCommitStatus", "mcp__salesforce__get_record", "mcp__github__get_workflow_run_logs",
+                     "mcp__PayPal__show_payment_link_status", "mcp__x__URLFetch", "mcp__x__getHTTPRequestLog"):
+            self.assertIsNone(self.call(tool), tool)
+        for tool in ("mcp__x__commit_changes", "mcp__stripe__charge_customer", "mcp__x__run_report", "mcp__x__close_ticket"):
+            self.assertEqual(self.call(tool), "deny", tool)
+
+    def test_two_actions_in_one_name_are_not_a_read(self):
+        for tool in ("mcp__x__fetch_and_trigger", "mcp__x__get_then_dispatch", "mcp__x__list_and_kick", "mcp__x__find_and_ban",
+                     "mcp__x__search_and_email", "mcp__x__read_and_ack"):
+            self.assertEqual(self.call(tool), "deny", tool)
+        self.assertIsNone(self.call("mcp__Slack__slack_search_public_and_private", tool_input={"query": "pricing"}))
+        for tool in ("mcp__x__get_issue_and_close", "mcp__x__search_logs_and_delete", "mcp__x__get_data_then_archive"):
+            self.assertEqual(self.call(tool), "deny", tool)
+
+    def test_a_read_word_beside_a_write_word_is_not_a_read(self):
+        for tool in ("mcp__x__search_and_void_invoices", "mcp__x__fetch_and_archive", "mcp__x__read_and_close_ticket",
+                     "mcp__x__get_and_lock", "mcp__x__show_and_invoke", "mcp__atlassian__createJiraIssue"):
+            self.assertEqual(self.call(tool), "deny", tool)
+        self.assertIsNone(self.call("mcp__atlassian__getJiraIssue"))
+
+    def test_a_guard_that_fails_refuses_an_adviser_s_unread_tools(self):
+        for tool in ("mcp__slack__send_message", "WebFetch", "PowerShell"):
+            out = guard.on_error({"tool_name": tool, "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom")
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", tool)
+        self.assertIsNone(guard.on_error({"tool_name": "Read", "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom"))
+        out = guard.on_error({"tool_name": ["Bash"], "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom")
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_an_adviser_can_read_its_own_background_output(self):
+        for tool in ("TaskOutput", "BashOutput"):
+            self.assertIsNone(self.call(tool), tool)
+
+
 if __name__ == "__main__":
     unittest.main()

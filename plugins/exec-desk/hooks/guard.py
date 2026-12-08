@@ -19,16 +19,19 @@ For the desk's own agents:
 6. The staff agent prepares reversible work: it writes only inside a git worktree under .exec/work/,
    on a branch named exec/... or claude/..., may commit and push that branch and open a draft pull
    request, and never touches files that run automatically (.github, .claude, .exec, .git, .husky).
+7. The advisers (CEO, COO, CFO, CTO, the board) keep, of the session's tools, only those that read and the limited
+   shell; a connector tool only when its name reads as a read and it is handed no SQL (given_sql), or when the
+   operator lists it under agent_tools.
 
 For a routine run, which nobody attends:
 7. An irreversible action is refused even when a decision covers it, and so is recording or closing
    a decision or resolving an inbox item. The run files a request in the inbox instead.
-8. It sends nothing: connector tools that do not look like reads are refused, and so are gh comments,
+8. It is kept from sending: connector tools that do not look like reads are refused, and so are gh comments,
    reviews, issues and pull requests that are not drafts.
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
 """
-import datetime, fnmatch, json, os, re, shlex, sys
+import datetime, fnmatch, io, json, math, os, re, shlex, signal, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
@@ -37,7 +40,7 @@ import decisions, routines, trace  # noqa: E402
 
 shadow_marker = routines.shadow_marker
 
-GIT = r"\bgit(?:\s+(?:-[cC]\s+\S+|-\S+))*\s+"
+GIT = r"\bgit(?:\s+(?:-[cC]\s+(?!-)\S+|-\S+))*\s+"   # a value never starts with "-", so no option reads two ways
 REST = r"[^\n;|&]*"
 RULES = [
     ("force-push", re.compile(GIT + r"push\b" + REST + r"\s(--force(?:-with-lease)?|-f)\b")),
@@ -95,7 +98,60 @@ WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete",
                "submit", "install", "uninstall", "enable", "disable", "fork", "promote", "rollback", "purge", "import", "link",
                "unlink", "sign", "generate", "spawn", "convert", "duplicate", "complete", "claim", "react", "drop", "put",
                "patch", "stage", "kill", "extend", "record", "fire", "request", "transfer", "replace", "assign", "authorize",
-               "change", "manage", "save", "sync", "or"}
+               "change", "manage", "save", "sync", "or", "archive", "void", "close", "lock", "unlock", "invoke", "notify",
+               "commit", "insert", "upsert", "refund", "charge", "finalize", "grant", "revoke", "dismiss", "exec", "call"}
+# Words that name a thing as often as an action (get_commit, retrieve_charge, get_call_transcript): they mark a write
+# only before the first read word of a name. The other write words mark a write wherever they stand.
+NOUN_VERBS = {"commit", "charge", "call", "record", "run", "link", "request", "lock", "archive", "close", "label", "comment",
+              "schedule", "stage", "transfer", "set", "import", "mark", "share", "copy", "start", "stop", "fire", "claim"}
+# A statement can write through a plain SELECT (SELECT ... INTO, a function with side effects), so a connector given
+# SQL where given_sql looks for it does not count as a read; the operator allows such a tool by name under agent_tools
+# or unattended_tools. Every string is checked for a tool whose name, server included, contains one of these (mysql,
+# run_query, getStatementRows); for any other tool, every string at or below a key that contains sql or statement.
+STATEMENT_NAME = re.compile(r"(?i)sql|quer(?:y|ies)|statement")
+SQL_KEY = re.compile(r"(?i)sql|statement")
+# A string counts as SQL when, past leading space, semicolons, parentheses and comments, its first word starts a
+# statement in some dialect. The list is broad on purpose: a plain-text query that happens to start with "update" or
+# "show" is refused too, which errs towards asking; the operator allows such a tool under agent_tools.
+SQL_LEAD = re.compile(r"(?s)^(?:\s|﻿|;|\(|\{|--[^\n\r]*(?:[\n\r]|$)|#[^\n\r]*(?:[\n\r]|$))*")
+SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge", "upsert", "drop", "alter", "create", "truncate",
+             "rename", "grant", "revoke", "copy", "load", "call", "exec", "execute", "do", "prepare", "deallocate", "explain",
+             "show", "describe", "desc", "values", "table", "set", "reset", "vacuum", "analyze", "optimize", "reindex", "refresh",
+             "cluster", "lock", "unlock", "notify", "listen", "comment", "kill", "flush", "shutdown", "begin", "start", "commit",
+             "rollback", "savepoint", "release", "pragma", "attach", "detach", "put", "remove", "undrop", "system", "export",
+             "import", "use", "checkpoint", "discard", "handler", "install", "uninstall", "purge", "backup", "restore",
+             "unload", "declare", "end", "abort", "reassign", "security", "xa", "binlog", "change", "stop", "deny", "dbcc",
+             "msck", "bulk", "disable", "enable", "repair", "restart", "reconfigure", "add", "exchange", "flashback",
+             "writetext", "updatetext", "if", "while", "waitfor", "go", "open", "fetch", "close", "move", "raiserror",
+             "throw", "goto", "print", "return"}
+# T-SQL words that start a harmless statement (a cursor step, a batch break, a message) and an ordinary sentence alike
+# ("Open action items", "Go-to-market review"). T-SQL needs no semicolon between statements, so such a string counts as
+# SQL when a word that starts a statement doing something else follows anywhere ("PRINT 'x' DELETE FROM t").
+SQL_WEAK = {"open", "close", "fetch", "move", "go", "print", "return"}
+SQL_ACTS = SQL_FIRST - SQL_WEAK - {"with", "table", "values", "show", "describe", "desc", "explain"}
+# A GO line ends a batch, and the next batch may call a procedure by its bare name ("GO\npurge_old_rows 30").
+SQL_BATCH = re.compile(r"(?im)^[ \t]*go(?:[ \t]+\d+)?[ \t]*(?:--[^\r\n]*)?\r?\n\s*\S")
+# A statement word alone is a value as often as a statement ({"status": "stop"}); these few act on their own.
+SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort",
+             "restart", "reconfigure"}
+
+
+def looks_like_sql(text):
+    """Does this string read as SQL? It does when its first word starts a statement, and also, failing closed, when it
+    has a block comment anywhere (Postgres nests them, MySQL runs /*! ... */), starts with an ODBC escape ({CALL ...}),
+    or holds a second statement after a semicolon, whatever the first one is ("END; DELETE FROM t")."""
+    if "/*" in text or text.lstrip().startswith("{") or re.search(r";\s*\S", text):
+        return True
+    body = text[SQL_LEAD.match(text).end():]
+    first = re.match(r"([A-Za-z_]+)(\s*\S)?", body)
+    if not first or first.group(1).lower() not in SQL_FIRST:
+        return False
+    if first.group(1).lower() in SQL_WEAK:
+        return any(w.lower() in SQL_ACTS for w in re.findall(r"[A-Za-z_]+", body[first.end(1):])) or bool(SQL_BATCH.search(body))
+    return bool(first.group(2)) or first.group(1).lower() in SQL_ALONE
+# What an adviser may use besides connector reads: tools that read, and the shell, which the guard limits to reads.
+ADVISER_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "Bash", "ToolSearch", "TodoWrite", "ListMcpResourcesTool",
+                 "ReadMcpResourceTool", "NotebookRead", "TaskOutput", "BashOutput"}
 READ_ONLY = {"ls", "cat", "head", "tail", "wc", "grep", "egrep", "rg", "find", "date", "pwd", "echo", "sort", "uniq",
              "cut", "tr", "jq", "du", "stat", "file", "tree", "cd", "test", "true", "basename", "dirname", "realpath",
              "which", "nl", "column", "diff", "cmp", "comm"}
@@ -186,8 +242,7 @@ def load_config(project_dir):
     if not os.path.lexists(path):
         return {}, True
     try:
-        with open(path, encoding="utf-8") as fh:
-            config = json.load(fh)
+        config = json.loads(routines.read_small(path))
         return (config, True) if isinstance(config, dict) else ({}, False)
     except (OSError, ValueError):
         return {}, False
@@ -586,7 +641,8 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
 def read_log(project_dir):
     """Rows of the decision log and whether its hash chain verified. A broken log covers nothing."""
     try:
-        events = decisions.load(os.path.join(project_dir, ".exec", "decisions.jsonl"))
+        path = os.path.join(project_dir, ".exec", "decisions.jsonl")   # read bounded: a link could name /dev/zero
+        events = decisions.load(io.StringIO(trace.read_small(path, 8 << 20))) if os.path.lexists(path) else []
         if decisions.verify(events) is None:
             return decisions.state(events), True
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -634,13 +690,11 @@ def worktree_branch(base, project_dir):
     try:
         if os.path.islink(pointer) or not os.path.isfile(pointer):
             return None
-        with open(pointer, encoding="utf-8") as fh:
-            first = fh.readline().strip()
+        first = (trace.read_small(pointer, 4096).splitlines() or [""])[0].strip()
         gitdir = resolve(first[len("gitdir:"):].strip(), root) if first.startswith("gitdir:") else ""
         if os.path.basename(os.path.dirname(gitdir)) != "worktrees":
             return None
-        with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as fh:
-            head = fh.read().strip()
+        head = routines.read_small(os.path.join(gitdir, "HEAD"), 4096).strip()
     except (OSError, ValueError):
         return None
     branch = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else ""
@@ -886,10 +940,12 @@ def _decision(kind, reason):
 
 
 def _trace(project_dir, payload, data):
+    if os.path.islink(os.path.join(project_dir, ".exec")):   # a linked desk folder is not written through, as in the MCP server
+        return
     try:
         trace.append(os.path.join(project_dir, ".exec", "trace.jsonl"), "guard", session=payload.get("session_id"), data=data)
-    except OSError:
-        pass   # the trace is a diagnostic; failing to write it must not change the decision
+    except Exception:
+        pass   # the trace is a diagnostic; failing to write it, for any reason, must not change the decision
 
 
 def unattended(payload, project_dir, env=None):
@@ -920,6 +976,8 @@ def unattended(payload, project_dir, env=None):
     return "unattended" if env.get("EXEC_DESK_UNATTENDED") == "1" else None
 
 
+ADVISERS = ("ceo", "coo", "cfo", "cto", "board")   # the roles that advise; they may only read connectors, as connector_reads judges
+
 # The desk's own MCP server, as the plugin registers it, and its tools. All of them read; none of them writes.
 # A project could name a server of its own plugin_exec-desk_exec-desk and so borrow these seven names; that gains it
 # only read-like names, which any server could choose anyway, so the exact names are a convenience, not a boundary.
@@ -927,9 +985,38 @@ DESK_MCP = "mcp__plugin_exec-desk_exec-desk__"
 DESK_MCP_TOOLS = ("desk_status", "inbox_list", "decisions_list", "decision_get", "memory_list", "briefs_list", "brief_read")
 
 
-def connector_reads(tool, allowed=()):
-    """May an unattended run call this connector tool? The desk's own read-only server by its exact names, reads by
-    name, and what the operator listed under unattended_tools."""
+def name_words(name):
+    """The words of a tool's own name, snake_case, kebab-case and camelCase alike: getJiraIssue is get, jira, issue,
+    and URLFetch is url, fetch."""
+    spaced = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name))
+    return [w for w in re.split(r"[^a-z]+", spaced.lower()) if w]
+
+
+def strings(value):
+    """Every string in a tool's input, each with whether a key above it contains sql or statement. The walk keeps its
+    own stack and tests each key once, so input of any depth or width is read in linear time without recursion."""
+    stack = [(value, False)]
+    while stack:
+        value, under = stack.pop()
+        if isinstance(value, str):
+            yield under, value
+        elif isinstance(value, dict):
+            stack.extend((v, under or bool(SQL_KEY.search(str(k)))) for k, v in value.items())
+        elif isinstance(value, list):
+            stack.extend((v, under) for v in value)
+
+
+def given_sql(tool, tool_input):
+    """Does the input hand this tool a SQL statement? Any string that reads as one, for a tool whose name contains a
+    statement word (STATEMENT_NAME); a string at or below a key containing sql or statement, for any other tool."""
+    named = bool(STATEMENT_NAME.search(tool[len("mcp__"):] if tool.startswith("mcp__") else tool))
+    return any(looks_like_sql(text) for under, text in strings(tool_input) if named or under)
+
+
+def connector_reads(tool, allowed=(), tool_input=None):
+    """May this connector tool run where only reads may (an unattended run, an adviser)? The desk's own read-only
+    server by its exact names, what the operator listed, and tools whose name reads as a read and says nothing else;
+    a tool handed a SQL statement where given_sql looks for one is not a read by name."""
     if tool.startswith(DESK_MCP) and tool[len(DESK_MCP):] in DESK_MCP_TOOLS:
         return True
     for pattern in allowed or ():
@@ -938,8 +1025,20 @@ def connector_reads(tool, allowed=()):
                 return True
         except re.error:
             continue
-    words = [w for w in re.split(r"[^a-z]+", tool.split("__")[-1].lower()) if w]
-    return any(w in READ_WORDS for w in words) and not any(w in WRITE_WORDS for w in words)
+    words = name_words(tool.split("__")[-1])
+    reads = [i for i, w in enumerate(words) if w in READ_WORDS]
+    if not reads:
+        return False
+    # A read followed by and/then is a read and something else (fetch_and_archive, get_then_dispatch);
+    # search_public_and_private joins two things the search covers, and is a read.
+    if any(w in ("and", "then") and i > 0 and words[i - 1] in READ_WORDS for i, w in enumerate(words)):
+        return False
+    joins = [i for i, w in enumerate(words) if w in ("and", "then")]
+    if joins and any(w in WRITE_WORDS for w in words[joins[0] + 1:]):   # get_issue_and_close: whatever comes after acts
+        return False
+    if any(w in WRITE_WORDS and (w not in NOUN_VERBS or i < reads[0]) for i, w in enumerate(words)):
+        return False
+    return not given_sql(tool, tool_input)
 
 
 def decide(payload, project_dir, today, env=None):
@@ -977,6 +1076,15 @@ def decide(payload, project_dir, today, env=None):
         if kinds:
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
+        if role in ADVISERS and not str(tool).startswith("mcp__") and tool not in ADVISER_TOOLS:
+            return _decision("deny", "exec-desk advisers read and run read-only commands; %s is not one of their tools. "
+                                     "Say in your memo what you would need it for." % tool)
+        if str(tool).startswith("mcp__") and role in ADVISERS:
+            allowed = config.get("agent_tools") if isinstance(config.get("agent_tools"), list) else ()
+            if not connector_reads(str(tool), allowed, tool_input):
+                return _decision("deny", "exec-desk advisers read from connectors and never change anything through them: "
+                                         "%s does not look like a read. Say what you would want done; the operator can do it, "
+                                         "or allow this tool under agent_tools in .exec/config.json." % tool)
         if tool == "Bash":
             if RESOLVES.search(command):
                 if role == "desk" and not routine:
@@ -1010,7 +1118,7 @@ def decide(payload, project_dir, today, env=None):
             refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
         elif OUTWARD.search(command):
             refused = "a routine run sends nothing (no comments, reviews or issues) and opens pull requests only with --draft"
-        elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else ()):
+        elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else (), tool_input):
             refused = ("%s does not look like a read, and a routine run only reads from connectors (the operator can allow a tool "
                        "under unattended_tools in .exec/config.json)" % tool)
         if refused and config.get("unattended") == "ask":   # the operator chose a waiting prompt over a refusal
@@ -1050,32 +1158,101 @@ def decide(payload, project_dir, today, env=None):
 def on_error(payload, error):
     """What to answer when the guard itself failed: never let a risky call through unasked."""
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
-    if role_of(payload.get("agent_type")) and (tool == "Bash" or tool in WRITERS):
+    tool = tool if isinstance(tool, str) else str(tool)
+    role = role_of(payload.get("agent_type"))
+    if role and (tool == "Bash" or tool in WRITERS):
         return _decision("deny", "exec-desk guard failed (%s); desk agents are refused until it works." % error)
+    if role in ADVISERS and (tool not in ADVISER_TOOLS if not str(tool).startswith("mcp__") else not connector_reads(str(tool), (), tool_input)):
+        return _decision("deny", "exec-desk guard failed (%s); an adviser may only read until it works." % error)
     try:
         risky = bool(classify(tool, tool_input)) or bool(control_reason(tool, tool_input, os.getcwd(), os.getcwd()))
     except Exception:
         risky = True
     if risky:
         return _decision("ask", "exec-desk guard failed (%s) on a call that looks irreversible; confirm it yourself." % error)
-    if str(tool).startswith("mcp__") and not connector_reads(str(tool)):
+    if str(tool).startswith("mcp__") and not connector_reads(str(tool), (), tool_input):
         return _decision("ask", "exec-desk guard failed (%s) on a connector tool that does not look like a read; confirm it yourself." % error)
     return None
 
 
-def main():
+# Claude Code lets a call run when its hook times out (10 s in hooks.json), so the guard answers by itself first:
+# a call it cannot judge within DEADLINE seconds is refused for the desk's agents and asked about otherwise.
+DEADLINE = 6.0
+
+
+class GuardTimeout(BaseException):
+    """Raised by the alarm; a BaseException, so no `except Exception` inside decide() can swallow it."""
+
+
+def _alarm(signum, frame):
+    raise GuardTimeout()
+
+
+def _timer(seconds):
+    """Start (or, with 0, stop) the alarm, where the platform has one; Python checks for it inside the regex engine."""
+    if hasattr(signal, "setitimer"):
+        signal.signal(signal.SIGALRM, _alarm)
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+
+
+def _unjudged(strict, why):
+    return _decision("deny" if strict else "ask", "exec-desk guard: %s; the call is not let through unchecked." % why)
+
+
+def _strict(payload, project_dir):
+    """A desk agent's call or a routine run's: refused, not asked about, when the guard cannot judge it."""
+    if role_of(payload.get("agent_type")):
+        return True
     try:
-        payload = json.load(sys.stdin)
+        return bool(unattended(payload, project_dir))
+    except Exception:
+        return True
+
+
+def main():
+    raw = sys.stdin.read()
+    in_desk = lambda d: os.path.isdir(os.path.join(str(d), ".exec"))
+    try:
+        payload = json.loads(raw)
+    except RecursionError:   # nested past what the parser can load: in a desk project the call is not waved through
+        project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+        if in_desk(project_dir):
+            ends = raw[:4096] + "\n" + raw[-4096:]
+            agent = re.search(r'"agent_type"\s*:\s*"(exec-desk:[a-z]+)"', ends)
+            session = re.search(r'"session_id"\s*:\s*"([A-Za-z0-9_-]{1,80})"', ends)
+            known = {"agent_type": agent and agent.group(1), "session_id": session and session.group(1)}
+            print(json.dumps(_unjudged(_strict(known, project_dir), "this call's input is nested too deeply to check")))
+        return 0
     except ValueError:
         return 0
     if not isinstance(payload, dict):
         return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
+    try:   # a shorter deadline only, for tests: nothing in the environment can lengthen or switch off the watchdog
+        deadline = float(os.environ.get("EXEC_DESK_GUARD_DEADLINE") or DEADLINE)
+    except ValueError:
+        deadline = DEADLINE
+    if not (math.isfinite(deadline) and 0 < deadline <= DEADLINE):
+        deadline = DEADLINE
     try:
-        out = decide(payload, project_dir, datetime.date.today().isoformat())
-    except Exception as err:  # a guard that crashes must neither take the session down nor wave the call through
-        print("exec-desk guard error: %s" % err, file=sys.stderr)
-        out = on_error(payload, err) if os.path.isdir(os.path.join(str(project_dir), ".exec")) else None
+        _timer(deadline)
+        try:
+            out = decide(payload, project_dir, datetime.date.today().isoformat())
+        except Exception as err:  # a guard that crashes must neither take the session down nor wave the call through
+            print("exec-desk guard error: %s" % err, file=sys.stderr)
+            _timer(min(1.5, deadline / 4))
+            try:
+                out = on_error(payload, err) if in_desk(project_dir) else None
+                if in_desk(project_dir) and _strict(payload, project_dir):   # a routine run has nobody to answer
+                    out = _unjudged(True, "the guard failed (%s) on a call in a desk agent's or routine run's session" % err)
+            except Exception as again:
+                print("exec-desk guard error: %s" % again, file=sys.stderr)
+                out = _unjudged(_strict(payload, project_dir), "the guard failed (%s) and could not judge the call" % err)
+        _timer(0)
+    except GuardTimeout:
+        _timer(0)
+        out = _unjudged(_strict(payload, project_dir), "the guard could not judge this call in %g s" % deadline) \
+            if in_desk(project_dir) else None
     if out:
         print(json.dumps(out))
     return 0

@@ -101,6 +101,6 @@ You have a memory directory for this project. Keep `MEMORY.md` under 100 lines: 
 
 ## Where things are
 
-Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py`, `inbox.py` and `models.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
+Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py`, `inbox.py`, `memory.py` and `models.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
 
 Your shell is limited by a hook to these scripts and to read-only commands such as `ls`, `cat`, `grep`, `find` and `git log`, one line at a time, without redirection, without a variable in front of a command, and with a desk script never run after `cd`. Anything else is refused; say what you need instead.
