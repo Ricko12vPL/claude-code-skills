@@ -65,12 +65,12 @@ def main(argv=None):
         p.add_argument("--model", default=models.DEFAULT_MODEL)
         p.add_argument("--max-tokens", type=int, default=8000, help="output tokens per response")
         p.add_argument("--steps", type=int, default=30, help="requests to the model per loop")
-        p.add_argument("--tokens", type=int, default=None, help="input and output tokens per loop")
-        p.add_argument("--dollars", type=float, default=None, help="USD per loop; needs a known price")
+        p.add_argument("--tokens", type=int, default=None, help="input and output tokens in all (for review: every role and the board)")
+        p.add_argument("--dollars", type=float, default=None, help="USD in all (for review: every role and the board); needs a known price")
         p.add_argument("--seconds", type=int, default=None)
         p.add_argument("--price-in", type=float, default=None, help="USD per million input tokens")
         p.add_argument("--price-out", type=float, default=None, help="USD per million output tokens")
-        p.add_argument("--unattended", default=None, help="a routine name: nobody answers, held calls are refused")
+        p.add_argument("--unattended", default=None, help="a routine name: the guard applies its unattended rules, and held calls are refused")
         p.add_argument("--record", default=None)
         p.add_argument("--replay", default=None)
         p.add_argument("--json", action="store_true")
@@ -83,6 +83,9 @@ def main(argv=None):
     if args.record and args.replay:
         ap.error("--record and --replay exclude each other")
     project = os.path.realpath(args.project)
+    if not os.path.isdir(os.path.join(project, ".exec")):
+        sys.stderr.write("%s has no .exec/ folder: run /exec-desk:init there first, so the guard has rules to apply\n" % project)
+        return 2
     price = models.PRICES.get(args.model)
     if args.price_in is not None or args.price_out is not None:
         if args.price_in is None or args.price_out is None:

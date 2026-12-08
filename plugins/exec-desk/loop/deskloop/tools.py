@@ -4,10 +4,23 @@ The registry checks arguments against the schema before anything runs, asks the 
 call, and turns every outcome, including a refusal or an exception, into a `tool_result` block the model can read.
 A tool never raises into the loop.
 
-Built-in tools work inside one project directory. Paths outside it are refused before the guard is asked, so the
-guard sees only calls that are already confined.
+The file tools work inside one project directory: once the gate has allowed a call, a path that leads outside the
+project, by `..`, an absolute path or a link, is refused, and grep skips any file that is not a regular file inside
+it. The shell is not confined this way: a command runs as the person running the loop, with what they can read. That
+is why the gate asks before any command it has no rule for, and why the shell gets an environment without the API
+key or other credentials (`clean_environment`).
 """
-import json, os, re, subprocess, sys
+import json, os, re, stat, subprocess, sys
+
+# What the shell keeps of the loop's environment. Everything else, the API key and any other credential the person
+# has exported among it, stays out of reach of a command the model writes.
+KEEP = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "TZ", "PWD", "COLUMNS", "LINES"}
+
+
+def clean_environment(root):
+    env = {k: v for k, v in os.environ.items() if k in KEEP or k.startswith("LC_")}
+    env["CLAUDE_PROJECT_DIR"] = root
+    return env
 
 OUTPUT_LIMIT = 30_000   # characters of one result the model sees; the rest is cut with a note
 TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "object": dict, "array": list}
@@ -86,7 +99,7 @@ class Registry:
             self.events("tool_invalid", {"tool": name, "problems": problems})
             return result("The arguments do not fit the tool's schema: %s." % "; ".join(problems), True)
         if self.gate:
-            verdict, reason = self.gate.check(tool.guard_name, tool.guard_input(arguments))
+            verdict, reason = self.gate.check(tool.guard_name, tool.guard_input(arguments), reads=tool.reads_only)
             if verdict != "allow":
                 self.events("tool_refused", {"tool": name, "verdict": verdict, "reason": reason})
                 return result("Refused by the desk's guard (%s): %s" % (verdict, reason), True)
@@ -116,7 +129,7 @@ def project_tools(root, shell=True, writes=False, timeout=120):
     """The built-in tools for one project: reading always; the shell and writing when asked for."""
     def read_file(path, offset=1, limit=2000):
         full = confined(root, path)
-        if not os.path.isfile(full):
+        if not os.path.isfile(full) or not stat.S_ISREG(os.stat(full).st_mode):
             raise Problem("%s is not a file" % path)
         with open(full, encoding="utf-8", errors="replace") as fh:
             lines = fh.read().splitlines()
@@ -140,6 +153,12 @@ def project_tools(root, shell=True, writes=False, timeout=120):
             for name in sorted(files):
                 file = os.path.join(folder, name)
                 try:
+                    confined(root, os.path.relpath(file, root))          # a link out of the project is not followed
+                    if not stat.S_ISREG(os.stat(file).st_mode):          # nor a pipe or a device, which could hang
+                        continue
+                except (Problem, OSError):
+                    continue
+                try:
                     with open(file, encoding="utf-8") as fh:
                         for number, line in enumerate(fh, 1):
                             if rx.search(line):
@@ -153,7 +172,7 @@ def project_tools(root, shell=True, writes=False, timeout=120):
     def bash(command, timeout_seconds=timeout):
         try:
             done = subprocess.run(["bash", "-c", command], cwd=root, capture_output=True, text=True, timeout=timeout_seconds,
-                                  stdin=subprocess.DEVNULL)
+                                  stdin=subprocess.DEVNULL, env=clean_environment(root))
         except subprocess.TimeoutExpired:
             raise Problem("the command did not finish in %d seconds" % timeout_seconds)
         out = done.stdout + (("\n[stderr]\n" + done.stderr) if done.stderr.strip() else "")
@@ -204,21 +223,13 @@ def desk_tools(root):
     sys.path.insert(0, SCRIPTS)
     sys.path.insert(0, os.path.join(PLUGIN, "hooks"))
     import desk_mcp
-    os.environ.setdefault("CLAUDE_PROJECT_DIR", root)
 
     def runner(name):
         def run(**arguments):
-            previous = os.environ.get("CLAUDE_PROJECT_DIR")
-            os.environ["CLAUDE_PROJECT_DIR"] = root
             try:
-                return desk_mcp.call({"name": name, "arguments": arguments})
+                return desk_mcp.call({"name": name, "arguments": arguments}, project=root)
             except desk_mcp.Refused as refusal:
                 raise Problem(str(refusal))
-            finally:
-                if previous is None:
-                    os.environ.pop("CLAUDE_PROJECT_DIR", None)
-                else:
-                    os.environ["CLAUDE_PROJECT_DIR"] = previous
         return run
 
     import guard   # the guard knows the desk's server by the name the plugin gives it; the loop uses the same name

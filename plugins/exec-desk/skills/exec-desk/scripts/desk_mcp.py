@@ -26,8 +26,8 @@ class Refused(Exception):
     """A tool call that cannot be answered; its message goes back to the model as a tool error."""
 
 
-def desk_dir():
-    start = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+def desk_dir(project=None):
+    start = os.path.realpath(project or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     here = start
     while True:
         desk = os.path.join(here, ".exec")
@@ -251,14 +251,14 @@ def check(arguments, spec):
             raise Refused("%s is not in the expected form" % key)
 
 
-def call(params):
+def call(params, project=None):
     name = params.get("name")
     if name not in TOOLS:
         raise Refused("No tool named %r." % name)
     run, _, spec = TOOLS[name]
     arguments = params.get("arguments") or {}
     check(arguments, spec)
-    return run(desk_dir(), arguments)
+    return run(desk_dir(project), arguments)
 
 
 def tool_result(params):
