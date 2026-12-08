@@ -59,16 +59,23 @@ PYTHON = r'((\S*/)?python(3(\.\d+)?)?(' + WS + r'+-' + NOJOIN + r'+)*' + WS + '+
 # assignment starts a command, its value is one word ending in the script, and a later command runs "$S" (or ${S}).
 # The variable is captured and referred back to, so T=.../finance.py; python3 "$S" is not a run of the script.
 ASSIGNED = (r'"command":\s*"(?:' + _UNIT + r'*?(?:[;&|(`]|\\n|' + HEREDOC_LINE + r'[;&|]))?' + WS + r'*'
+            r'((then|do|else|elif|!|\{)' + WS + r'+)*((export|local|declare|readonly)' + WS + r'+)?'
             r'@@VAR@@=(\\"|' + "'" + r')?[^\s;&|"' + "'" + r'\\]*\b@@SCRIPT@@\.py(\\"|' + "'" + r')?(?=\s|[;&|)]|\\n|"\})')
 LATER = (r'(?:' + _UNIT + r'*?(?:[;&|(`]|\\n|' + HEREDOC_LINE + r'[;&|]))' + WS + r'*'
          r'((then|do|else|elif|!|\{)' + WS + r'+)*')   # a later command
-WRAPPED = COMMAND[len(START):]   # the wrappers and assignments a command may open with (env, timeout 5, X=1 ...)
+# One character of a word that stops at an encoded newline: the scans below that could run on through every later
+# command (\S* over an encoded newline) are bounded by it, so many assignments in a row stay fast.
+WORDCHAR = r'(?:[^\s;&|\\]|\\[^n"])'
+# The wrappers and assignments a command may open with (env, timeout 5, X=1 ...), and the python that runs it, each
+# with its open-ended scans bounded to one word.
+WRAPPED = COMMAND[len(START):].replace(r'[A-Za-z_]\w*=[^\s;&|]*', r'[A-Za-z_]\w*=' + WORDCHAR + '*')
+HELD_PYTHON = PYTHON.replace(r'(\S*/)?', r'(' + WORDCHAR + r'*/)?')
 
 
 def desk(script, subcommands=None, *then):
     """A desk script run with one of the subcommands; each of `then` must follow later in the same command."""
     named = PYTHON + r'\S*\b' + re.escape(script) + r'\.py(\\?["' + "'" + r'])?'
-    held = (ASSIGNED.replace("@@SCRIPT@@", re.escape(script)) + LATER + WRAPPED + PYTHON
+    held = (ASSIGNED.replace("@@SCRIPT@@", re.escape(script)) + LATER + WRAPPED + HELD_PYTHON
             + r'(\\"|' + "'" + r')?\$(\{@@VARREF@@\}|@@VARREF@@(?!\w))(\\"|' + "'" + r')?')
     head = '(?:' + COMMAND + named + '|' + held + ')'
     if subcommands:
