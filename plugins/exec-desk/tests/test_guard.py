@@ -471,5 +471,35 @@ class SecondReview(DeskCase):
         self.assertIsNotNone(guard.agent_shell_problem("/tmp/gh pr list", self.dir, ("gh pr list",), self.dir))
 
 
+
+class RoleConnectors(DeskCase):
+    """Advisers read the project's connectors; the guard refuses whatever would change something through them."""
+
+    def call(self, tool, role="exec-desk:cfo", config=None):
+        if config:
+            self.config(**config)
+        payload = {"tool_name": tool, "tool_input": {}, "cwd": self.dir, "session_id": "s", "agent_type": role}
+        out = guard.decide(payload, self.dir, "2026-12-08", env={})
+        return out and out["hookSpecificOutput"]["permissionDecision"]
+
+    def test_an_adviser_reads_through_a_connector(self):
+        for tool in ("mcp__stripe__list_charges", "mcp__claude_ai_Linear__get_issue", "mcp__sentry__search_issues",
+                     "mcp__plugin_exec-desk_exec-desk__desk_status"):
+            self.assertIsNone(self.call(tool), tool)
+
+    def test_an_adviser_never_changes_anything_through_a_connector(self):
+        for role in ("exec-desk:ceo", "exec-desk:coo", "exec-desk:cfo", "exec-desk:cto", "exec-desk:board"):
+            for tool in ("mcp__stripe__create_refund", "mcp__slack__send_message", "mcp__linear__update_issue",
+                         "mcp__x__toggle_status", "mcp__x__run_query", "mcp__github__merge_pull_request"):
+                self.assertEqual(self.call(tool, role), "deny", (role, tool))
+
+    def test_the_operator_can_allow_a_named_connector_tool(self):
+        self.assertIsNone(self.call("mcp__warehouse__run_query", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__run_query$"]}))
+        self.assertEqual(self.call("mcp__warehouse__drop_table", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__run_query$"]}), "deny")
+
+    def test_the_desk_and_staff_are_not_advisers(self):
+        self.assertNotEqual(self.call("mcp__slack__send_message", role="exec-desk:desk"), "deny")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -920,6 +920,8 @@ def unattended(payload, project_dir, env=None):
     return "unattended" if env.get("EXEC_DESK_UNATTENDED") == "1" else None
 
 
+ADVISERS = ("ceo", "coo", "cfo", "cto", "board")   # the roles that advise; they read connectors and change nothing
+
 # The desk's own MCP server, as the plugin registers it, and its tools. All of them read; none of them writes.
 DESK_MCP = "mcp__plugin_exec-desk_exec-desk__"
 DESK_MCP_TOOLS = ("desk_status", "inbox_list", "decisions_list", "decision_get", "memory_list", "briefs_list", "brief_read")
@@ -975,6 +977,12 @@ def decide(payload, project_dir, today, env=None):
         if kinds:
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
+        if str(tool).startswith("mcp__") and role in ADVISERS:
+            allowed = config.get("agent_tools") if isinstance(config.get("agent_tools"), list) else ()
+            if not connector_reads(str(tool), allowed):
+                return _decision("deny", "exec-desk advisers read from connectors and never change anything through them: "
+                                         "%s does not look like a read. Say what you would want done; the operator can do it, "
+                                         "or allow this tool under agent_tools in .exec/config.json." % tool)
         if tool == "Bash":
             if RESOLVES.search(command):
                 if role == "desk" and not routine:

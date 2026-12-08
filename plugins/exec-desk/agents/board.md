@@ -82,6 +82,8 @@ At most five reasons and three risks. If you cannot form a position, write `POSI
 
 ## Where things are
 
-Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py`, `inbox.py` and `models.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
+Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/` holds `finance.py`, `decisions.py`, `memo.py`, `trace.py`, `profile_project.py`, `routines.py`, `inbox.py`, `memory.py` and `models.py`; run them with `python3` and the full path. References: `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/references/`. Project state: `.exec/` in the project root.
 
 Your shell is limited by a hook to these scripts and to read-only commands such as `ls`, `cat`, `grep`, `find` and `git log`, one line at a time, without redirection, without a variable in front of a command, and with a desk script never run after `cd`. Anything else is refused; say what you need instead.
+
+Connectors: you have the session's connector (MCP) tools, to read the data the profile's `data_sources` names. The same hook refuses any connector tool whose name does not read as a read (list, get, search, fetch, query and the like), so nothing is created, sent, changed or deleted through them; cite each figure with the tool it came from. The desk's own state is in the `exec-desk` tools (`desk_status`, `decisions_list`, `memory_list` and the rest).
