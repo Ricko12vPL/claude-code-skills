@@ -1011,6 +1011,25 @@ def given_sql(tool, tool_input):
     return any(looks_like_sql(text) for under, text in strings(tool_input) if named or under)
 
 
+NOTIFY_TEXT = ("message", "text")
+
+
+def notifies_operator(config, tool, tool_input):
+    """Is this a routine run's message to the operator, as `notify` in .exec/config.json names it? Only that exact tool,
+    only that exact recipient under that one field, and nothing else in the input but the text: no thread, no
+    broadcast, no attachment. A setting that is missing, partial or not plain strings allows nothing."""
+    notify = config.get("notify")
+    if not isinstance(notify, dict):
+        return False
+    send, field, to = notify.get("tool"), notify.get("field"), notify.get("to")
+    if not all(isinstance(v, str) and v for v in (send, field, to)) or tool != send or not isinstance(tool_input, dict):
+        return False
+    if tool_input.get(field) != to or set(tool_input) - {field, *NOTIFY_TEXT}:
+        return False
+    return any(isinstance(tool_input.get(k), str) for k in NOTIFY_TEXT) and \
+        all(isinstance(tool_input[k], str) for k in NOTIFY_TEXT if k in tool_input)
+
+
 def connector_reads(tool, allowed=(), tool_input=None):
     """May this connector tool run where only reads may (an unattended run, an adviser)? The desk's own read-only
     server by its exact names, what the operator listed, and tools whose name reads as a read and says nothing else;
@@ -1116,7 +1135,7 @@ def decide(payload, project_dir, today, env=None):
             refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
         elif OUTWARD.search(command):
             refused = "a routine run sends nothing (no comments, reviews or issues) and opens pull requests only with --draft"
-        elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else (), tool_input):
+        elif str(tool).startswith("mcp__") and not notifies_operator(config, tool, tool_input) and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else (), tool_input):
             refused = ("%s does not look like a read, and a routine run only reads from connectors (the operator can allow a tool "
                        "under unattended_tools in .exec/config.json)" % tool)
         if refused and config.get("unattended") == "ask":   # the operator chose a waiting prompt over a refusal

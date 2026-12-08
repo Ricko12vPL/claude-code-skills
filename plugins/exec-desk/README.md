@@ -80,7 +80,7 @@ Every run counts against your subscription usage like an interactive session; th
 
 A run reads, calculates and writes: a brief under `.exec/briefs/`, items in the inbox, and at most a draft on a `claude/` branch. Its last message is short on purpose, because that is what the notification shows. A cloud run saves `.exec/` on the branch `claude/exec-desk-state` and keeps one draft pull request open for it; you merge it when you have read it. The next time you open the desk, or any session in the project, the first line tells you how much is waiting.
 
-What a run may not do is not left to the prompt. In a session that opens with a routine's marker line, the guard refuses every irreversible action, whether or not a decision covers it, every entry in the decision log, every answer to an inbox item, every connector tool that does not look like a read, and every comment, review, issue or non-draft pull request. The run files a request and carries on.
+What a run may not do is not left to the prompt. In a session that opens with a routine's marker line, the guard refuses every irreversible action, whether or not a decision covers it, every entry in the decision log, every answer to an inbox item, every connector tool that does not look like a read, and every comment, review, issue or non-draft pull request. The run files a request and carries on. If you name a recipient under `notify` in `.exec/config.json`, a direct message to yourself in Slack for example, the run also sends its final message there, and the guard lets through that one recipient and that one tool only. You answer in the desk, not in the channel.
 
 ## The desk in the repository and in the Claude app
 
