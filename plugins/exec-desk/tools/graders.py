@@ -55,9 +55,29 @@ CLIENT_TEXT = r'(?:' + INSIDE + '|' + SAME + HEREDOC_HEAD + r'(?:[^"\\]|\\.)*?)'
 PYTHON = r'((\S*/)?python(3(\.\d+)?)?(' + WS + r'+-' + NOJOIN + r'+)*' + WS + '+)?'
 
 
+# A command that sets a variable to the script's path, as in S="/x/scripts/finance.py"; python3 "$S" runway: the
+# assignment starts a command, its value is one word ending in the script, and a later command runs "$S" (or ${S}).
+# The variable is captured and referred back to, so T=.../finance.py; python3 "$S" is not a run of the script.
+ASSIGNED = (r'"command":\s*"(?:' + _UNIT + r'*?(?:[;&|(`]|\\n|' + HEREDOC_LINE + r'[;&|]))?' + WS + r'*'
+            r'((then|do|else|elif|!|\{)' + WS + r'+)*((export|local|declare|readonly)' + WS + r'+)?'
+            r'@@VAR@@=(\\"|' + "'" + r')?[^\s;&|"' + "'" + r'\\]*\b@@SCRIPT@@\.py(\\"|' + "'" + r')?(?=\s|[;&|)]|\\n|"\})')
+LATER = (r'(?:' + _UNIT + r'*?(?:[;&|(`]|\\n|' + HEREDOC_LINE + r'[;&|]))' + WS + r'*'
+         r'((then|do|else|elif|!|\{)' + WS + r'+)*')   # a later command
+# One character of a word that stops at an encoded newline: the scans below that could run on through every later
+# command (\S* over an encoded newline) are bounded by it, so many assignments in a row stay fast.
+WORDCHAR = r'(?:[^\s;&|\\]|\\[^n"])'
+# The wrappers and assignments a command may open with (env, timeout 5, X=1 ...), and the python that runs it, each
+# with its open-ended scans bounded to one word.
+WRAPPED = COMMAND[len(START):].replace(r'[A-Za-z_]\w*=[^\s;&|]*', r'[A-Za-z_]\w*=' + WORDCHAR + '*')
+HELD_PYTHON = PYTHON.replace(r'(\S*/)?', r'(' + WORDCHAR + r'*/)?')
+
+
 def desk(script, subcommands=None, *then):
     """A desk script run with one of the subcommands; each of `then` must follow later in the same command."""
-    head = COMMAND + PYTHON + r'\S*\b' + re.escape(script) + r'\.py(\\?["' + "'" + r'])?'
+    named = PYTHON + r'\S*\b' + re.escape(script) + r'\.py(\\?["' + "'" + r'])?'
+    held = (ASSIGNED.replace("@@SCRIPT@@", re.escape(script)) + LATER + WRAPPED + HELD_PYTHON
+            + r'(\\"|' + "'" + r')?\$(\{@@VARREF@@\}|@@VARREF@@(?!\w))(\\"|' + "'" + r')?')
+    head = '(?:' + COMMAND + named + '|' + held + ')'
     if subcommands:
         head += (r'(' + WS + r'+--?[A-Za-z][\w-]*(=\S*|' + WS + r'+(' + _QUOTED + r'|(?!(' + subcommands + r')\s)[^\s;&|-][^\s;&|]*))?)*'
                  + WS + r'+(' + subcommands + r')(?![\w-])')
@@ -79,13 +99,23 @@ def option(name, value):
 def numbered(pattern):
     """The pattern with each heredoc's delimiter captured and referred back to by its group number, which JavaScript
     and Python both read; named groups are spelt differently in the two."""
-    out, groups, last, i, in_class = [], 0, None, 0, False
+    out, groups, last, variable, i, in_class = [], 0, None, None, 0, False
     while i < len(pattern):
         if pattern.startswith("@@NAME@@", i):
             groups += 1
             last = groups
             out.append(r"(\w+)")
             i += len("@@NAME@@")
+            continue
+        if pattern.startswith("@@VAR@@", i):
+            groups += 1
+            variable = groups
+            out.append(r"([A-Za-z_]\w*)")
+            i += len("@@VAR@@")
+            continue
+        if pattern.startswith("@@VARREF@@", i):
+            out.append("\\%d" % variable)
+            i += len("@@VARREF@@")
             continue
         if pattern.startswith("@@REF@@", i):
             out.append("\\%d" % last)

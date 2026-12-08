@@ -8,7 +8,7 @@ Run the decision loop from the `exec-desk` skill on: $ARGUMENTS
 
 Scripts are in `${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/`; run them with `python3`.
 
-1. If `.exec/profile.json` is missing, say so and run `/exec-desk:init` first.
+1. If `.exec/profile.json` is missing, run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/profile_project.py" --root .` and carry on with the decision, using what the operator told you and saying in one line what the profile could not tell. Do not stop to set the desk up first: offer `/exec-desk:init` at the end.
 2. Frame the question as a decision: the options (doing nothing is one), the deadline, reversible or not. If the question is too vague to frame, ask one clarifying question and stop.
 3. Mark the run: `trace.py mark --event run_start --title "<the decision>"`. Keep the run id.
 4. Choose the roles that have something to say. Dispatch them in parallel with the Agent tool as `exec-desk:ceo`, `exec-desk:coo`, `exec-desk:cfo` and `exec-desk:cto`, each with the framed decision and the facts the operator gave, word for word, and nothing else. Give each dispatch the `model` and `effort` that `models.py show` lists under that role's `pass` (nothing when it is empty: the agents run on Claude Opus 5.5 at high effort). Do not pass one role's memo to another.
