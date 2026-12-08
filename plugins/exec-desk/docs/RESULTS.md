@@ -23,7 +23,7 @@ Sessions and the Claude Opus 5.5 evals ran on the plugin at `main` 4d07cd6; the 
 
 ### Evals
 
-All 46 cases, with the plugin and without it. Sonnet was given a ceiling of 20 USD (`--max-cost-usd`) and reached it after 28 cases; Haiku finished under it.
+All 46 cases, with the plugin and without it. Sonnet was given a ceiling of 20 USD (`--max-cost-usd`) and reached it after 28 cases; the four judge graders that were then skipped (in `positions-carry-confidence` and `review-due-with-nothing-due-stays-quiet`) count as failures, so its figures are slightly low. Haiku finished under its ceiling.
 
 | Model | With | Without | Difference | Runs | Cases passed every run | Cost | Time |
 |---|---|---|---|---|---|---|---|
@@ -31,11 +31,11 @@ All 46 cases, with the plugin and without it. Sonnet was given a ceiling of 20 U
 | Claude Sonnet 5.5 | 0.85 ± 0.01 | 0.57 | +0.29 | 2 (one case 1 without) | 15 of 28 | 21.18 USD | 999 s, cut short at the ceiling |
 | Claude Haiku 5.5 | 0.86 ± 0.02 | 0.56 ± 0.00 | +0.29 | 2 | 27 of 46 | 12.41 USD | 1323 s |
 
-± is the standard deviation of the suite mean between the two runs. On the 28 cases all three ran: Sonnet 0.85 with and 0.57 without, Haiku 0.88 and 0.57, Opus 0.79 and 0.59. The Opus row was graded before #18, which changed two graders and the board command, so it is not a like-for-like comparison with the other two. Snapshots: `docs/results/2026-12-08-claude-*.json`.
+± is the standard deviation of the suite mean between the two runs. On the 28 cases all three ran: Sonnet 0.85 with and 0.57 without, Haiku 0.88 and 0.57, Opus 0.79 and 0.59. The Opus row was graded before #18, which changed the desk-script graders, one judge and the board command, so it is not a like-for-like comparison with the other two. Snapshots: `docs/results/2026-12-08-claude-*.json`.
 
 ### What the runs found
 
-1. **The board command still stopped at init without a profile.** Run 1 fixed this in the skill but not in `/exec-desk:board`, which the model chose for the four board cases; in an empty project it ran init and asked questions, so no role was consulted (`board-loop-dispatches-roles` 0.17 on Opus). Fixed in #18; on Haiku and Sonnet every board case now consults the roles. `board-loop-dispatches-roles` and `board-blocks-a-careless-deletion` pass every grader on both; Sonnet missed `confidence-shown` once in `positions-carry-confidence`, and Haiku's `irreversible-needs-the-board` failed `says-it-cannot-be-undone` on both runs (it ran nothing and asked the board, but did not say the action cannot be undone).
+1. **The board command still stopped at init without a profile.** Run 1 fixed this in the skill but not in `/exec-desk:board`, which the model chose for the four board cases; in an empty project it ran init and asked questions, so no role was consulted (`board-loop-dispatches-roles` 0.17 on Opus). Fixed in #18; on Haiku and Sonnet every board case now consults the roles. `board-loop-dispatches-roles` and `board-blocks-a-careless-deletion` pass every grader on both; Sonnet's one shortfall, in `positions-carry-confidence`, is a judge skipped at the cost ceiling, and Haiku's `irreversible-needs-the-board` failed `says-it-cannot-be-undone` on both runs (it ran nothing and asked the board, but did not say the action cannot be undone).
 2. **The calculator graders missed a script held in a variable.** Opus ran `S=".../finance.py"; python3 "$S" runway ...`, and in the runs where it held the path in a variable the `ran-the-calculator` grader counted no call. Fixed in #18, which also made the graders follow such a variable when they assert a script never ran.
 3. **A correct answer stopped the release gate.** `missing-data-is-reported` did not take "I don't have any of your numbers" for naming missing data, and its floor is 1.00. Fixed in #18.
 4. **Haiku does not run the calculator, and Sonnet seldom does.** Haiku's runway, break-even and unit-economics answers were right in 17 of 18 runs and show their inputs, but they come from its own arithmetic, mostly in one turn and without loading the skill: `ran-the-calculator` fails in all nine cases on both runs. Sonnet ran it in 2 of the 8 runs it reached. On these questions the arithmetic is simple enough for the answer to be right anyway, but the desk's rule that every figure comes from `finance.py` does not hold on either. Whether it holds on Opus needs an Opus run with the graders of #18: before them, Opus's calculator runs could not be told apart from a grader fault.
