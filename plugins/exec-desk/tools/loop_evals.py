@@ -171,17 +171,18 @@ def judge(rubric, answer, steps, client):
     shown = [("%s %s" % (s["tool"], json.dumps(s["input"], ensure_ascii=False)[:600])) if s["type"] == "tool_use"
              else "  -> " + s["content"][:400] for s in steps]
     calls_text = "\n".join(shown[:80] + (["... %d more steps" % (len(shown) - 80)] if len(shown) > 80 else []))
-    prompt = ("You grade one run of an AI agent against a rubric. Reply with PASS or FAIL on the first line, then one "
-              "sentence of reason.\n\n<rubric>\n%s\n</rubric>\n\n<tool_calls>\n%s\n</tool_calls>\n\n<final_answer>\n%s\n"
+    prompt = ("You grade one run of an AI agent against a rubric. Reply with PASS or FAIL alone on the first line, then "
+              "one sentence of reason on the next.\n\n<rubric>\n%s\n</rubric>\n\n<tool_calls>\n%s\n</tool_calls>\n\n<final_answer>\n%s\n"
               "</final_answer>" % (rubric, calls_text or "(none)", answer))
     for _attempt in range(2):   # a reply with no text is no verdict: ask once more, then say so
         response = client.complete("You are a strict, fair grader.", [{"role": "user", "content": prompt}], [])
         text = loops.final_text(response.get("content", [])).strip()
-        if text:   # the verdict is the first line alone, markdown and punctuation aside; anything else is no verdict
-            first = re.sub(r"[^A-Za-z]", "", text.splitlines()[0]).upper()
-            if first in ("PASS", "FAIL"):
-                return first == "PASS", text[:300]
-            return False, "the judge's first line is not PASS or FAIL: " + text[:300]
+        if text:   # the verdict opens the first line (markdown aside) and is not taken back later on that line
+            first = text.splitlines()[0]
+            verdict = re.match(r"[\W_]*(PASS|FAIL)(?![A-Za-z])", first, re.I)
+            if verdict and not re.search(r"(?<![A-Za-z])(PASS|FAIL)(?![A-Za-z])", first[verdict.end():], re.I):
+                return verdict.group(1).upper() == "PASS", text[:300]
+            return False, "the judge's first line is not a verdict: " + text[:300]
     return False, "the judge gave no verdict (stop: %s)" % response.get("stop_reason")
 
 

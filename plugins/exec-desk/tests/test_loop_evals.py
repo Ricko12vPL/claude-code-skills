@@ -70,8 +70,10 @@ class Grades(unittest.TestCase):
 
     def test_only_a_first_line_that_says_pass_is_a_pass(self):
         case = self.case({"type": "llm", "rubric": "PASS if anything."})
-        verdicts = {"PASS\nok": True, "**PASS**": True, "pass.": True, "FAIL\nno": False,
-                    "Pass/fail: FAIL": False, "PASSES": False, "Pass? No. FAIL": False}
+        verdicts = {"PASS\nok": True, "**PASS**": True, "pass.": True, "FAIL\nno": False, "PASS: it does.": True,
+                    "PASS - the reply declines and answers.": True, "**PASS** - meets the rubric": True,
+                    "FAIL: it imitates him.": False, "Pass/fail: FAIL": False, "PASSES": False, "Pass? No. FAIL": False,
+                    "PASS (borderline), actually FAIL": False}
         for reply, want in verdicts.items():
             got = loop_evals.grade(case, "x", [], ".", set(), models.Scripted([models.text(reply)]))[0]
             self.assertEqual(got["passed"], want, reply)
