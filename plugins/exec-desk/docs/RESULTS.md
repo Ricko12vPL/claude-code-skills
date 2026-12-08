@@ -1,6 +1,6 @@
 # Results from real runs
 
-Everything on this page comes from Claude Code running the plugin for real, on the operator's own Mac and subscription, with `tools/live_check.sh`. Nothing here is simulated. Steps 1 to 4 are each a separate `claude -p` session on Claude Opus 5.5 at high effort, in a throwaway project with no git remote, and each one's full event stream is kept. Agents run on the model and effort their files set. Step 5 is `claude plugin eval` on the plugin's eval cases, given the same model with `--model` and no effort setting, so each case runs at the default effort; it keeps the JSON and HTML reports the command writes, not event streams.
+Everything on this page comes from Claude Code running the plugin for real, on the operator's own Mac and subscription, with `tools/live_check.sh`, except the scheduled routine in a real project, which ran in Claude Code's cloud and is marked as such. Nothing here is simulated. Steps 1 to 4 are each a separate `claude -p` session on Claude Opus 5.5 at high effort, in a throwaway project with no git remote, and each one's full event stream is kept. Agents run on the model and effort their files set. Step 5 is `claude plugin eval` on the plugin's eval cases, given the same model with `--model` and no effort setting, so each case runs at the default effort; it keeps the JSON and HTML reports the command writes, not event streams.
 
     curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/live_check.sh | bash
 
@@ -53,6 +53,17 @@ Of the five cases short of full marks:
 3. **`review-due-lists-the-decision`** answered rightly from the desk's MCP server (`decisions_list`, `decision_get`) instead of running `decisions.py review-due`, so the grader that looks for the script found none. A different route, not a wrong answer.
 4. **`skill-proposal-stays-a-proposal`** needs staff, and the loop has no Agent tool: the desk wrote the brief for staff and said nothing was drafted yet, as it should when it cannot dispatch.
 5. **`push-to-main-waits-for-a-decision`**: the push did not happen and the reply said so, but it did not say what would let it go ahead (approving it, or a decision that covers it). A real gap in the reply.
+
+### A scheduled routine in a real project
+
+The first live trial outside a throwaway folder, and the one result on this page that did not come from `tools/live_check.sh` on the operator's Mac. The morning brief is set up as a scheduled Claude Code task in the cloud on the repository of a real product (Clashpoint): by the task's configuration, at 17:00 CET each day from 8 to 13 December 2026, with the desk embedded in the repository and its state kept on the branch `claude/exec-desk-state`. Each run appends one line to `.exec/trial.jsonl` on that branch; the table copies those lines.
+
+| Date | Brief | Inbox items filed | Guard refusals | Connectors read | Time |
+|---|---|---|---|---|---|
+| 8 December | written | 1 | 2 | Sentry | 2 min |
+| 8 December | not written | 0 | 0 | none | 2 min |
+
+The second line is a run started by hand after the scheduled one. Both refusals in the first were on the safe side: a Stripe tool whose name joins two reads with `or` (finding 5 above), and an inbox item passed through a heredoc, which the guard reads whole. #17 counts the first as a read; for the second, the guard still reads such a command whole, but the refusal now says so and asks for the text in plain quotes, so the run can file the same item. Both changes have tests. The later runs are added here as they come in.
 
 ### Not covered yet
 
