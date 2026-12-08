@@ -150,7 +150,7 @@ class Models(unittest.TestCase):
     def test_spread_is_taken_between_whole_runs(self):
         run = synthetic([(1.0, 0.5), (0.5, 0.5), (1.0, 1.0)], [(0.0, 0.5), (0.5, 0.5), (0.0, 0.0)])
         row = evals_report.model_row("claude-opus-5-5", run)
-        self.assertEqual(row["runs"], 3)
+        self.assertEqual(row["runs"], (3, 3))
         self.assertAlmostEqual(row["with"], (0.75 + 0.5 + 1.0) / 3)
         self.assertAlmostEqual(row["with_sd"], evals_report.statistics.stdev([0.75, 0.5, 1.0]))
         self.assertAlmostEqual(row["without"], (0.25 + 0.5 + 0.0) / 3)
@@ -162,8 +162,24 @@ class Models(unittest.TestCase):
                                              ("haiku", synthetic([(0.5, 1.0)] * 3, [(0.5, 0.0)] * 3))])
         self.assertIn("| Model |", text)
         self.assertIn("| `opus` | 1.00 ± 0.00 | 0.00 ± 0.00 | +1.00 | 3 |", text)
+        self.assertIn("square root", text)
         self.assertIn("`haiku`", text)
-        self.assertIn("between whole runs", text)
+        self.assertIn("standard deviation of the suite mean between runs", text)
+
+    def test_uneven_or_missing_runs_keep_the_summary_mean_and_drop_the_spread(self):
+        run = synthetic([(1.0, 1.0)], [(0.0, 0.0)])
+        run["cases"][0]["arms"]["with"] += [{"score": 0.0}, {"score": 0.0}]
+        run["cases"][1]["arms"]["without"] = []
+        row = evals_report.model_row("m", run)
+        summary = evals_report.summary(run)
+        self.assertAlmostEqual(row["with"], (1.0 / 3 + 1.0) / 2)
+        self.assertAlmostEqual(row["with"], summary["with_raw"])
+        self.assertAlmostEqual(row["without"], 0.0)
+        self.assertIsNone(row["with_sd"])
+        self.assertEqual(row["runs"], (1, 3))
+        self.assertIn("| `m` | 0.67 ± - | 0.00 ± - | +0.67 | 1-3 |", evals_report.models_markdown([("m", run)]))
+        cut = {"cases": [{"name": "a", "arms": {"with": [], "without": []}}], "partial": True}
+        self.assertIn("cut short", evals_report.models_markdown([("m", cut)]))
 
     def test_the_command_line_takes_name_equals_file(self):
         with tempfile.TemporaryDirectory() as d:

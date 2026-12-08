@@ -60,7 +60,7 @@ def summary(run):
             "with": round(with_raw, 2), "without": round(without_raw, 2) if without_raw is not None else None,
             "delta": round(with_raw - without_raw, 2) if without_raw is not None else None,
             "cost": round(run.get("costUsd") or 0.0, 2), "seconds": run.get("durationSeconds"),
-            "partial": bool(run.get("partial"))}
+            "partial": bool(run.get("partial")), "with_raw": with_raw, "without_raw": without_raw}
 
 
 def _score(value, sd, runs):
@@ -85,33 +85,42 @@ def markdown(run):
 
 
 def model_row(name, run):
-    """The suite mean of each whole run (run k of every case), then their mean and standard deviation: how much the
-    result moves from one run of the suite to the next, which is what a reader comparing models needs to know."""
-    def per_run(arm):
-        scores = [[r.get("score", 0.0) for r in c.get("arms", {}).get(arm, [])] for c in run.get("cases", [])]
-        runs = min((len(s) for s in scores), default=0)
-        return [_mean([s[k] for s in scores]) for k in range(runs)]
-    with_runs, without_runs = per_run("with"), per_run("without")
+    """With, Without and Difference are the same means of case means as `summary`. The spread is the standard
+    deviation of the suite mean between runs: run k of every case, averaged over cases, for k = 1..R. It needs every
+    case to have the same number of runs, at least two; otherwise it is None and the table shows "-"."""
     total = summary(run)
-    return {"model": name, "cases": total["cases"], "runs": len(with_runs),
-            "with": _mean(with_runs), "with_sd": _sd(with_runs),
-            "without": _mean(without_runs) if without_runs else None, "without_sd": _sd(without_runs),
-            "delta": _mean(with_runs) - _mean(without_runs) if without_runs else None,
+    def per_run(arm):
+        scores = [[r.get("score") or 0.0 for r in c.get("arms", {}).get(arm, [])] for c in run.get("cases", [])]
+        counts = {len(s) for s in scores}
+        if len(counts) != 1 or min(counts) < 2:
+            return None
+        return [_mean([s[k] for s in scores]) for k in range(min(counts))]
+    with_runs, without_runs = per_run("with"), per_run("without")
+    counts = [len(c.get("arms", {}).get("with", [])) for c in run.get("cases", [])]
+    return {"model": name, "cases": total["cases"], "runs": (min(counts), max(counts)) if counts else (0, 0),
+            "with": total["with_raw"], "with_sd": _sd(with_runs) if with_runs else None,
+            "without": total["without_raw"], "without_sd": _sd(without_runs) if without_runs else None,
+            "delta": total["with_raw"] - total["without_raw"] if total["without_raw"] is not None else None,
             "passed": total["passed"], "cost": total["cost"], "seconds": total["seconds"], "partial": total["partial"]}
 
 
 def models_markdown(named_runs):
     lines = ["| Model | With | Without | Difference | Runs | Cases passed every run | Cost | Time |",
              "|---|---|---|---|---|---|---|---|"]
+    spread = lambda value, sd: "%.2f ± %.2f" % (value, sd) if sd is not None else "%.2f ± -" % value
     for name, run in named_runs:
         r = model_row(name, run)
-        without = "%.2f ± %.2f" % (r["without"], r["without_sd"]) if r["without"] is not None else "-"
+        without = spread(r["without"], r["without_sd"]) if r["without"] is not None else "-"
         delta = "%+.2f" % r["delta"] if r["delta"] is not None else "-"
-        lines.append("| `%s` | %.2f ± %.2f | %s | %s | %d | %d of %d | %.2f USD | %s s%s |" % (
-            r["model"], r["with"], r["with_sd"], without, delta, r["runs"], r["passed"], r["cases"], r["cost"],
-            r["seconds"], ", cut short" if r["partial"] else ""))
-    lines += ["", "± is the standard deviation of the suite mean between whole runs of the suite, so it shows how far "
-              "one run can move the result; with fewer than two runs it is 0."]
+        low, high = r["runs"]
+        lines.append("| `%s` | %s | %s | %s | %s | %d of %d | %.2f USD | %s s%s |" % (
+            r["model"], spread(r["with"], r["with_sd"]), without, delta, low if low == high else "%d-%d" % (low, high),
+            r["passed"], r["cases"], r["cost"], r["seconds"], ", cut short" if r["partial"] else ""))
+    lines += ["", "With, Without and Difference are means over cases of each case's mean over its runs. ± is the "
+              "standard deviation of the suite mean between runs (run k of every case, averaged over cases): how far "
+              "one run of the suite can move the result. The mean shown is over all runs, so its own standard error "
+              "is about ± divided by the square root of the runs, and with three runs ± is itself a rough estimate. "
+              "\"-\" means fewer than two runs, or cases with different numbers of runs."]
     return "\n".join(lines) + "\n"
 
 
