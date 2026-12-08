@@ -104,6 +104,19 @@ BAD_OPTIONS = {"sort": ("-o", "--output", "--compress-program"), "tree": ("-o",)
                "git": ("--output", "--open-files-in-pager", "-O", "--ext-diff", "--exec", "--upload-pack", "--receive-pack")}
 
 
+def bad_option(name, arg):
+    """Is this argument one of BAD_OPTIONS for this program, however it is written? `-o x`, `-ox`, `-fo x` (short
+    options bundled), `--output=x` and `--outp=x` (a long option shortened the way getopt accepts) all count."""
+    for option in BAD_OPTIONS.get(name, ()):
+        if option.startswith("--"):
+            given = arg.split("=", 1)[0]
+            if arg.startswith(option) or (len(given) > 2 and given.startswith("--") and option.startswith(given)):
+                return True
+        elif arg.startswith(option) or (arg[:1] == "-" and arg[1:2] != "-" and option[1] in arg[1:]):
+            return True
+    return False
+
+
 def role_of(agent_type):
     match = AGENT.fullmatch(str(agent_type or ""))
     return match.group(1) if match else None
@@ -266,6 +279,40 @@ def option_named(arg, names):
     return len(option) > 2 and option.startswith("--") and any(name.startswith(option) for name in names)
 
 
+VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=[^$`]*")   # a plain value: nothing the shell would expand or run
+SETS = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\+?=")       # a word that may set a variable, wherever it stands
+# Words that make what follows conditional, repeated or grouped, or that set variables in other ways. After one of
+# them the guard no longer knows which value a variable holds, so it stops reading variables for the rest.
+BINDS = {"if", "then", "else", "elif", "fi", "while", "until", "do", "done", "for", "select", "case", "esac", "{", "}",
+         "!", "function", "read", "readarray", "mapfile", "getopts", "declare", "typeset", "local", "export", "readonly",
+         "unset", "let", "printf", "source", ".", "eval", "set", "env", "command", "builtin", "exec", "coproc", "time"}
+
+
+def literal_dollar(line):
+    """Is a `$` in this shell line taken literally ('$S' or \\$S), or used in a ${...} form other than ${NAME}?
+    Then a variable reference does not mean what a plain reading says, and the guard reads none of them."""
+    quote, i = None, 0
+    while i < len(line):
+        c = line[i]
+        if quote == "'":
+            if c == "$":
+                return True
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            if line[i + 1:i + 2] == "$":
+                return True
+            i += 1
+        elif c == "$" and line[i + 1:i + 2] == "{" and not re.match(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", line[i:]):
+            return True
+        elif quote == '"':
+            quote = None if c == '"' else quote
+        elif c in "'\"":
+            quote = c
+        i += 1
+    return False
+
+
 def segments_of(command, cwd=None, project_dir=None):
     """The command as the shell runs it: ([(words, desk script name or None), ...], [redirection targets]).
 
@@ -281,7 +328,9 @@ def segments_of(command, cwd=None, project_dir=None):
     except ValueError:
         return None
     scripts, base = script_paths(project_dir), cwd or os.getcwd()
-    segments, targets, current, moved, redirect = [], [], [], False, False
+    segments, targets, current, moved, redirect, variables = [], [], [], False, False, {}
+    known, before = not literal_dollar(line), ";"   # whether variables can be read at all; the operator before
+    expand = lambda word: VARIABLE.sub(lambda m: variables.get(m.group(1) or m.group(2), m.group(0)), word) if known else word
     for token in tokens + [";"]:
         if token and set(token) <= set("();<>|&"):
             if "(" in token or ")" in token:
@@ -290,10 +339,24 @@ def segments_of(command, cwd=None, project_dir=None):
                 redirect = True   # the next word names a file; the command carries on after it
                 continue
             if current:
-                plain = not moved and len(current) > 1 and current[0] in ("python3", "python")
+                if current[0] in BINDS:
+                    known = False
+                certain = before == ";" and token == ";" and len(current) == 1   # runs, in this shell, every time
+                for word in current:
+                    match = SETS.match(word)
+                    if match and not (certain and "+=" not in word[:match.end()]):
+                        variables.pop(match.group(1), None)   # may or may not have changed: no longer known
+                current = [expand(word) for word in current]   # S=/path; python3 "$S/inbox.py": the shell's own reading
+                if certain and ASSIGNMENT.fullmatch(current[0]):
+                    name, value = current[0].split("=", 1)
+                    variables[name] = value
+                elif certain and SETS.match(current[0]):
+                    variables.pop(SETS.match(current[0]).group(1), None)
+                # after cd a relative path could name a file planted there; an absolute one names the same file anywhere
+                plain = len(current) > 1 and current[0] in ("python3", "python") and (not moved or os.path.isabs(current[1]))
                 segments.append((current, scripts.get(resolve(current[1], base)) if plain else None))
                 moved = moved or current[0] in ("cd", "pushd", "popd")
-            current = []
+            current, before = [], token
         elif redirect:
             targets.append(token)
             redirect = False
@@ -473,6 +536,9 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
     for words, name in parsed[0]:
         if name:   # a desk script: only the files it is pointed at are paths
             paths, mover = [v for o, v in path_values(words) if not own_file(name, o, v, cwd, project_dir)], False
+        elif not loose and reads_only(words, places[-1], project_dir):
+            paths, mover = [], False   # cat .exec/config.json reads it; a redirection in the same command is still checked
+            whole = words
         else:
             whole, words = words, (words if loose else program(words))
             if not words:
@@ -641,13 +707,34 @@ def staff_allows(segment, cwd, project_dir):
     return _words(rest, ("-A", "--all", "-u", "--update")) is not None   # add
 
 
+def reads_only(words, cwd, project_dir):
+    """A call that only reads: one the desk's advisers may run, other than a desk script (cat, ls, grep, git ls-files)."""
+    if not words or system_program(words[0]) not in READ_ONLY | {"git", "find"}:
+        return False   # the shell check below would refuse it anyway; this spares it a long command's tokens
+    return agent_shell_problem(shlex.join(words), cwd, (), project_dir) is None
+
+
+def changing_texts(command, cwd, project_dir):
+    """The text of the calls that could change something: reads and the words given to desk scripts left out.
+
+    Taken apart, `cat .exec/config.json; git ls-files .exec/.runs` changes nothing, while a redirection target always
+    counts. A command that cannot be taken apart is read whole, as before.
+    """
+    parsed = segments_of(command, cwd, project_dir)
+    if not parsed:
+        return texts(command, cwd, project_dir)
+    kept = [words for words, name in parsed[0] if name or not reads_only(words, cwd, project_dir)]
+    text = " ; ".join([shell_text(shlex.join(words), cwd, project_dir) for words in kept] + parsed[1])
+    return [text, flatten(text)]
+
+
 def control_reason(tool, tool_input, cwd, project_dir):
     """Does this call change who is authorised, or the guard itself? Returns why, or None."""
     if not isinstance(tool_input, dict):
         return None
     if tool == "Bash" and isinstance(tool_input.get("command"), str):
         command = tool_input["command"]
-        seen = texts(command, cwd, project_dir)   # a command quoted in an inbox item is not a command that runs
+        seen = changing_texts(command, cwd, project_dir)   # a quoted command is not one that runs; a read changes nothing
         hit = lambda pattern: any(pattern.search(text) for text in seen)
         if hit(AUTHORISES):
             return "it records a decision that authorises irreversible actions"
@@ -686,6 +773,18 @@ def _git_read_only(args):
     if args[0] in GIT_READ:
         return True
     return args[0] in GIT_LIST and all(a in GIT_LIST[args[0]] for a in args[1:])
+
+
+SYSTEM_BIN = ("/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin")
+SYSTEM_TOOLS = {"git", "gh"}
+
+
+def system_program(word):
+    """`/opt/homebrew/bin/git` is git: on a Mac without the developer tools /usr/bin/git does not run, and Homebrew's does.
+    Only these tools, and only from these system directories: a git anywhere else could be a file someone put there."""
+    if os.path.isabs(word) and os.path.dirname(os.path.normpath(word)) in SYSTEM_BIN and os.path.basename(word) in SYSTEM_TOOLS:
+        return os.path.basename(word)
+    return word
 
 
 def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None, staff=False):
@@ -733,6 +832,9 @@ def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None, staff
     for segment in segments:
         if not segment:
             continue
+        if any(segment[:len(p)] == p for p in prefixes):
+            continue   # what the operator allowed, as written: /usr/bin/gh pr list in the settings matches itself
+        segment = [system_program(segment[0])] + segment[1:]
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", segment[0]):
             return "a variable set in front of a command"   # GIT_EXTERNAL_DIFF, PYTHONPATH and the like run programs
         name = segment[0]
@@ -742,7 +844,7 @@ def agent_shell_problem(command, cwd, extra_prefixes=(), project_dir=None, staff
             continue
         if name in ("cd", "pushd", "popd"):
             moved = True   # from here on the shell is elsewhere, and a relative path no longer means what the guard resolves
-        if any(arg.startswith(BAD_OPTIONS.get(name, ())) for arg in segment[1:] if name in BAD_OPTIONS):
+        if any(bad_option(name, arg) for arg in segment[1:]):
             return "an option of %s that writes a file or runs a program" % name
         if name == "uniq" and any(not arg.startswith("-") for arg in segment[1:]):
             return "uniq with file arguments"

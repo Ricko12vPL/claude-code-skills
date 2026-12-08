@@ -3,7 +3,7 @@ import json, os, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S = os.path.join(ROOT, "skills", "exec-desk", "scripts")
 sys.path.insert(0, S)
-import finance, profile_project, decisions  # noqa: E402
+import finance, profile_project, decisions, trace  # noqa: E402
 
 
 def run(script, *args):
@@ -163,6 +163,44 @@ class Decisions(unittest.TestCase):
         code, _, err = self.add("--reversible", "yes")
         self.assertNotEqual(code, 0)
         self.assertIn("broken", err)
+
+
+class Trace(unittest.TestCase):
+    def test_the_trace_is_kept_out_of_git_before_init(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, ".exec", "trace.jsonl")
+            trace.append(path, "run_start", data={"title": "Raise the price"})
+            with open(os.path.join(d, ".exec", ".gitignore")) as fh:
+                self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/"])
+
+    def test_an_existing_ignore_file_keeps_its_lines_and_gains_the_trace(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".exec"))
+            ignore = os.path.join(d, ".exec", ".gitignore")
+            with open(ignore, "w") as fh:
+                fh.write("notes/")
+            trace.append(os.path.join(d, ".exec", "trace.jsonl"), "run_start")
+            trace.append(os.path.join(d, ".exec", "trace.jsonl"), "run_end")
+            with open(ignore) as fh:
+                self.assertEqual(fh.read().split(), ["notes/", "trace.jsonl"])
+
+    def test_a_comment_or_a_later_negation_does_not_count_as_ignoring_the_trace(self):
+        for existing, expected in (("# trace.jsonl\n", ["#", "trace.jsonl", "trace.jsonl"]),
+                                   ("trace.jsonl\n!trace.jsonl\n", ["trace.jsonl", "!trace.jsonl", "trace.jsonl"]),
+                                   ("*.jsonl\n", ["*.jsonl"])):
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(os.path.join(d, ".exec"))
+                ignore = os.path.join(d, ".exec", ".gitignore")
+                with open(ignore, "w") as fh:
+                    fh.write(existing)
+                trace.append(os.path.join(d, ".exec", "trace.jsonl"), "run_start")
+                with open(ignore) as fh:
+                    self.assertEqual(fh.read().split(), expected, existing)
+
+    def test_a_trace_outside_a_desk_leaves_the_folder_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            trace.append(os.path.join(d, "trace.jsonl"), "run_start")
+            self.assertEqual(os.listdir(d), ["trace.jsonl"])
 
 
 if __name__ == "__main__":
