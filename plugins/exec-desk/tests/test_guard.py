@@ -551,7 +551,10 @@ class RoleConnectors(DeskCase):
     def test_statements_led_by_rarer_words_are_sql(self):
         for sql in ("BULK INSERT t FROM 'f'", "DISABLE TRIGGER trg ON t", "ENABLE TRIGGER trg ON t", "REPAIR TABLE t",
                     "RESTART", "RECONFIGURE", "ADD JAR x.jar", "EXCHANGE PARTITION p", "FLASHBACK TABLE t TO BEFORE DROP",
-                    "WRITETEXT t.c @p 'x'", "UPDATETEXT t.c @p 0 0 'x'"):
+                    "WRITETEXT t.c @p 'x'", "UPDATETEXT t.c @p 0 0 'x'", "IF 1=1 DELETE FROM t",
+                    "WHILE 1=1 DELETE TOP (1) FROM t", "IF EXISTS (SELECT 1) DROP TABLE t", "WAITFOR DELAY '0:0:1'",
+                    "GO\nDELETE FROM t", "OPEN c", "FETCH NEXT FROM c", "CLOSE c", "RAISERROR('x', 16, 1)",
+                    "THROW 50000, 'x', 1", "GOTO done", "PRINT 'x'", "RETURN 1", "MOVE NEXT FROM c"):
             self.assertEqual(self.call("mcp__x__get_rows", tool_input={"sql": sql}), "deny", sql)
 
     def test_input_too_large_or_deep_to_walk_is_refused_quickly(self):

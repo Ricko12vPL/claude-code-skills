@@ -122,7 +122,8 @@ SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge",
              "import", "use", "checkpoint", "discard", "handler", "install", "uninstall", "purge", "backup", "restore",
              "unload", "declare", "end", "abort", "reassign", "security", "xa", "binlog", "change", "stop", "deny", "dbcc",
              "msck", "bulk", "disable", "enable", "repair", "restart", "reconfigure", "add", "exchange", "flashback",
-             "writetext", "updatetext"}
+             "writetext", "updatetext", "if", "while", "waitfor", "go", "open", "fetch", "close", "move", "raiserror",
+             "throw", "goto", "print", "return"}
 # A statement word alone is a value as often as a statement ({"status": "stop"}); these few act on their own.
 SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort",
              "restart", "reconfigure"}
