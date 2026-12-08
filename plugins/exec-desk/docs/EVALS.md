@@ -28,3 +28,15 @@ A case exercises the skill and the commands in an ordinary session. The desk ses
 ## Reading a run and the release gate
 
 `python3 tools/evals_report.py table <run.json>` turns the JSON that `claude plugin eval --json` writes into the table in `docs/RESULTS.md`: each case with and without the plugin, the difference, cost and time, and the mean with its spread when a case ran more than once. `snapshot` keeps only scores, cost and time, for `docs/results/`. `gate` compares a run with `evals/floor.json`, the lowest score each case may have, and exits 1 when a case, or the mean of the cases that have a floor, falls below its floor (less a tolerance for noise), when a case did not run, or when the run stopped early. CI runs the gate on `docs/results/latest.json` and `make release-check` does the same locally: a release needs a recorded run that clears every floor. Floors only go up; lowering one is said in the pull request.
+
+## Comparing models
+
+One run of a case is too few to tell a small difference from noise, and a result on one model says little about another. On the computer where Claude Code is signed in:
+
+```
+EXEC_DESK_LIVE_ONLY_EVALS=1 \
+EXEC_DESK_LIVE_MODELS="claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5" EXEC_DESK_LIVE_RUNS=3 \
+bash plugins/exec-desk/tools/live_check.sh
+```
+
+runs the suite with and without the plugin three times on each model and writes `results/evals-models.md` with `evals_report.py models`: per model the suite mean with and without the plugin, its standard deviation between whole runs of the suite (how far one run can move the result), the cases that passed every grader in every run, cost and time. The gate and the per-case table follow the first model listed, so they need that model's run; steps 1 to 4 of a full run use `EXEC_DESK_LIVE_MODEL`. The script clones the plugin from GitHub (`EXEC_DESK_LIVE_REF`, main by default), so what it measures is what is pushed there, not a local checkout. Three models, three runs and 46 cases with and without the plugin make 828 sessions; it takes hours and counts against the subscription's usage.
