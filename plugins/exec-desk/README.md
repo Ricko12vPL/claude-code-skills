@@ -29,7 +29,7 @@ Open source under the MIT licence. Python standard library only; no services, no
 
 ## Install into one project
 
-The short way, from the project's directory: one command installs the plugin for this project, profiles it, writes the desk's default settings to `.exec/`, gathers your past Claude Code sessions in the project into `.exec/history.md` (kept out of commits), starts from the state on the branch `claude/exec-desk-state` if the repository has one, installs `exd`, adds `~/.local/bin` to your PATH if needed, and opens the desk. On its first start the desk reads the project, its history and those sessions, saves the lasting facts to its memory and asks a few questions about the project.
+The short way, from the project's directory: one command installs the plugin for this project, profiles it, writes the desk's default settings to `.exec/`, gathers your past Claude Code sessions in the project into `.exec/history.md` (kept out of commits), starts from the state on the branch `claude/exec-desk-state` if the repository has one (without its settings and decision log; `.exec/` is then kept out of commits on that computer through `.git/info/exclude`), installs `exd`, adds `~/.local/bin` to your PATH if needed, and opens the desk. On its first start the desk reads the project, its history and those sessions, saves the lasting facts to its memory and asks a few questions about the project.
 
     curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/install.sh | sh
 

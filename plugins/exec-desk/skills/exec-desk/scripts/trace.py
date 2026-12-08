@@ -59,7 +59,7 @@ def open_to_append(path, create=True):
     return os.fdopen(fd, "a", encoding="utf-8")
 
 
-IGNORED = ("trace.jsonl", "*.lock", "work/", ".runs/")   # what /exec-desk:init puts in .exec/.gitignore
+IGNORED = ("trace.jsonl", "*.lock", "work/", ".runs/", "history.md")   # what /exec-desk:init puts in .exec/.gitignore
 
 
 def ignores_trace(text):

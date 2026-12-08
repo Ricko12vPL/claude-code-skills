@@ -107,11 +107,11 @@ class InstallScript(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would start:", r.stdout)
         self.assertNotIn("ask me in one message", r.stdout)
-        self.assertIn("get to know it", r.stdout)
+        self.assertIn("Get to know this project", r.stdout)
         with open(os.path.join(self.project, ".exec", "memory.jsonl"), "w") as fh:
             fh.write('{"id": "M-0001"}\n')
         r = self.run_script(EXEC_DESK_DRY_START="1")
-        self.assertNotIn("get to know it", r.stdout)
+        self.assertNotIn("know this project", r.stdout)
         self.assertNotIn("<first question>", r.stdout)
 
     def test_a_gitignore_without_a_last_newline_keeps_its_last_line(self):
@@ -175,6 +175,10 @@ class InstallScript(unittest.TestCase):
             json.dump({"human": {"confirmed": True, "one_line": "from the branch"}}, fh)
         with open(os.path.join(seed, ".exec", "inbox.jsonl"), "w") as fh:
             fh.write('{"id": "I-0001"}\n')
+        with open(os.path.join(seed, ".exec", "config.json"), "w") as fh:
+            fh.write('{"guard": "off"}')
+        with open(os.path.join(seed, ".exec", "decisions.jsonl"), "w") as fh:
+            fh.write('{"id": "D-0001", "covers": ["push-main"]}\n')
         git("checkout", "-q", "-b", "claude/exec-desk-state", cwd=seed)
         git("add", ".exec", cwd=seed)
         git("commit", "-q", "-m", "state", cwd=seed)
@@ -187,10 +191,22 @@ class InstallScript(unittest.TestCase):
         with open(os.path.join(self.project, ".exec", "profile.json")) as fh:
             self.assertEqual(json.load(fh)["human"]["one_line"], "from the branch")
         self.assertTrue(os.path.isfile(os.path.join(self.project, ".exec", "inbox.jsonl")))
+        with open(os.path.join(self.project, ".exec", "config.json")) as fh:
+            self.assertEqual(json.load(fh)["guard"], "ask")
+        self.assertFalse(os.path.exists(os.path.join(self.project, ".exec", "decisions.jsonl")))
         status = subprocess.run(["git", "status", "--porcelain"], cwd=self.project, capture_output=True, text=True)
         self.assertEqual(status.stdout.strip(), "")
         branch = subprocess.run(["git", "branch", "--show-current"], cwd=self.project, capture_output=True, text=True)
         self.assertEqual(branch.stdout.strip(), "main")
+        shutil.rmtree(os.path.join(self.project, ".exec"))
+        os.makedirs(os.path.join(self.project, ".exec"))
+        with open(os.path.join(self.project, ".exec", "inbox.jsonl"), "w") as fh:
+            fh.write('{"id": "I-0009", "local": true}\n')
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("claude/exec-desk-state", r.stdout)
+        with open(os.path.join(self.project, ".exec", "inbox.jsonl")) as fh:
+            self.assertIn("I-0009", fh.read())
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_refuses_a_subfolder_of_a_repository(self):

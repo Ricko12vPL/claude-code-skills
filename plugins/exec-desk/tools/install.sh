@@ -64,13 +64,15 @@ print(mine[0]["installPath"] if mine else "")
 
 say "[2/4] Project profile, settings and history in .exec/"
 STATE_BRANCH="claude/exec-desk-state"
-if [ ! -f .exec/profile.json ] && [ -n "$TOP" ] && GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
-  if GIT_TERMINAL_PROMPT=0 git fetch -q origin "$STATE_BRANCH" 2>/dev/null && git cat-file -e "FETCH_HEAD:.exec/profile.json" 2>/dev/null; then
-    git restore --source=FETCH_HEAD --worktree -- .exec
+git_quiet() { GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes" git "$@"; }
+if [ ! -e .exec ] && [ -n "$TOP" ] && [ -z "$(git ls-files .exec)" ] && git_quiet ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
+  if git_quiet fetch -q origin "$STATE_BRANCH" 2>/dev/null && git cat-file -e "FETCH_HEAD:.exec/profile.json" 2>/dev/null \
+     && git restore --source=FETCH_HEAD --worktree -- .exec ':(exclude).exec/config.json' ':(exclude).exec/decisions.jsonl' ':(exclude).exec/history.md' 2>/dev/null; then
     EXCLUDE=$(git rev-parse --git-path info/exclude)
     mkdir -p "$(dirname "$EXCLUDE")"
     [ -f "$EXCLUDE" ] && grep -qxF '.exec/' "$EXCLUDE" || printf '%s\n' '.exec/' >> "$EXCLUDE"
-    say "      took the desk's state from the branch $STATE_BRANCH (kept out of commits on this computer)"
+    say "      took the desk's state from the branch $STATE_BRANCH, without its settings and decision log;"
+    say "      .exec/ is kept out of commits on this computer (.git/info/exclude; remove the line to undo)"
   fi
 fi
 python3 "$ROOT/skills/exec-desk/scripts/profile_project.py" --root . >/dev/null
@@ -81,7 +83,7 @@ for line in trace.jsonl '*.lock' work/ .runs/ history.md; do
   grep -qxF "$line" .exec/.gitignore || printf '%s\n' "$line" >> .exec/.gitignore
 done
 
-HISTORY=$(python3 "$ROOT/skills/exec-desk/scripts/history.py" --root . 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["sessions"])' 2>/dev/null || echo 0)
+HISTORY=$(python3 "$ROOT/skills/exec-desk/scripts/history.py" 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["sessions"])' 2>/dev/null || echo 0)
 say "      .exec/history.md holds $HISTORY past Claude Code sessions in this project"
 
 say "[3/4] The command $NAME"
@@ -109,18 +111,19 @@ fi
 say "[4/4] Done. From now on, in this folder: $NAME, or $NAME \"your question\""
 CONFIRMED=$(python3 -c 'import json; print("yes" if (json.load(open(".exec/profile.json")).get("human") or {}).get("confirmed") is True else "no")' 2>/dev/null || echo no)
 FIRST=""
-if [ ! -s .exec/memory.jsonl ]; then
-  FIRST="The desk is new to this project. Before anything else, get to know it: read the project's own notes (CLAUDE.md, README and ARCHITECTURE files where they exist), its recent history (git log --since=4.months --oneline), my past Claude Code sessions in this project in .exec/history.md, and any briefs and inbox items in .exec/. Save the facts that will still hold next month, such as decisions, priorities, open problems and constraints, with memory.py add, each with its source. Then tell me briefly what you now know, what you cannot see, and three decisions worth discussing now."
-fi
 if [ "$CONFIRMED" = "no" ]; then
-  FIRST="${FIRST:+$FIRST }The project's profile is not confirmed yet: first ask me in one message the project type (one of saas-product, research, trading-research, library, internal-tool, content-site), the stage, a one-line description, who the customer or reader is, the one metric that matters, and any hard constraints. Then write my answers under human in .exec/profile.json with confirmed set to true, run profile_project.py --root . again, and create .exec/company.md from my answers if it does not exist."
+  FIRST="First ask me in one message: the project type (one of saas-product, research, trading-research, library, internal-tool, content-site), the stage, a one-line description, who the customer or reader is, the one metric that matters, and any hard constraints. Write my answers under human in .exec/profile.json with confirmed set to true, run profile_project.py --root . again, and create .exec/company.md from my answers if it does not exist."
+fi
+if [ ! -s .exec/memory.jsonl ]; then
+  KNOW="et to know this project: read its own notes (CLAUDE.md, README and ARCHITECTURE files where they exist), its recent history (git log --since=4.months --oneline), my past Claude Code sessions in this project in .exec/history.md, and any briefs and inbox items in .exec/. Save the facts that will still hold next month, such as decisions, priorities, open problems and constraints, with memory.py add, each with its source; never save a key, token or password. Then tell me briefly what you now know, what you cannot see, and three decisions worth discussing now."
+  if [ -n "$FIRST" ]; then FIRST="$FIRST Then g$KNOW"; else FIRST="G$KNOW"; fi
 fi
 if [ -n "${EXEC_DESK_DRY_START:-}" ]; then
   say "would start: $BIN${FIRST:+ <first question>}"
   [ -z "$FIRST" ] || say "$FIRST"
 elif [ -z "${EXEC_DESK_NO_START:-}" ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
   if [ -n "$FIRST" ]; then
-    say "Opening the desk. It starts with a few questions about the project."
+    say "Opening the desk. It starts by getting to know the project."
     exec "$BIN" "$FIRST" </dev/tty
   fi
   say "Opening the desk."

@@ -171,7 +171,7 @@ class Trace(unittest.TestCase):
             path = os.path.join(d, ".exec", "trace.jsonl")
             trace.append(path, "run_start", data={"title": "Raise the price"})
             with open(os.path.join(d, ".exec", ".gitignore")) as fh:
-                self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/"])
+                self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/", "history.md"])
 
     def test_an_existing_ignore_file_keeps_its_lines_and_gains_the_trace(self):
         with tempfile.TemporaryDirectory() as d:
