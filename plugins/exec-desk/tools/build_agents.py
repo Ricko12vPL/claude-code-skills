@@ -21,8 +21,8 @@ SHELL = {
 }
 CONNECTORS = ("\n\nConnectors: you have the session's connector (MCP) tools, to read the data the profile's `data_sources` names. "
                 "The same hook refuses any connector tool whose name does not read as a read (list, get, search, fetch, query and "
-                "the like), to keep you from creating, sending, changing or deleting anything through them; cite each figure with the tool it came "
-                "from. The desk's own state is in the `exec-desk` tools (`desk_status`, `decisions_list`, `memory_list` and the "
+                "the like), to keep you from creating, sending, changing or deleting anything through them; cite each "
+                "figure with the tool it came from. The desk's own state is in the `exec-desk` tools (`desk_status`, `decisions_list`, `memory_list` and the "
                 "rest). Do not hand a connector tool a SQL statement unless the operator allowed that tool by name; the hook "
                 "refuses one where it finds it. Of the "
                 "session's other tools you keep only those that read; a built-in tool that fetches a web page, runs a skill, "

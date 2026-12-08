@@ -543,6 +543,44 @@ class RoleConnectors(DeskCase):
         self.assertIsNone(self.call("mcp__Slack__slack_search_public", tool_input={"query": "update on Q3"}))
         self.assertIsNone(self.call("mcp__x__get_rows", tool_input={"filter": {"status": "stop"}}))
 
+    def test_a_server_named_for_sql_has_every_string_checked(self):
+        for tool in ("mcp__mysql__get_rows", "mcp__x__mysql_get_rows", "mcp__x__bigquery_get_rows", "mcp__x__getStatementRows"):
+            self.assertEqual(self.call(tool, tool_input={"q": "DELETE FROM t"}), "deny", tool)
+        self.assertIsNone(self.call("mcp__mysql__get_rows", tool_input={"q": "pricing review"}))
+
+    def test_statements_led_by_rarer_words_are_sql(self):
+        for sql in ("BULK INSERT t FROM 'f'", "DISABLE TRIGGER trg ON t", "ENABLE TRIGGER trg ON t", "REPAIR TABLE t",
+                    "RESTART", "RECONFIGURE", "ADD JAR x.jar", "EXCHANGE PARTITION p", "FLASHBACK TABLE t TO BEFORE DROP",
+                    "WRITETEXT t.c @p 'x'", "UPDATETEXT t.c @p 0 0 'x'"):
+            self.assertEqual(self.call("mcp__x__get_rows", tool_input={"sql": sql}), "deny", sql)
+
+    def test_input_too_large_or_deep_to_walk_is_refused_quickly(self):
+        import time
+        def chain(depth, leaf, key="k"):
+            node = leaf
+            for _ in range(depth):
+                node = {key: node}
+            return node
+        wide = chain(200, [{"v": "x"}] * 20000, key="f" * 1000)
+        deep_list = "DELETE"
+        for _ in range(3000):
+            deep_list = [deep_list]
+        for shape in ({"filter": wide, "sql": "DELETE FROM t"}, {"filter": deep_list, "sql": "DELETE FROM t"}):
+            start = time.monotonic()
+            self.assertEqual(self.call("mcp__x__get_rows", tool_input=shape), "deny")
+            self.assertLess(time.monotonic() - start, 3)
+
+    def test_the_hook_process_refuses_input_nested_past_what_json_can_load(self):
+        script = os.path.join(ROOT, "hooks", "guard.py")
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.dir)
+        deep = "[" * 20000 + "]" * 20000
+        for tool, role in (("mcp__x__delete_rows", "exec-desk:cfo"), ("mcp__Supabase__execute_sql", None)):
+            body = '{"tool_name": %s, "agent_type": %s, "cwd": %s, "session_id": "s", "tool_input": {"sql": "DROP TABLE users", "x": %s}}' % (
+                json.dumps(tool), json.dumps(role), json.dumps(self.dir), deep)
+            out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True, env=env)
+            self.assertEqual(out.returncode, 0, out.stderr[-300:])
+            self.assertIn(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], ("deny", "ask"), tool)
+
     def test_a_query_in_words_is_a_read(self):
         for tool, given in (("mcp__Notion__notion-query-sessions", {"query": "pricing review"}),
                             ("mcp__datadog__query_metrics", {"query": "avg:system.cpu.user{*}"}),

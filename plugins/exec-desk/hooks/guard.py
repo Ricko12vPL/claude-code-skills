@@ -20,13 +20,13 @@ For the desk's own agents:
    on a branch named exec/... or claude/..., may commit and push that branch and open a draft pull
    request, and never touches files that run automatically (.github, .claude, .exec, .git, .husky).
 7. The advisers (CEO, COO, CFO, CTO, the board) keep, of the session's tools, only those that read and the limited
-   shell; a connector tool only when its name reads as a read and it is handed no SQL (given_sql), or when the operator lists it
-   under agent_tools.
+   shell; a connector tool only when its name reads as a read and it is handed no SQL (given_sql), or when the
+   operator lists it under agent_tools.
 
 For a routine run, which nobody attends:
 7. An irreversible action is refused even when a decision covers it, and so is recording or closing
    a decision or resolving an inbox item. The run files a request in the inbox instead.
-8. It sends nothing: connector tools that do not look like reads are refused, and so are gh comments,
+8. It is kept from sending: connector tools that do not look like reads are refused, and so are gh comments,
    reviews, issues and pull requests that are not drafts.
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
@@ -104,10 +104,12 @@ WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete",
 # only before the first read word of a name. The other write words mark a write wherever they stand.
 NOUN_VERBS = {"commit", "charge", "call", "record", "run", "link", "request", "lock", "archive", "close", "label", "comment",
               "schedule", "stage", "transfer", "set", "import", "mark", "share", "copy", "start", "stop", "fire", "claim"}
-# Tool names that run a statement given in their input. A statement can write through a plain SELECT (SELECT ... INTO,
-# a function with side effects), so a connector given SQL where given_sql looks for it does not count as a read; the operator allows such a tool by
-# name under agent_tools or unattended_tools.
-STATEMENT_WORDS = {"query", "queries", "sql", "statement", "statements"}
+# A statement can write through a plain SELECT (SELECT ... INTO, a function with side effects), so a connector given
+# SQL where given_sql looks for it does not count as a read; the operator allows such a tool by name under agent_tools
+# or unattended_tools. Every string is checked for a tool whose name, server included, contains one of these (mysql,
+# run_query, getStatementRows); for any other tool, every string at or below a key that contains sql or statement.
+STATEMENT_NAME = re.compile(r"(?i)sql|quer(?:y|ies)|statement")
+SQL_KEY = re.compile(r"(?i)sql|statement")
 # A string counts as SQL when, past leading space, semicolons, parentheses and comments, its first word starts a
 # statement in some dialect. The list is broad on purpose: a plain-text query that happens to start with "update" or
 # "show" is refused too, which errs towards asking; the operator allows such a tool under agent_tools.
@@ -119,9 +121,11 @@ SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge",
              "rollback", "savepoint", "release", "pragma", "attach", "detach", "put", "remove", "undrop", "system", "export",
              "import", "use", "checkpoint", "discard", "handler", "install", "uninstall", "purge", "backup", "restore",
              "unload", "declare", "end", "abort", "reassign", "security", "xa", "binlog", "change", "stop", "deny", "dbcc",
-             "msck"}
+             "msck", "bulk", "disable", "enable", "repair", "restart", "reconfigure", "add", "exchange", "flashback",
+             "writetext", "updatetext"}
 # A statement word alone is a value as often as a statement ({"status": "stop"}); these few act on their own.
-SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort"}
+SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort",
+             "restart", "reconfigure"}
 
 
 def looks_like_sql(text):
@@ -962,7 +966,7 @@ def unattended(payload, project_dir, env=None):
     return "unattended" if env.get("EXEC_DESK_UNATTENDED") == "1" else None
 
 
-ADVISERS = ("ceo", "coo", "cfo", "cto", "board")   # the roles that advise; they read connectors and change nothing
+ADVISERS = ("ceo", "coo", "cfo", "cto", "board")   # the roles that advise; they may only read connectors, as connector_reads judges
 
 # The desk's own MCP server, as the plugin registers it, and its tools. All of them read; none of them writes.
 # A project could name a server of its own plugin_exec-desk_exec-desk and so borrow these seven names; that gains it
@@ -978,31 +982,31 @@ def name_words(name):
     return [w for w in re.split(r"[^a-z]+", spaced.lower()) if w]
 
 
-def strings(value, key=""):
-    """Every string in a tool's input with the path of keys it sits under (`sql.text`), so a key that names SQL covers
-    everything below it; a list's items keep their list's path."""
-    if isinstance(value, str):
-        yield key, value
-    elif isinstance(value, dict):
-        for k, v in value.items():
-            yield from strings(v, key + "." + str(k) if key else str(k))
-    elif isinstance(value, list):
-        for v in value:
-            yield from strings(v, key)
+def strings(value):
+    """Every string in a tool's input, each with whether a key above it contains sql or statement. The walk keeps its
+    own stack and tests each key once, so input of any depth or width is read in linear time without recursion."""
+    stack = [(value, False)]
+    while stack:
+        value, under = stack.pop()
+        if isinstance(value, str):
+            yield under, value
+        elif isinstance(value, dict):
+            stack.extend((v, under or bool(SQL_KEY.search(str(k)))) for k, v in value.items())
+        elif isinstance(value, list):
+            stack.extend((v, under) for v in value)
 
 
-def given_sql(words, tool_input):
-    """Does the input hand this tool a SQL statement? Any string that reads as one, for a tool named for running
-    statements; a string at or below a key containing sql or statement, for any other tool."""
-    named = any(w in STATEMENT_WORDS for w in words)
-    return any(looks_like_sql(text) for key, text in strings(tool_input)
-               if named or re.search(r"(?i)sql|statement", key))
+def given_sql(tool, tool_input):
+    """Does the input hand this tool a SQL statement? Any string that reads as one, for a tool whose name contains a
+    statement word (STATEMENT_NAME); a string at or below a key containing sql or statement, for any other tool."""
+    named = bool(STATEMENT_NAME.search(tool[len("mcp__"):] if tool.startswith("mcp__") else tool))
+    return any(looks_like_sql(text) for under, text in strings(tool_input) if named or under)
 
 
 def connector_reads(tool, allowed=(), tool_input=None):
     """May this connector tool run where only reads may (an unattended run, an adviser)? The desk's own read-only
     server by its exact names, what the operator listed, and tools whose name reads as a read and says nothing else;
-    a tool handed a SQL statement where given_sql looks for one is not a read by name (see STATEMENT_WORDS)."""
+    a tool handed a SQL statement where given_sql looks for one is not a read by name."""
     if tool.startswith(DESK_MCP) and tool[len(DESK_MCP):] in DESK_MCP_TOOLS:
         return True
     for pattern in allowed or ():
@@ -1024,7 +1028,7 @@ def connector_reads(tool, allowed=(), tool_input=None):
         return False
     if any(w in WRITE_WORDS and (w not in NOUN_VERBS or i < reads[0]) for i, w in enumerate(words)):
         return False
-    return not given_sql(words, tool_input)
+    return not given_sql(tool, tool_input)
 
 
 def decide(payload, project_dir, today, env=None):
@@ -1164,6 +1168,10 @@ def on_error(payload, error):
 def main():
     try:
         payload = json.load(sys.stdin)
+    except RecursionError:   # nested past what the parser can load: in a desk project the call is not waved through
+        if os.path.isdir(os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), ".exec")):
+            print(json.dumps(_decision("ask", "exec-desk guard: this call's input is nested too deeply to check; confirm it yourself.")))
+        return 0
     except ValueError:
         return 0
     if not isinstance(payload, dict):
@@ -1173,7 +1181,12 @@ def main():
         out = decide(payload, project_dir, datetime.date.today().isoformat())
     except Exception as err:  # a guard that crashes must neither take the session down nor wave the call through
         print("exec-desk guard error: %s" % err, file=sys.stderr)
-        out = on_error(payload, err) if os.path.isdir(os.path.join(str(project_dir), ".exec")) else None
+        try:
+            out = on_error(payload, err) if os.path.isdir(os.path.join(str(project_dir), ".exec")) else None
+        except Exception as again:
+            print("exec-desk guard error: %s" % again, file=sys.stderr)
+            out = _decision("deny" if role_of(payload.get("agent_type")) else "ask",
+                            "exec-desk guard failed (%s) and could not judge the call; it is not let through." % err)
     if out:
         print(json.dumps(out))
     return 0
