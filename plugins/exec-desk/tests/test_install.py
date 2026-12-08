@@ -68,6 +68,14 @@ class InstallScript(unittest.TestCase):
             self.assertIn('export PATH="$HOME/.local/bin:$PATH"', fh.read())
         self.assertIn("[4/4] Done", r.stdout)
 
+    def test_history_goes_into_the_project_being_installed(self):
+        other = os.path.join(self.tmp, "other-project")
+        os.makedirs(other)
+        r = self.run_script(CLAUDE_PROJECT_DIR=other)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.project, ".exec", "history.md")))
+        self.assertFalse(os.path.exists(os.path.join(other, ".exec")))
+
     def test_a_second_run_keeps_what_is_there(self):
         self.assertEqual(self.run_script().returncode, 0)
         exec_dir = os.path.join(self.project, ".exec")
