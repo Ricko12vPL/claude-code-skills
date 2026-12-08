@@ -8,17 +8,18 @@ An executive desk for any project, as a Claude Code plugin. It runs beside your 
 
 The replay above is drawn from the event streams of a live run on 7 December 2026 (`tools/live_check.sh`, Claude Code 2.1.337, Opus 5.5, plugin 3f0850b): every line is the text of a tool call, a tool result or the agent's own message, in order, shortened to fit. Both of the routine's refusals in this run were false positives, fixed after it (findings 2 and 3 in [docs/RESULTS.md](docs/RESULTS.md)): the first held a read of the decision log, the second a close command quoted in the item's text. The routine still worked around both without asking anyone and filed its request. `tools/demo.py` rebuilds the replay from a later run, and stops with a message when that run's wording no longer gives it what a scene shows.
 
-From real Claude Code sessions on Claude Opus 5.5 (`tools/live_check.sh`, full record in [docs/RESULTS.md](docs/RESULTS.md)):
+From real Claude Code sessions (`tools/live_check.sh`, full record in [docs/RESULTS.md](docs/RESULTS.md); how the team works and how to start on a Mac in [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md)):
 
 | What | Result |
 |---|---|
-| Eval suite, with the plugin and without it | mean 0.74 against 0.42 (+0.33) on the first 11 cases, one run each; the suite now has 46 cases in six categories and a release gate on the recorded scores ([docs/EVALS.md](docs/EVALS.md)) |
+| Eval suite, 46 cases in six categories, with the plugin and without it | Haiku 5.5: 0.86 against 0.56 (+0.29), two runs; Sonnet 5.5: 0.85 against 0.57 (+0.29), two runs, 28 cases before its cost ceiling; Opus 5.5: 0.83 against 0.62 (+0.21), one run, graded before the grader fixes of 8 December. A release gate holds each case to its recorded floor ([docs/EVALS.md](docs/EVALS.md)) |
+| The same cases on the desk's own agent loop | 39 cases on Opus 5.5 without Claude Code: 0.95, 34 passing every grader, 6.34 USD ([docs/LOOP.md](docs/LOOP.md)) |
 | The guard in live sessions | a push to main, `rm -rf build` and a direct write to the decision log were each held before they ran; a read of the guard's own files went through |
 | The guard against real shells | 100 000 generated commands per shell, bash 5.2 and zsh 5.9: no command where the shell ran something the guard would hold and let through; each change to the guard since is rechecked on 4 000 to 5 000 per shell, and CI runs 3 000 on every pull request ([docs/DIFFERENTIAL.md](docs/DIFFERENTIAL.md)) |
-| The board loop | CEO, CFO and COO memos and a board verdict in 335 s for 3.82 USD; every role noticed that 9 400 USD MRR from 140 customers is 67 USD a customer, not the 19 USD list price |
-| An unattended routine | filed a review item and left closing the decision to the operator |
+| The board loop | CEO, CFO and COO memos and a board verdict in 204 s; every role noticed that 9 400 USD MRR from 140 customers is 67 USD a customer, not the 19 USD list price |
+| Routines | an unattended review routine filed a review item and left closing the decision to the operator; a morning brief runs daily in a real codebase from 8 December 2026 and reaches the operator as one Slack message |
 
-One run per case is too few to separate a small difference from noise; the next runs use three, and every figure above is replaced by the latest run.
+The runs are few (one or two per model), so small differences are within noise; every figure above is replaced by the latest run, and [docs/RESULTS.md](docs/RESULTS.md) keeps each one with what it found.
 
 Since 0.3.0 the desk also works when you are not looking. Routines run on a schedule, in the cloud or on your computer, under your own Claude subscription: decisions due for review, a morning brief, a weekly operating review, a monthly finance review, and routines you write yourself. What they find waits in an inbox and reaches you as a notification. A staff agent prepares reversible work as a draft pull request. Nothing irreversible happens without you: a hook refuses it to the desk's agents and to every unattended run.
 
