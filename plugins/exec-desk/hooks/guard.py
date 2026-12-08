@@ -91,6 +91,7 @@ OUTWARD = re.compile(r"\bgh\s+pr\s+(ready|comment|review)\b|\bgh\s+issue\s+(crea
 # A connector tool counts as a read when its name says so and nothing in it says otherwise. A heuristic, erring towards refusal.
 READ_WORDS = {"get", "list", "search", "read", "fetch", "find", "query", "describe", "view", "show", "whoami", "count",
               "retrieve", "download", "lookup", "aggregate", "analytics"}
+JOINS = ("and", "then", "or")
 WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete", "trash", "untrash", "write", "publish", "deploy",
                "redeploy", "merge", "invite", "comment", "schedule", "upload", "apply", "execute", "run", "set", "add", "remove",
                "pause", "unpause", "restore", "cancel", "approve", "accept", "pay", "buy", "label", "unlabel", "mark", "unmark",
@@ -98,7 +99,7 @@ WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete",
                "submit", "install", "uninstall", "enable", "disable", "fork", "promote", "rollback", "purge", "import", "link",
                "unlink", "sign", "generate", "spawn", "convert", "duplicate", "complete", "claim", "react", "drop", "put",
                "patch", "stage", "kill", "extend", "record", "fire", "request", "transfer", "replace", "assign", "authorize",
-               "change", "manage", "save", "sync", "or", "archive", "void", "close", "lock", "unlock", "invoke", "notify",
+               "change", "manage", "save", "sync", "archive", "void", "close", "lock", "unlock", "invoke", "notify",
                "commit", "insert", "upsert", "refund", "charge", "finalize", "grant", "revoke", "dismiss", "exec", "call"}
 # Words that name a thing as often as an action (get_commit, retrieve_charge, get_call_transcript): they mark a write
 # only before the first read word of a name. The other write words mark a write wherever they stand.
@@ -546,6 +547,11 @@ def handed_code(words):
     return None
 
 
+# What a refusal adds when the command was read loosely, so a run can send the same call in a form that can be read.
+LOOSE_HINT = (" (the command could not be taken apart, for a substitution, a heredoc or a subshell, so every word in it "
+              "was read as a path; give a desk script its text in plain quotes)")
+
+
 def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=None):
     """Does a path in this command, wildcards and `cd` included, land on the run markers or the inbox, or move the desk away?
 
@@ -612,7 +618,7 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
             for here in list(places):
                 why = reached(word, here, mover)
                 if why:
-                    return why
+                    return why + LOOSE_HINT if loose else why
         if name:
             starts = ()
         elif not loose:
@@ -796,17 +802,14 @@ def control_reason(tool, tool_input, cwd, project_dir):
         command = tool_input["command"]
         seen = changing_texts(command, cwd, project_dir)   # a quoted command is not one that runs; a read changes nothing
         hit = lambda pattern: any(pattern.search(text) for text in seen)
-        if hit(AUTHORISES):
-            return "it records a decision that authorises irreversible actions"
         in_desk = (resolve(".", cwd) + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec")) + os.sep)
-        if hit(CONTROL_FILE) or (in_desk and hit(CONTROL_NAME)):
-            return "it touches the guard's configuration or the decision log directly"
-        if hit(INBOX_FILE):
-            return "it touches the inbox directly instead of through inbox.py"
-        if hit(MEMORY_FILE):
-            return "it touches the desk's memory directly instead of through memory.py"
-        if hit(RUN_MARKERS):
-            return "it touches the markers that tell the guard a routine run is unattended"
+        reason = ("it records a decision that authorises irreversible actions" if hit(AUTHORISES) else
+                  "it touches the guard's configuration or the decision log directly" if hit(CONTROL_FILE) or (in_desk and hit(CONTROL_NAME)) else
+                  "it touches the inbox directly instead of through inbox.py" if hit(INBOX_FILE) else
+                  "it touches the desk's memory directly instead of through memory.py" if hit(MEMORY_FILE) else
+                  "it touches the markers that tell the guard a routine run is unattended" if hit(RUN_MARKERS) else None)
+        if reason:   # read whole when it could not be taken apart: say so, so the call can come back in a readable form
+            return reason + LOOSE_HINT if segments_of(command, cwd, project_dir) is None else reason
         reached = reaches_control(command, cwd, project_dir)
         if reached:
             return reached
@@ -1047,11 +1050,11 @@ def connector_reads(tool, allowed=(), tool_input=None):
     reads = [i for i, w in enumerate(words) if w in READ_WORDS]
     if not reads:
         return False
-    # A read followed by and/then is a read and something else (fetch_and_archive, get_then_dispatch);
-    # search_public_and_private joins two things the search covers, and is a read.
-    if any(w in ("and", "then") and i > 0 and words[i - 1] in READ_WORDS for i, w in enumerate(words)):
+    # A read followed by and/then/or is a read and something else (fetch_and_archive, get_then_dispatch,
+    # get_or_create); search_public_and_private and list_accounts_or_orgs join two things the read covers.
+    if any(w in JOINS and i > 0 and words[i - 1] in READ_WORDS for i, w in enumerate(words)):
         return False
-    joins = [i for i, w in enumerate(words) if w in ("and", "then")]
+    joins = [i for i, w in enumerate(words) if w in JOINS]
     if joins and any(w in WRITE_WORDS for w in words[joins[0] + 1:]):   # get_issue_and_close: whatever comes after acts
         return False
     if any(w in WRITE_WORDS and (w not in NOUN_VERBS or i < reads[0]) for i, w in enumerate(words)):
