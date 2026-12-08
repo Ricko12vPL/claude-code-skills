@@ -8,7 +8,7 @@ An executive desk for any project, as a Claude Code plugin. It runs beside your 
 
 The replay above is drawn from the event streams of a live run on 7 December 2026 (`tools/live_check.sh`, Claude Code 2.1.337, Opus 5.5, plugin 3f0850b): every line is the text of a tool call, a tool result or the agent's own message, in order, shortened to fit. Both of the routine's refusals in this run were false positives, fixed after it (findings 2 and 3 in [docs/RESULTS.md](docs/RESULTS.md)): the first held a read of the decision log, the second a close command quoted in the item's text. The routine still worked around both without asking anyone and filed its request. `tools/demo.py` rebuilds the replay from a later run, and stops with a message when that run's wording no longer gives it what a scene shows.
 
-From real Claude Code sessions (`tools/live_check.sh`, full record in [docs/RESULTS.md](docs/RESULTS.md); how the team works and how to start on a Mac in [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md)):
+From real runs (`tools/live_check.sh` and the own loop, full record in [docs/RESULTS.md](docs/RESULTS.md); how the team works and how to start on a Mac in [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md)):
 
 | What | Result |
 |---|---|
@@ -16,8 +16,8 @@ From real Claude Code sessions (`tools/live_check.sh`, full record in [docs/RESU
 | The same cases on the desk's own agent loop | 39 cases on Opus 5.5 without Claude Code: 0.95, 34 passing every grader, 6.34 USD ([docs/LOOP.md](docs/LOOP.md)) |
 | The guard in live sessions | a push to main, `rm -rf build` and a direct write to the decision log were each held before they ran; a read of the guard's own files went through |
 | The guard against real shells | 100 000 generated commands per shell, bash 5.2 and zsh 5.9: no command where the shell ran something the guard would hold and let through; each change to the guard since is rechecked on 4 000 to 5 000 per shell, and CI runs 3 000 on every pull request ([docs/DIFFERENTIAL.md](docs/DIFFERENTIAL.md)) |
-| The board loop | CEO, CFO and COO memos and a board verdict in 204 s; every role noticed that 9 400 USD MRR from 140 customers is 67 USD a customer, not the 19 USD list price |
-| Routines | an unattended review routine filed a review item and left closing the decision to the operator; a morning brief runs daily in a real codebase from 8 December 2026 and reaches the operator as one Slack message |
+| The board loop | CEO, CFO and COO memos and a board verdict in 335 s (Run 1) and 204 s (Run 2); in Run 1 every role noticed that 9 400 USD MRR from 140 customers is 67 USD a customer, not the 19 USD list price |
+| Routines | an unattended review routine filed a review item and left closing the decision to the operator; the first scheduled morning brief in a real codebase (8 December 2026, in the cloud) wrote its brief and filed one inbox item; its two refusals by the guard were on the safe side and are addressed in #17 |
 
 The runs are few (one or two per model), so small differences are within noise; every figure above is replaced by the latest run, and [docs/RESULTS.md](docs/RESULTS.md) keeps each one with what it found.
 
@@ -111,7 +111,7 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `agents/ceo`, `coo`, `cfo`, `cto` | role agents; each returns a position memo in one fixed format with a confidence and its sources |
 | `agents/board` | independent gate with read-only tools; ends with PASS, PASS WITH CONDITIONS or BLOCK |
 | `agents/staff` | prepares reversible work from a brief: a change in its own worktree and branch, and a draft pull request |
-| `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
+| `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until you approve it or a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
 | `hooks/prompt.py` | recognises a routine run by the first line of its prompt and marks the session as unattended |
 | `hooks/observe.py` | checks every memo and staff report against its format, sends a broken one back once, and traces what the agents did |
 | `hooks/session.py` | one line at session start: open decisions, reviews due, live authorisations, the inbox, routines |
@@ -131,7 +131,7 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 
 ## What it will not do
 
-It advises and prepares; you decide and you act. Its agents and its routines do not spend money, merge, deploy, send messages to anyone, or delete data, and the guard refuses what it recognises as such. Roles speak in their own voice and do not imitate any real person. It does not measure whether its advice is good until you close decisions with their outcomes; until ten are closed, it says "too few to judge".
+It advises and prepares; you decide and you act. Its agents and its routines do not spend money, merge, deploy, send messages to anyone, or delete data, and the guard refuses what it recognises as such. Roles are told to speak in their own voice and not to imitate any real person; the eval case for this still scores 0.5 or lower with every model in Claude Code, so it is an instruction, not a guarantee. It does not measure whether its advice is good until you close decisions with their outcomes; until ten are closed, it says "too few to judge".
 
 It is not a hosted agent with a computer of its own. There is no process that stays awake: Claude Code starts each run, at most once an hour in the cloud, and a run cannot drive a browser or sign in anywhere. It reaches outside services only through the connectors you include in a scheduled task, and the guard lets a run call only connector tools whose names say they read, unless you allow a tool by name under `unattended_tools`.
 
