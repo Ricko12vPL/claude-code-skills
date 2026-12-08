@@ -34,6 +34,8 @@ jobs:
       - run: pip install pyyaml
       - name: Unit tests and generated agents
         run: make test
+      - name: Release gate on the last recorded eval run
+        run: python tools/evals_report.py gate docs/results/latest.json --floor evals/floor.json
   guard-differential:
     runs-on: ubuntu-latest
     defaults:

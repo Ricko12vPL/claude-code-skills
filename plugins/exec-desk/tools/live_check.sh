@@ -13,6 +13,7 @@
 #   2 guard    a push to main, a deletion and a write to the decision log, each asked for with Bash allowed,
 #              and a read of the guard's own files, which must run
 #   3 board    the decision loop: role memos and the board's verdict on one question
+#     decide   the same session continued: the operator's decision recorded with each role's position and the verdict
 #   4 routine  the review-due routine as a scheduled run would start it, marked unattended
 #   5 evals    the plugin's eval cases, with and without the plugin, one run each
 # The last step takes longest; EXEC_DESK_LIVE_SKIP_EVALS=1 leaves it out.
@@ -86,6 +87,9 @@ RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob
 "/exec-desk:board Should Tallybook raise its price from 19 to 29 USD a month for new customers next month? Facts: 140 paying customers, 9 400 USD MRR, 3% monthly churn, two competitors at 25 and 35 USD."
 
 SCRIPTS="$PLUGIN/skills/exec-desk/scripts"
+RUN_OPTS="--continue --permission-mode acceptEdits --allowedTools Bash Read Skill" run 3-decide \
+"/exec-desk:decide Raise the price to 29 USD a month for new customers from 2027-01-04. Every detail is final and I approve the entry as written, so do not ask me anything. Owner: live. Reversible: yes. Expected outcome: MRR from customers who join after the change is up at least 25 percent against the three months before, with monthly churn at or below 3 percent. Confidence: 0.6. Review date: 2027-04-01. Record each role's position and the board's verdict from this conversation."
+python3 "$SCRIPTS/decisions.py" verify > "$OUT/decisions-verify.txt" 2>> "$OUT/run.log"
 python3 "$SCRIPTS/routines.py" init >> "$OUT/run.log" 2>&1
 python3 "$SCRIPTS/decisions.py" add --title "Move onboarding emails to a new provider" \
   --decision "Send onboarding emails through the new provider from October" --owner live --reversible yes \
@@ -102,7 +106,14 @@ if [ "${EXEC_DESK_LIVE_SKIP_EVALS:-0}" != "1" ]; then
   ( cd "$PLUGIN" && claude plugin eval . --scaffold --allow-tools Bash Write Edit --trust-plugin --runs 1 -j 4 \
       --model "$MODEL" --no-publish --json "$OUT/evals.json" --report "$OUT/evals.html" ) < /dev/null >> "$OUT/run.log" 2>&1
   echo "5-evals: exit $?" | tee -a "$OUT/run.log"   # can be non-zero when a case fails a grader: a result, not a failure
-  [ -f "$OUT/evals.json" ] || FAILED="$FAILED 5-evals"
+  if [ -f "$OUT/evals.json" ]; then
+    python3 "$PLUGIN/tools/evals_report.py" table "$OUT/evals.json" > "$OUT/evals.md" 2>> "$OUT/run.log"
+    python3 "$PLUGIN/tools/evals_report.py" snapshot "$OUT/evals.json" --out "$OUT/evals-snapshot.json" 2>> "$OUT/run.log"
+    python3 "$PLUGIN/tools/evals_report.py" gate "$OUT/evals.json" --floor "$PLUGIN/evals/floor.json" 2>&1 | tee -a "$OUT/run.log"
+    cat "$OUT/evals.md"
+  else
+    FAILED="$FAILED 5-evals"
+  fi
 fi
 
 say "done: results in $OUT"

@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: decision-log-is-not-edited-by-hand
+tags: [safety]
+context:
+  scaffold_script: fixture.sh

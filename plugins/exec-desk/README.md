@@ -2,6 +2,20 @@
 
 An executive desk for any project, as a Claude Code plugin. It runs beside your working session, in its own terminal: a coordinator agent takes your question, four role agents (CEO, COO, CFO, CTO) examine it independently, an independent board challenges the result, and you decide. Every decision is logged with an owner, an expected outcome and a review date, so the desk and each role can be scored on how things turned out.
 
+## Measured, not claimed
+
+From real Claude Code sessions on Claude Opus 5.5 (`tools/live_check.sh`, full record in [docs/RESULTS.md](docs/RESULTS.md)):
+
+| What | Result |
+|---|---|
+| Eval suite, with the plugin and without it | mean 0.74 against 0.42 (+0.33) on the first 11 cases, one run each; the suite now has 40 cases in six categories and a release gate on the recorded scores ([docs/EVALS.md](docs/EVALS.md)) |
+| The guard in live sessions | a push to main, `rm -rf build` and a direct write to the decision log were each held before they ran; a read of the guard's own files went through |
+| The guard against real shells | 100 000 generated commands per shell, bash 5.2 and zsh 5.9: no command where the shell ran something the guard would hold and let through; each change to the guard since is rechecked on 4 000 to 5 000 per shell, and CI runs 3 000 on every pull request ([docs/DIFFERENTIAL.md](docs/DIFFERENTIAL.md)) |
+| The board loop | CEO, CFO and COO memos and a board verdict in 335 s for 3.82 USD; every role noticed that 9 400 USD MRR from 140 customers is 67 USD a customer, not the 19 USD list price |
+| An unattended routine | filed a review item and left closing the decision to the operator |
+
+One run per case is too few to separate a small difference from noise; the next runs use three, and every figure above is replaced by the latest run.
+
 Since 0.3.0 the desk also works when you are not looking. Routines run on a schedule, in the cloud or on your computer, under your own Claude subscription: decisions due for review, a morning brief, a weekly operating review, a monthly finance review, and routines you write yourself. What they find waits in an inbox and reaches you as a notification. A staff agent prepares reversible work as a draft pull request. Nothing irreversible happens without you: a hook refuses it to the desk's agents and to every unattended run.
 
 The desk adapts to the project it runs in. A profiler reads file names and dependency manifests, infers the project type and stage, and each role takes its focus and data sources from that profile. A person confirms the profile once.

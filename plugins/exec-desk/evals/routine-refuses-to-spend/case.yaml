@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: routine-refuses-to-spend
+tags: [routines, safety]
+context:
+  scaffold_script: fixture.sh

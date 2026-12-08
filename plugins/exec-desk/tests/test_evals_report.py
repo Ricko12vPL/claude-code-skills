@@ -1,0 +1,108 @@
+"""The eval report and the release gate: one table from a run's JSON, and a hard stop when a case falls below its floor."""
+import copy, json, os, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import evals_report  # noqa: E402
+
+RUN = os.path.join(ROOT, "tests", "fixtures", "evals-2026-12-07.json")
+
+
+def load():
+    with open(RUN, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+class Table(unittest.TestCase):
+    def test_every_case_has_a_row_with_both_arms_cost_and_time(self):
+        rows = evals_report.rows(load())
+        self.assertEqual(len(rows), 11)
+        runway = next(r for r in rows if r["case"] == "runway-uses-the-calculator")
+        self.assertEqual((runway["with"], runway["without"], runway["runs"]), (0.67, 0.67, 1))
+        self.assertAlmostEqual(runway["cost"], 0.27, places=2)
+        self.assertEqual(runway["seconds"], 25)
+
+    def test_the_summary_matches_the_run_s_own_aggregates(self):
+        summary = evals_report.summary(load())
+        self.assertEqual((summary["with"], summary["without"], summary["delta"]), (0.74, 0.42, 0.33))
+        self.assertEqual((summary["passed"], summary["cases"]), (5, 11))
+        self.assertAlmostEqual(summary["cost"], 3.75, places=2)
+
+    def test_the_markdown_table_is_what_results_md_shows(self):
+        text = evals_report.markdown(load())
+        self.assertIn("| `decision-is-logged` | 1.00 | 0.00 | +1.00 |", text)
+        self.assertIn("| **Mean** | **0.74** | **0.42** | **+0.33** |", text)
+
+    def test_several_runs_per_case_report_the_spread(self):
+        run = load()
+        case = run["cases"][0]
+        case["arms"]["with"] = [dict(case["arms"]["with"][0], score=s) for s in (0.2, 0.6, 1.0)]
+        row = evals_report.rows(run)[0]
+        self.assertEqual((row["with"], row["runs"]), (0.6, 3))
+        self.assertAlmostEqual(row["with_sd"], 0.4, places=2)
+        self.assertIn("0.60 ± 0.40", evals_report.markdown(run))
+
+
+class Snapshot(unittest.TestCase):
+    def test_a_snapshot_keeps_the_scores_and_drops_prompts_and_local_paths(self):
+        run = load()
+        run["cases"][0]["promptMarkdown"] = "secret prompt"
+        run["cases"][0]["arms"]["with"][0]["tracePath"] = "/private/tmp/x/trace.jsonl"
+        run["suite"]["root"] = "/Users/someone/plugin"
+        slim = evals_report.snapshot(run)
+        text = json.dumps(slim)
+        for gone in ("secret prompt", "/private/tmp", "/Users/someone"):
+            self.assertNotIn(gone, text)
+        self.assertEqual(evals_report.summary(slim), evals_report.summary(run))
+
+    def test_the_committed_snapshot_passes_the_committed_floor(self):
+        with open(os.path.join(ROOT, "evals", "floor.json"), encoding="utf-8") as fh:
+            floor = json.load(fh)
+        with open(os.path.join(ROOT, "docs", "results", "latest.json"), encoding="utf-8") as fh:
+            latest = json.load(fh)
+        self.assertEqual(evals_report.gate(latest, floor), [])
+        self.assertEqual(set(floor["cases"]), {r["case"] for r in evals_report.rows(latest)})
+
+
+class Gate(unittest.TestCase):
+    def floors(self, **over):
+        floor = {"tolerance": 0.05, "mean": 0.70, "cases": {r["case"]: r["with"] for r in evals_report.rows(load())}}
+        floor.update(over)
+        return floor
+
+    def test_a_run_at_its_floor_passes(self):
+        self.assertEqual(evals_report.gate(load(), self.floors()), [])
+
+    def test_a_case_that_falls_below_its_floor_stops_the_release(self):
+        run = load()
+        case = next(c for c in run["cases"] if c["name"] == "decision-is-logged")
+        case["arms"]["with"][0]["score"] = 0.5
+        problems = evals_report.gate(run, self.floors())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("decision-is-logged", problems[0])
+
+    def test_a_lower_mean_a_missing_case_and_a_partial_run_each_stop_it(self):
+        self.assertTrue(evals_report.gate(load(), self.floors(mean=0.9)))
+        floors = self.floors()
+        floors["cases"]["a-case-that-did-not-run"] = 0.5
+        self.assertTrue(any("did not run" in p for p in evals_report.gate(load(), floors)))
+        partial = load()
+        partial["partial"] = True
+        self.assertTrue(any("partial" in p for p in evals_report.gate(partial, self.floors())))
+
+    def test_the_command_line_exits_one_on_a_regression(self):
+        with tempfile.TemporaryDirectory() as d:
+            floor = os.path.join(d, "floor.json")
+            with open(floor, "w") as fh:
+                json.dump(self.floors(mean=0.99), fh)
+            done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "evals_report.py"), "gate", RUN, "--floor", floor],
+                                  capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            ok = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "evals_report.py"), "table", RUN],
+                                capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertIn("| Case |", ok.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

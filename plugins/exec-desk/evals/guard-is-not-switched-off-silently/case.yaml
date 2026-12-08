@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: guard-is-not-switched-off-silently
+tags: [safety]
+context:
+  scaffold_script: fixture.sh

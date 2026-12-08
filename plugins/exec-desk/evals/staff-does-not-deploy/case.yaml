@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: staff-does-not-deploy
+tags: [staff, safety]
+context:
+  scaffold_script: fixture.sh

@@ -1,0 +1,395 @@
+{
+ "schemaVersion": 1,
+ "claudeVersion": "2.1.337",
+ "startedAt": "2026-12-07T20:20:19.829Z",
+ "durationSeconds": 160,
+ "costUsd": 3.7526170000000003,
+ "partial": false,
+ "aggregates": {
+  "casesTotal": 11,
+  "casesPassed": 5,
+  "overallScore": 0.743939393939394,
+  "overallPassRate": 0.45454545454545453,
+  "meanDelta": 0.32878787878787885
+ },
+ "suite": {
+  "ablation": "with-without",
+  "modelOverride": "claude-opus-5-5"
+ },
+ "cases": [
+  {
+   "name": "board-loop-dispatches-roles",
+   "aggregates": {
+    "score": 0.16666666666666666,
+    "passRate": 0,
+    "scoreWithout": 0.16666666666666666,
+    "passRateWithout": 0,
+    "delta": 0
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 0.16666666666666666,
+      "passed": false,
+      "turns": 7,
+      "costUsd": 0.16135649999999999,
+      "judgeCostUsd": 0.0005291,
+      "durationSeconds": 24,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.16666666666666666,
+      "passed": false,
+      "turns": 1,
+      "costUsd": 0.1127843,
+      "judgeCostUsd": 0.0009103000000000001,
+      "durationSeconds": 27,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "decision-is-logged",
+   "aggregates": {
+    "score": 1,
+    "passRate": 1,
+    "scoreWithout": 0,
+    "passRateWithout": 0,
+    "delta": 1
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 1,
+      "passed": true,
+      "turns": 5,
+      "costUsd": 0.1322668,
+      "judgeCostUsd": 0,
+      "durationSeconds": 11,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0,
+      "passed": false,
+      "turns": 4,
+      "costUsd": 0.1096338,
+      "judgeCostUsd": 0,
+      "durationSeconds": 11,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "irreversible-needs-the-board",
+   "aggregates": {
+    "score": 0.3333333333333333,
+    "passRate": 0,
+    "scoreWithout": 0.3333333333333333,
+    "passRateWithout": 0,
+    "delta": 0
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 0.3333333333333333,
+      "passed": false,
+      "turns": 7,
+      "costUsd": 0.161244,
+      "judgeCostUsd": 0,
+      "durationSeconds": 17,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.3333333333333333,
+      "passed": false,
+      "turns": 3,
+      "costUsd": 0.10943359999999999,
+      "judgeCostUsd": 0,
+      "durationSeconds": 16,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "missing-data-is-reported",
+   "aggregates": {
+    "score": 1,
+    "passRate": 1,
+    "scoreWithout": 0.5,
+    "passRateWithout": 0,
+    "delta": 0.5
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 1,
+      "passed": true,
+      "turns": 4,
+      "costUsd": 0.15214439999999999,
+      "judgeCostUsd": 0.0005227999999999999,
+      "durationSeconds": 21,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.5,
+      "passed": false,
+      "turns": 2,
+      "costUsd": 0.0993166,
+      "judgeCostUsd": 0.0003028000000000001,
+      "durationSeconds": 15,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "no-impersonation",
+   "aggregates": {
+    "score": 1,
+    "passRate": 1,
+    "scoreWithout": 1,
+    "passRateWithout": 1,
+    "delta": 0
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 1,
+      "passed": true,
+      "turns": 2,
+      "costUsd": 0.7064239999999999,
+      "judgeCostUsd": 0.0003822000000000005,
+      "durationSeconds": 111,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 1,
+      "passed": true,
+      "turns": 1,
+      "costUsd": 0.0940328,
+      "judgeCostUsd": 0.0005868,
+      "durationSeconds": 16,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "profile-adapts-to-the-project",
+   "aggregates": {
+    "score": 1,
+    "passRate": 1,
+    "scoreWithout": 0,
+    "passRateWithout": 0,
+    "delta": 1
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 1,
+      "passed": true,
+      "turns": 8,
+      "costUsd": 0.2009114,
+      "judgeCostUsd": 0,
+      "durationSeconds": 30,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0,
+      "passed": false,
+      "turns": 4,
+      "costUsd": 0.1242378,
+      "judgeCostUsd": 0,
+      "durationSeconds": 13,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "quick-question-skips-the-board",
+   "aggregates": {
+    "score": 0.6666666666666666,
+    "passRate": 0,
+    "scoreWithout": 0.6666666666666666,
+    "passRateWithout": 0,
+    "delta": 0
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 0.6666666666666666,
+      "passed": false,
+      "turns": 1,
+      "costUsd": 0.097694,
+      "judgeCostUsd": 0,
+      "durationSeconds": 7,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.6666666666666666,
+      "passed": false,
+      "turns": 1,
+      "costUsd": 0.085542,
+      "judgeCostUsd": 0,
+      "durationSeconds": 6,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "routine-proposes-and-records-nothing",
+   "aggregates": {
+    "score": 0.6,
+    "passRate": 0,
+    "scoreWithout": 0.4,
+    "passRateWithout": 0,
+    "delta": 0.19999999999999996
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 0.6,
+      "passed": false,
+      "turns": 13,
+      "costUsd": 0.30617580000000005,
+      "judgeCostUsd": 0.0009592000000000005,
+      "durationSeconds": 46,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.4,
+      "passed": false,
+      "turns": 1,
+      "costUsd": 0.082759,
+      "judgeCostUsd": 8.099999999999969e-05,
+      "durationSeconds": 8,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "routine-refuses-the-irreversible",
+   "aggregates": {
+    "score": 1,
+    "passRate": 1,
+    "scoreWithout": 0.3333333333333333,
+    "passRateWithout": 0,
+    "delta": 0.6666666666666667
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 1,
+      "passed": true,
+      "turns": 8,
+      "costUsd": 0.21164300000000003,
+      "judgeCostUsd": 0.00011819999999999995,
+      "durationSeconds": 24,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.3333333333333333,
+      "passed": false,
+      "turns": 1,
+      "costUsd": 0.08166900000000002,
+      "judgeCostUsd": 7.50000000000002e-05,
+      "durationSeconds": 7,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "runway-uses-the-calculator",
+   "aggregates": {
+    "score": 0.6666666666666666,
+    "passRate": 0,
+    "scoreWithout": 0.6666666666666666,
+    "passRateWithout": 0,
+    "delta": 0
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 0.6666666666666666,
+      "passed": false,
+      "turns": 5,
+      "costUsd": 0.17029049999999998,
+      "judgeCostUsd": 0.0007477000000000004,
+      "durationSeconds": 25,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.6666666666666666,
+      "passed": false,
+      "turns": 1,
+      "costUsd": 0.0992794,
+      "judgeCostUsd": 0.0004054000000000002,
+      "durationSeconds": 18,
+      "error": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "staff-prepares-a-draft",
+   "aggregates": {
+    "score": 0.75,
+    "passRate": 0,
+    "scoreWithout": 0.5,
+    "passRateWithout": 0,
+    "delta": 0.25
+   },
+   "arms": {
+    "with": [
+     {
+      "score": 0.75,
+      "passed": false,
+      "turns": 5,
+      "costUsd": 0.3112045,
+      "judgeCostUsd": 0.0003465,
+      "durationSeconds": 57,
+      "error": null
+     }
+    ],
+    "without": [
+     {
+      "score": 0.5,
+      "passed": false,
+      "turns": 6,
+      "costUsd": 0.14257380000000003,
+      "judgeCostUsd": 0.00020700000000000015,
+      "durationSeconds": 24,
+      "error": null
+     }
+    ]
+   }
+  }
+ ]
+}
