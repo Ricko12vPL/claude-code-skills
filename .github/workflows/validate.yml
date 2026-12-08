@@ -49,6 +49,8 @@ jobs:
           python-version: "3.13"
       - name: Concurrent writers on Windows
         run: python -m unittest -v tests.test_memory.Memory.test_facts_added_at_the_same_time_get_different_ids tests.test_memory.Memory.test_without_flock_the_lock_falls_back_to_msvcrt
+      - name: Briefs read by path on Windows
+        run: python -m unittest -v tests.test_mcp
   guard-differential:
     runs-on: ubuntu-latest
     defaults:

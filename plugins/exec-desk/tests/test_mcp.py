@@ -196,6 +196,21 @@ class DeskServer(unittest.TestCase):
             self.assertEqual(desk_mcp.brief_read(desk, {})["text"], "Morning.")
             with self.assertRaises(desk_mcp.Refused):
                 desk_mcp.brief_read(desk, {"name": "2099-01-01-morning-brief.md"})
+            # the brief swapped for a link between the check and the open: the file opened is not the one checked
+            real_open = os.open
+            brief = os.path.join(desk, "briefs", "2026-12-08-morning-brief.md")
+
+            def swap_then_open(path, *a, **k):
+                if path == brief:
+                    os.remove(brief)
+                    os.symlink(os.path.join(self.dir, "secret.txt"), brief)
+                return real_open(path, *a, **k) if path != brief else real_open(os.path.realpath(path), *a, **k)
+            desk_mcp.os.open = swap_then_open
+            try:
+                with self.assertRaises(desk_mcp.Refused):
+                    desk_mcp.brief_read(desk, {"name": "2026-12-08-morning-brief.md"})
+            finally:
+                desk_mcp.os.open = real_open
         finally:
             desk_mcp.DIR_FD = saved
 
