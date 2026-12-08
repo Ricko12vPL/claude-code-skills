@@ -1,6 +1,6 @@
 # Exec Desk
 
-An executive desk for any project, as a Claude Code plugin. It runs beside your working session, in its own terminal: a coordinator agent takes your question, four role agents (CEO, COO, CFO, CTO) examine it independently, an independent board challenges the result, and you decide. Every decision is logged with an owner, an expected outcome and a review date, so the desk and each role can be scored on how things turned out.
+An executive desk for any project, as a Claude Code plugin. It runs beside your working session, in its own terminal: a coordinator agent takes your question, up to four role agents (CEO, COO, CFO, CTO) examine it independently, an independent board challenges the result, and you decide. Every decision is logged with an owner, an expected outcome and a review date, so the desk and each role can be scored on how things turned out.
 
 ## Measured, not claimed
 
@@ -8,7 +8,7 @@ An executive desk for any project, as a Claude Code plugin. It runs beside your 
 
 The replay above is drawn from the event streams of a live run on 7 December 2026 (`tools/live_check.sh`, Claude Code 2.1.337, Opus 5.5, plugin 3f0850b): every line is the text of a tool call, a tool result or the agent's own message, in order, shortened to fit. Both of the routine's refusals in this run were false positives, fixed after it (findings 2 and 3 in [docs/RESULTS.md](docs/RESULTS.md)): the first held a read of the decision log, the second a close command quoted in the item's text. The routine still worked around both without asking anyone and filed its request. `tools/demo.py` rebuilds the replay from a later run, and stops with a message when that run's wording no longer gives it what a scene shows.
 
-From real runs (`tools/live_check.sh` and the own loop, full record in [docs/RESULTS.md](docs/RESULTS.md); how the team works and how to start on a Mac in [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md)):
+From real runs (`tools/live_check.sh`, the own loop and the first scheduled routine in a real project, full record in [docs/RESULTS.md](docs/RESULTS.md); how the team works and how to start on a Mac in [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md)):
 
 | What | Result |
 |---|---|
@@ -111,7 +111,7 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `agents/ceo`, `coo`, `cfo`, `cto` | role agents; each returns a position memo in one fixed format with a confidence and its sources |
 | `agents/board` | independent gate with read-only tools; ends with PASS, PASS WITH CONDITIONS or BLOCK |
 | `agents/staff` | prepares reversible work from a brief: a change in its own worktree and branch, and a draft pull request |
-| `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until you approve it or a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
+| `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until you approve it (in the default `ask` mode) or a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
 | `hooks/prompt.py` | recognises a routine run by the first line of its prompt and marks the session as unattended |
 | `hooks/observe.py` | checks every memo and staff report against its format, sends a broken one back once, and traces what the agents did |
 | `hooks/session.py` | one line at session start: open decisions, reviews due, live authorisations, the inbox, routines |

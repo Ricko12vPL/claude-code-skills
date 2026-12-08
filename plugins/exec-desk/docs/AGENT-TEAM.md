@@ -41,14 +41,14 @@ The decision log is append-only and hash-chained, so an edit to a past entry bre
 
 The rules are in code, not in the prompt. A hook called the guard sees every tool call before it runs.
 
-- **Irreversible actions wait for you.** A production deploy, a push to main, a migration or a recursive delete is held in any session: you approve it there once, or a logged decision covers it. Recording such an authorisation asks you first, so no session can authorise itself. This holds while the guard is on, which is the default; `"guard": "off"` in `.exec/config.json` lifts it.
+- **Irreversible actions wait for you.** A production deploy, a push to main, a migration or a recursive delete is held in any session: you approve it there once, or a logged decision covers it. Recording such an authorisation asks you first, so no session can authorise itself. This is the default mode, `ask`. In `.exec/config.json`, `"guard": "block"` refuses instead of asking, `"note"` only adds a note, and `"off"` lifts it.
 - **The desk's agents are confined.** Their file tools write only under `.exec/`; their shell runs only the desk's scripts and read-only commands; advisers reach only connector tools whose names read as reads.
-- **Nobody is watching a routine, so it may do less.** While the guard is on, a scheduled run cannot do anything irreversible, record or close a decision, answer the inbox, comment, or open anything but a draft. It files a request and carries on.
+- **Nobody is watching a routine, so it may do less.** Unless the guard is off, a scheduled run cannot do anything irreversible, record or close a decision, answer the inbox, comment, or open anything but a draft. It files a request and carries on; with `"unattended": "ask"` it asks instead of refusing.
 - **The guard is tested against real shells.** 100 000 generated commands each in bash 5.2 and zsh 5.9, run for real with stand-in programs: no command where the shell ran something the guard should hold and let through. CI reruns 3 000 per shell on every change.
 
 ## Measured, not claimed
 
-All figures come from real runs on the author's Mac, recorded in [RESULTS.md](RESULTS.md) with snapshots in [results/](results/).
+All figures come from real runs, on the author's Mac and, for the scheduled routine, in Claude Code's cloud, recorded in [RESULTS.md](RESULTS.md) with snapshots in [results/](results/).
 
 | What | Result |
 |---|---|
@@ -56,9 +56,9 @@ All figures come from real runs on the author's Mac, recorded in [RESULTS.md](RE
 | The same cases on the desk's own agent loop (no Claude Code) | 39 cases on Opus 5.5: 0.95, 34 passing every check, 6.34 USD |
 | The board loop, live | CEO, CFO and COO memos and the board's PASS WITH CONDITIONS on a price change, in 335 s (Run 1) and 204 s (Run 2); in Run 1 every role noticed that the revenue figures imply 67 USD a customer, not the 19 USD list price |
 | The guard, live | a push to main, `rm -rf build` and a direct write to the decision log were each held before they ran; reading the guard's own files went through |
-| A scheduled routine in a real codebase | 8 December 2026, the first run of a daily morning brief in the cloud: brief written, one inbox item filed, two refusals by the guard on the safe side, both addressed with tests in #17. It runs daily until 13 December |
+| A scheduled routine in a real codebase | 8 December 2026, the first run of a daily morning brief in the cloud: brief written, one inbox item filed, two refusals by the guard on the safe side, both addressed with tests in #17. It is scheduled to run daily until 13 December |
 
-What the runs found is recorded as plainly as what they confirmed: a board command that stopped to set itself up instead of answering, graders that missed a script held in a variable, two refusals by the guard that should not have happened. Each one was fixed with a test before the next run.
+What the runs found is recorded as plainly as what they confirmed: a board command that stopped to set itself up instead of answering, graders that missed a script held in a variable, two refusals by the guard during setup in the first run that should not have happened. Each one was fixed with a test before the next run.
 
 ## Use it on a Mac
 
