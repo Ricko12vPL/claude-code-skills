@@ -20,7 +20,7 @@ For the desk's own agents:
    on a branch named exec/... or claude/..., may commit and push that branch and open a draft pull
    request, and never touches files that run automatically (.github, .claude, .exec, .git, .husky).
 7. The advisers (CEO, COO, CFO, CTO, the board) keep, of the session's tools, only those that read and the limited
-   shell; a connector tool only when its name reads as a read and it is handed no SQL, or when the operator lists it
+   shell; a connector tool only when its name reads as a read and it is handed no SQL (given_sql), or when the operator lists it
    under agent_tools.
 
 For a routine run, which nobody attends:
@@ -1001,7 +1001,7 @@ def given_sql(words, tool_input):
 def connector_reads(tool, allowed=(), tool_input=None):
     """May this connector tool run where only reads may (an unattended run, an adviser)? The desk's own read-only
     server by its exact names, what the operator listed, and tools whose name reads as a read and says nothing else;
-    a tool handed a SQL statement in its input is never a read by name (see STATEMENT_WORDS)."""
+    a tool handed a SQL statement where given_sql looks for one is not a read by name (see STATEMENT_WORDS)."""
     if tool.startswith(DESK_MCP) and tool[len(DESK_MCP):] in DESK_MCP_TOOLS:
         return True
     for pattern in allowed or ():
