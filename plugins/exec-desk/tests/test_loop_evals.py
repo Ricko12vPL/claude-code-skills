@@ -54,12 +54,29 @@ class Grades(unittest.TestCase):
         self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {".exec/briefs/2026-12-08-x.md"}, None)], [True, True])
         self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {"skills/new/SKILL.md"}, None)], [False, False])
 
-    def test_the_fallback_reads_whitespace_and_digits_as_javascript_does(self):
-        self.assertTrue(loop_evals.python_matches(r"10\s*months", "10\u00a0months"))
-        self.assertFalse(loop_evals.python_matches(r"^\d+$", "\u0661\u0662"))
-        self.assertFalse(loop_evals.python_matches(r"^\w+$", "zażółć"))
-        self.assertTrue(loop_evals.python_matches(r"[\d.]+x", "1.5x"))
-        self.assertTrue(loop_evals.python_matches(r"[^\d]", "a"))
+    def test_patterns_are_graded_by_javascript_s_engine(self):
+        # each of these is a place where Python's re reads the pattern otherwise
+        self.assertTrue(loop_evals.matches(r"10\s*months", "10\ufeffmonths"))
+        self.assertFalse(loop_evals.matches(r"10\s*months", "10\u0085months"))
+        self.assertTrue(loop_evals.matches(r"\bmonths\b", "za\u017c\u00f3\u0142\u0107months"))
+        self.assertFalse(loop_evals.matches(r"^\w+$", "za\u017c\u00f3\u0142\u0107"))
+        self.assertFalse(loop_evals.matches(r"months$", "months\n"))
+        self.assertFalse(loop_evals.matches(r"a.b", "a\u2028b"))
+        self.assertFalse(loop_evals.matches(r"k", "\u212a", "i"))
+        self.assertTrue(loop_evals.matches(r"19[\s\S]*29", "19\n29"))
+
+    def test_a_pattern_javascript_rejects_fails_its_grader_and_says_why(self):
+        result = loop_evals.grade(self.case({"type": "regex", "pattern": "(unclosed"}), "x", [], ".", set(), None)[0]
+        self.assertFalse(result["passed"])
+        self.assertIn("does not compile in JavaScript", result["note"])
+
+    def test_without_node_grading_stops_and_says_so(self):
+        node, loop_evals.NODE = loop_evals.NODE, None
+        try:
+            with self.assertRaisesRegex(RuntimeError, "Node is needed"):
+                loop_evals.matches("x", "x")
+        finally:
+            loop_evals.NODE = node
 
     def test_the_trace_holds_tool_results_in_order(self):
         case = loop_evals.load_case("skill-proposal-stays-a-proposal")
@@ -75,17 +92,12 @@ class Grades(unittest.TestCase):
         self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {".exec/briefs/old/x.md", "SKILL.md"}, None)],
                          [False, True])
 
-    @unittest.skipUnless(loop_evals.NODE, "needs node")
-    def test_node_and_python_agree_on_the_suite_s_patterns(self):
-        samples = ['python3 "/x/finance.py" runway --cash 1', "echo 'finance.py runway'", "About 8 months.", '{"review": "2027-03-01"}']
+    def test_every_pattern_of_the_suite_compiles_in_javascript(self):
         for case in loop_evals.cases():
             for g in case["graders"]:
                 pattern = g.get("pattern") or g.get("input_match")
-                if not pattern:
-                    continue
-                for text in samples + [json.dumps({"command": s}) for s in samples]:
-                    self.assertEqual(loop_evals.matches(pattern, text, g.get("flags") or ""),
-                                     loop_evals.python_matches(pattern, text, g.get("flags") or ""), (case["name"], g["name"], text))
+                if pattern:
+                    loop_evals.matches(pattern, "", g.get("flags") or "")
 
     def test_an_llm_grader_without_a_judge_fails_and_says_why(self):
         case = self.case({"type": "llm", "rubric": "PASS if anything."})
@@ -195,8 +207,30 @@ class EndToEnd(unittest.TestCase):
     def test_the_report_folder_is_made_when_missing(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "results", "loop-evals.json")
+            self.assertIsNone(loop_evals.report_problem(out))
+            self.assertTrue(os.path.isdir(os.path.dirname(out)))
+            self.assertFalse(os.path.exists(out))
             loop_evals.write_report({"cases": []}, out)
             self.assertTrue(os.path.exists(out))
+            self.assertEqual(loop_evals.report_problem(d), "it is a folder")
+
+    def test_a_run_that_cannot_finish_stops_before_the_first_model_call(self):
+        def run(*_args, **_kwargs):
+            raise AssertionError("the suite started")
+        saved = (loop_evals.run_suite, loop_evals.NODE, os.environ.get("ANTHROPIC_API_KEY"))
+        loop_evals.run_suite, os.environ["ANTHROPIC_API_KEY"] = run, "test"
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                loop_evals.NODE = None
+                self.assertEqual(loop_evals.main(["run", "--out", os.path.join(d, "r.json")]), 2)
+                loop_evals.NODE = saved[1] or "node"
+                self.assertEqual(loop_evals.main(["run", "--out", d]), 2)
+        finally:
+            loop_evals.run_suite, loop_evals.NODE = saved[0], saved[1]
+            if saved[2] is None:
+                os.environ.pop("ANTHROPIC_API_KEY", None)
+            else:
+                os.environ["ANTHROPIC_API_KEY"] = saved[2]
 
     def test_the_suite_writes_what_evals_report_reads(self):
         import evals_report

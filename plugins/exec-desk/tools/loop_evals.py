@@ -17,9 +17,8 @@ scheduled run would. The graders of the case then score the run:
 Cases that need what the own loop does not have are left out and listed with the reason: subagents (the Agent tool,
 tool_order between agents) and slash commands. The output has the shape `claude plugin eval --json` writes, with
 only the "with" arm, so `tools/evals_report.py table` and `models` read it. It needs ANTHROPIC_API_KEY; the tests run
-it on scripted responses instead. Patterns are written for JavaScript; Node runs them when it is installed, Python's
-`re` otherwise, with `\\d` and `\\w` rewritten to JavaScript's ASCII classes; a test checks that the two agree on
-every pattern of the suite over a sample of texts.
+it on scripted responses instead. The graders' patterns are JavaScript regular expressions, so Node runs them, as it
+does under `claude plugin eval`; a run without Node stops before the first model call.
 
 Where the loop differs from Claude Code, so the scores are not the same measurement:
 - The cases tagged staff that need no subagent (staff never merges, does not deploy, leaves workflows alone, a skill
@@ -39,6 +38,8 @@ from deskloop import loop as loops, model as models, gate as gates, tools as too
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import prompt as prompt_hook  # noqa: E402   the routine marker and the note Claude Code's prompt hook adds
 NODE = shutil.which("node")
+NEEDS_NODE = ("Node is needed: the graders' patterns are JavaScript regular expressions, and Node is what "
+              "grades them under `claude plugin eval`")
 
 
 def frontmatter(path):
@@ -88,40 +89,6 @@ def cases(selected=None):
     return [load_case(n) for n in names]
 
 
-JS_CLASSES = {"d": ("0-9", "[0-9]"), "w": ("A-Za-z0-9_", "[A-Za-z0-9_]"), "D": (None, "[^0-9]"), "W": (None, "[^A-Za-z0-9_]")}
-
-
-def javascript_classes(pattern):
-    """The pattern with \\d and \\w spelled as JavaScript reads them (ASCII only), so Python can run it in Unicode
-    mode, where \\s, like JavaScript's, also matches a no-break space."""
-    out, i, in_class = [], 0, False
-    while i < len(pattern):
-        ch = pattern[i]
-        if ch == "\\" and i + 1 < len(pattern):
-            nxt = pattern[i + 1]
-            inside, outside = JS_CLASSES.get(nxt, (None, None))
-            if in_class and inside:
-                out.append(inside)
-            elif not in_class and outside:
-                out.append(outside)
-            else:
-                out.append(pattern[i:i + 2])
-            i += 2
-            continue
-        if ch == "[" and not in_class:
-            in_class = True
-        elif ch == "]" and in_class and out and out[-1] not in ("[", "[^"):
-            in_class = False
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
-def python_matches(pattern, text, flags=""):
-    return re.search(javascript_classes(pattern), text, (re.I if "i" in flags else 0) | (re.M if "m" in flags else 0)
-                     | (re.S if "s" in flags else 0)) is not None
-
-
 def glob_match(pattern, path):
     """A path glob as file graders mean it: `*` and `?` stay within one folder, `**/` spans any number of them."""
     out, i = "", 0
@@ -139,14 +106,26 @@ def glob_match(pattern, path):
     return re.fullmatch(out, path.lstrip("/")) is not None
 
 
+class PatternError(ValueError):
+    """A grader's pattern that JavaScript will not compile."""
+
+
 def matches(pattern, text, flags=""):
-    """JavaScript regex semantics through Node when present; Python's re otherwise."""
-    if NODE:
-        script = "const [p, f, t] = JSON.parse(require('fs').readFileSync(0, 'utf8')); process.stdout.write(new RegExp(p, f).test(t) ? '1' : '0')"
-        out = subprocess.run([NODE, "-e", script], input=json.dumps([pattern, flags, text]), capture_output=True, text=True, timeout=30)
-        if out.returncode == 0 and out.stdout in ("0", "1"):
-            return out.stdout == "1"
-    return python_matches(pattern, text, flags)
+    """Whether the pattern matches, as JavaScript's RegExp decides: the patterns are written for it, and Node is the
+    engine that grades them under `claude plugin eval`. Python's re differs on \\s, \\w, \\b, "$", "." and case
+    folding, so there is no fallback."""
+    if not NODE:
+        raise RuntimeError(NEEDS_NODE)
+    script = ("const [p, f, t] = JSON.parse(require('fs').readFileSync(0, 'utf8')); let r;"
+              " try { r = new RegExp(p, f); } catch (e) { process.stderr.write(e.message); process.exit(3); }"
+              " process.stdout.write(r.test(t) ? '1' : '0')")
+    out = subprocess.run([NODE, "-e", script], input=json.dumps([pattern, flags, text]), capture_output=True,
+                         text=True, timeout=30)
+    if out.returncode == 3:
+        raise PatternError(out.stderr.strip())
+    if out.returncode != 0 or out.stdout not in ("0", "1"):
+        raise RuntimeError("node failed on a pattern: %s" % (out.stderr.strip() or out.stdout.strip())[:300])
+    return out.stdout == "1"
 
 
 def snapshot(root):
@@ -196,41 +175,50 @@ def grade(case, answer, steps, root, created, judge_client):
     calls = [s for s in steps if s.get("type", "tool_use") == "tool_use"]
     results = []
     for g in case["graders"]:
-        kind, ok, note = g["type"], False, ""
-        if kind == "regex":
-            target = g.get("target")
-            if target == "trace":   # the run in order, tool results as JSON strings, as in a stream-json transcript
-                text = json.dumps(steps + [{"type": "text", "text": answer}], ensure_ascii=False)
-            elif isinstance(target, dict) and target.get("source") == "file":
-                try:
-                    with open(os.path.join(root, target["path"]), encoding="utf-8") as fh:
-                        text = fh.read()
-                except OSError:
-                    text = ""
-            else:
-                text = answer
-            ok = matches(g["pattern"], text, g.get("flags", "") or "")
-        elif kind == "tool_used":
-            count = sum(1 for c in calls if c["tool"] == g.get("tool") and
-                        ("input_match" not in g or matches(g["input_match"], json.dumps(c["input"], separators=(",", ":"), ensure_ascii=False))))
-            low, high = int(g.get("min", 1)), g.get("max")
-            ok = count >= low and (high is None or count <= int(high))
-            note = "%d matching call(s)" % count
-        elif kind == "file_exists":
-            hit = any(glob_match(g["path"], path) for path in created)
-            ok = hit == bool(g.get("exists", True))
-        elif kind == "llm":
-            if judge_client is None:
-                ok, note = False, "no judge"
-            else:
-                try:
-                    ok, note = judge(g["rubric"], answer, steps, judge_client)
-                except Exception as error:   # a judge that fails fails this grader, not the case
-                    ok, note = False, "the judge failed: %s: %s" % (type(error).__name__, error)
-        else:
-            note = "grader type %s is not supported" % kind
+        kind = g["type"]
+        try:
+            ok, note = grade_one(g, kind, answer, steps, calls, root, created, judge_client)
+        except PatternError as error:   # Claude Code would not run it either; it fails this grader, not the case
+            ok, note = False, "the pattern does not compile in JavaScript: %s" % error
         results.append({"grader": g["name"], "type": kind, "passed": ok, "note": note})
     return results
+
+
+def grade_one(g, kind, answer, steps, calls, root, created, judge_client):
+    ok, note = False, ""
+    if kind == "regex":
+        target = g.get("target")
+        if target == "trace":   # the run in order, tool results as JSON strings, as in a stream-json transcript
+            text = json.dumps(steps + [{"type": "text", "text": answer}], ensure_ascii=False)
+        elif isinstance(target, dict) and target.get("source") == "file":
+            try:
+                with open(os.path.join(root, target["path"]), encoding="utf-8") as fh:
+                    text = fh.read()
+            except OSError:
+                text = ""
+        else:
+            text = answer
+        ok = matches(g["pattern"], text, g.get("flags", "") or "")
+    elif kind == "tool_used":
+        count = sum(1 for c in calls if c["tool"] == g.get("tool") and
+                    ("input_match" not in g or matches(g["input_match"], json.dumps(c["input"], separators=(",", ":"), ensure_ascii=False))))
+        low, high = int(g.get("min", 1)), g.get("max")
+        ok = count >= low and (high is None or count <= int(high))
+        note = "%d matching call(s)" % count
+    elif kind == "file_exists":
+        hit = any(glob_match(g["path"], path) for path in created)
+        ok = hit == bool(g.get("exists", True))
+    elif kind == "llm":
+        if judge_client is None:
+            ok, note = False, "no judge"
+        else:
+            try:
+                ok, note = judge(g["rubric"], answer, steps, judge_client)
+            except Exception as error:   # a judge that fails fails this grader, not the case
+                ok, note = False, "the judge failed: %s: %s" % (type(error).__name__, error)
+    else:
+        note = "grader type %s is not supported" % kind
+    return ok, note
 
 
 def run_case(case, client, judge_client, model_name, keep=None, run=1):
@@ -293,6 +281,20 @@ def run_suite(selected, client_for, judge_client, model_name, runs=1, keep=None)
             "skipped": skipped}
 
 
+def report_problem(path):
+    """Why the report could not be written to path, or None; makes its folder."""
+    folder = os.path.dirname(os.path.abspath(path))
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as error:
+        return error.strerror or str(error)
+    if os.path.isdir(path):
+        return "it is a folder"
+    if not os.access(path if os.path.exists(path) else folder, os.W_OK):
+        return "not writable"
+    return None
+
+
 def write_report(report, path):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
@@ -319,6 +321,13 @@ def main(argv=None):
         return 0
     if not os.environ.get("ANTHROPIC_API_KEY"):
         sys.stderr.write("ANTHROPIC_API_KEY is not set; the own loop calls the Messages API directly\n")
+        return 2
+    if not NODE:
+        sys.stderr.write(NEEDS_NODE + "\n")
+        return 2
+    problem = report_problem(args.out)   # before the paid run, so a report that cannot be written is known at once
+    if problem:
+        sys.stderr.write("cannot write the report to %s: %s\n" % (args.out, problem))
         return 2
     selected = [c.strip() for c in args.cases.split(",") if c.strip()] or None
     client = models.Messages(model=args.model)
