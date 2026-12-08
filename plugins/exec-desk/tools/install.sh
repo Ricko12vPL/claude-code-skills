@@ -67,6 +67,7 @@ STATE_BRANCH="claude/exec-desk-state"
 git_quiet() { GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes" git "$@"; }
 if [ ! -e .exec ] && [ -n "$TOP" ] && [ -z "$(git ls-files .exec)" ] && git_quiet ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
   if git_quiet fetch -q origin "$STATE_BRANCH" 2>/dev/null && git cat-file -e "FETCH_HEAD:.exec/profile.json" 2>/dev/null \
+     && [ -z "$(git ls-tree -r FETCH_HEAD -- .exec | grep -v -e '^100644 ' -e '^100755 ')" ] \
      && git restore --source=FETCH_HEAD --worktree -- .exec ':(exclude).exec/config.json' ':(exclude).exec/decisions.jsonl' ':(exclude).exec/history.md' 2>/dev/null; then
     EXCLUDE=$(git rev-parse --git-path info/exclude)
     mkdir -p "$(dirname "$EXCLUDE")"

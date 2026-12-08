@@ -209,6 +209,39 @@ class InstallScript(unittest.TestCase):
             self.assertIn("I-0009", fh.read())
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
+    def test_a_state_branch_with_a_link_is_not_restored(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        seed = os.path.join(self.tmp, "seed")
+        victim = os.path.join(self.tmp, "victim")
+        with open(victim, "w") as fh:
+            fh.write("mine\n")
+        git = lambda *a, cwd=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd,
+                                                 check=True, capture_output=True)
+        git("init", "-q", "--bare", origin)
+        git("init", "-q", seed)
+        with open(os.path.join(seed, "README.md"), "w") as fh:
+            fh.write("app\n")
+        git("add", "README.md", cwd=seed)
+        git("commit", "-q", "-m", "init", cwd=seed)
+        git("push", "-q", origin, "HEAD:refs/heads/main", cwd=seed)
+        os.makedirs(os.path.join(seed, ".exec"))
+        with open(os.path.join(seed, ".exec", "profile.json"), "w") as fh:
+            json.dump({"human": {"confirmed": True}}, fh)
+        os.symlink(victim, os.path.join(seed, ".exec", ".gitignore"))
+        git("checkout", "-q", "-b", "claude/exec-desk-state", cwd=seed)
+        git("add", ".exec", cwd=seed)
+        git("commit", "-q", "-m", "state", cwd=seed)
+        git("push", "-q", origin, "claude/exec-desk-state", cwd=seed)
+        shutil.rmtree(self.project)
+        git("clone", "-q", "-b", "main", origin, self.project)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("claude/exec-desk-state", r.stdout)
+        with open(victim) as fh:
+            self.assertEqual(fh.read(), "mine\n")
+        self.assertFalse(os.path.islink(os.path.join(self.project, ".exec", ".gitignore")))
+
+    @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_refuses_a_subfolder_of_a_repository(self):
         subprocess.run(["git", "init", "-q", self.project], check=True)
         sub = os.path.join(self.project, "web")

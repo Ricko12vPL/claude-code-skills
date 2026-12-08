@@ -6,10 +6,10 @@ character but letters and digits as ->.
 This reads the sessions whose recorded working folder is the project, a folder inside it, or another git
 worktree of the same repository, and writes one section per session, newest first: the date, each request of the operator
 (shortened) and the last answer (shortened), up to --max-kb. Tool calls and their output, shell-mode lines,
-subagents, summaries and reminders are left out, and what looks like a key, token or password is replaced
-with [redacted]. The file stays on this computer: .exec/.gitignore keeps it out of commits.
+subagents, summaries and reminders are left out. Common key and token formats and NAME_KEY=value style
+secrets are replaced with [redacted]; this is a best effort, not a guarantee. The file stays on this computer: .exec/.gitignore keeps it out of commits.
 
-  python3 history.py                 the project in the current folder (run it from there)
+  python3 history.py                 the project: $CLAUDE_PROJECT_DIR inside Claude Code, else the current folder
   python3 history.py --max-kb 200
 """
 import argparse, glob, json, os, re, subprocess, sys, tempfile
@@ -190,7 +190,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.max_kb < 1:
         sys.exit("--max-kb must be at least 1")
-    root = os.getcwd()
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()   # inside Claude Code, the project, wherever the shell is
     home = os.environ.get("EXEC_DESK_HISTORY_HOME") or os.path.expanduser("~")
     text, kept, total = build(root, home, a.max_kb)
     out = write(root, text)

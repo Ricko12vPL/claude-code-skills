@@ -32,8 +32,11 @@ class History(unittest.TestCase):
             fh.write("\n".join(rows) + "\nnot json\n")
         os.utime(path, (mtime, mtime))
 
-    def run_script(self, *args, cwd=None):
+    def run_script(self, *args, cwd=None, project_dir=None):
         env = dict(os.environ, EXEC_DESK_HISTORY_HOME=self.home)
+        env.pop("CLAUDE_PROJECT_DIR", None)
+        if project_dir:
+            env["CLAUDE_PROJECT_DIR"] = project_dir
         return subprocess.run([sys.executable, SCRIPT, *args], cwd=cwd or self.project, env=env,
                               capture_output=True, text=True)
 
@@ -90,11 +93,15 @@ class History(unittest.TestCase):
 
     def test_size_limit_counts_bytes_and_the_header(self):
         key = history.project_key(self.project)
-        rows = [entry("user", "\u0105" * 480, cwd=self.project) for _ in range(20)]
-        for n in range(10):
-            self.write_session(key, "s%d" % n, rows, 1000 + n)
-        self.run_script("--max-kb", "8")
-        self.assertLessEqual(os.path.getsize(os.path.join(self.project, ".exec", "history.md")), 8 * 1024)
+        for n in range(6):
+            self.write_session(key, "s%d" % n, [entry("user", "\u0105" * 400, cwd=self.project)], 1000 + n)
+        r = self.run_script("--max-kb", "2")
+        path = os.path.join(self.project, ".exec", "history.md")
+        self.assertLessEqual(os.path.getsize(path), 2 * 1024)
+        kept = json.loads(r.stdout)["sessions"]
+        self.assertGreaterEqual(kept, 1)
+        # counted as characters, about four of these 400-character sessions would fit in 2 KB; as bytes, two
+        self.assertLessEqual(kept, 2)
 
     def test_never_writes_through_a_link(self):
         exec_dir = os.path.join(self.project, ".exec")
@@ -146,6 +153,14 @@ class History(unittest.TestCase):
         self.run_script()
         with open(os.path.join(self.project, ".exec", ".gitignore")) as fh:
             self.assertEqual(fh.read().split().count("history.md"), 1)
+
+    def test_inside_claude_code_it_writes_into_the_project_wherever_the_shell_is(self):
+        elsewhere = os.path.join(self.tmp.name, "other")
+        os.makedirs(elsewhere)
+        r = self.run_script(cwd=elsewhere, project_dir=self.project)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.project, ".exec", "history.md")))
+        self.assertFalse(os.path.exists(os.path.join(elsewhere, ".exec")))
 
     def test_no_sessions_writes_an_empty_history(self):
         r = self.run_script()
