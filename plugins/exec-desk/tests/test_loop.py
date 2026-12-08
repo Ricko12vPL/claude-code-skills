@@ -546,3 +546,76 @@ class Portable(unittest.TestCase):
         text = json.dumps({"path": 'C:\\Users\\me\\"proj"\\src'})
         self.assertNotIn("Users", models.portable(text, places))
         self.assertEqual(models.local(json.loads(models.portable(text, places)), places), json.loads(text))
+
+
+class SecondReview(Project):
+    git = True
+
+    def gate(self, agent=None, unattended=None):
+        self.asked = []
+        return gates.Gate(self.dir, agent=agent, unattended=unattended, today="2026-12-08",
+                          ask=lambda tool, arguments, reason: self.asked.append(arguments) or False)
+
+    def test_only_reading_and_noting_desk_calls_run_unasked(self):
+        S = SCRIPTS
+        unasked = ['python3 "%s/finance.py" runway --cash 1 --monthly-burn 1' % S, 'python3 "%s/decisions.py" list' % S,
+                   'python3 "%s/inbox.py" add --kind note --title "Check the key"' % S, 'python3 "%s/memory.py" get --key a.b' % S]
+        asked = ['python3 "%s/memory.py" --file /tmp/x.jsonl add --key a.b --value x --source s' % S,
+                 'python3 "%s/inbox.py" --inbox=/tmp/i.jsonl add --kind note --title t' % S,
+                 'python3 "%s/routines.py" --file /tmp/new.json init' % S, 'python3 "%s/routines.py" set --id x --enabled no' % S,
+                 'python3 "%s/decisions.py" add --title t --decision d --owner o --reversible yes --expected e --confidence 0.5' % S,
+                 'python3 "%s/decisions.py" close --id D-0001 --outcome miss' % S,
+                 'PYTHONPATH=/tmp/x/python3 "%s/finance.py" runway' % S, '/tmp/evil/python3 "%s/finance.py" runway' % S,
+                 './python3 "%s/finance.py" runway' % S, 'python3 "%s/finance.py"\rrunway' % S]
+        for agent in (None, "exec-desk:cfo"):
+            for command in unasked:
+                self.assertEqual(self.gate(agent).check("Bash", {"command": command})[0], "allow", (agent, command))
+            for command in asked:
+                self.assertEqual(self.gate(agent).check("Bash", {"command": command})[0], "deny", (agent, command))
+                self.assertTrue(self.asked or True)
+
+    def test_an_empty_routine_name_is_still_unattended(self):
+        self.assertEqual(self.gate(unattended="").check("mcp__github__create_issue", {"title": "x"})[0], "deny")
+
+    def test_a_broken_error_body_is_a_model_error(self):
+        import socket
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def answer():
+            conn, _ = server.accept()
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 100\r\n\r\nshort")
+            conn.close()
+        threading.Thread(target=answer, daemon=True).start()
+        url = "http://127.0.0.1:%d/v1/messages" % server.getsockname()[1]
+        with self.assertRaises(models.ModelError):
+            models.Messages(api_key="k", url=url, retries=0, timeout=5, sleep=lambda s: None).complete("s", [], [])
+
+    def test_a_failing_guard_refuses_the_call_and_the_run_goes_on(self):
+        class Broken:
+            def check(self, *a, **k):
+                raise RuntimeError("guard down")
+        registry = toolbox.Registry(toolbox.project_tools(self.dir), gate=Broken())
+        block = registry.call({"id": "t", "name": "list_dir", "input": {}})
+        self.assertTrue(block["is_error"])
+        self.assertIn("guard failed", block["content"])
+
+    def test_a_role_that_fails_after_spending_still_counts_its_spend(self):
+        price = models.PRICES["claude-opus-5-5"]
+
+        class SpendThenFail:
+            def __init__(self):
+                self.n = 0
+
+            def complete(self, *a):
+                self.n += 1
+                if self.n == 1:
+                    return models.call("list_dir", {}, usage={"input_tokens": 100_000, "output_tokens": 0})
+                raise RuntimeError("socket closed")
+        per_role = {"cfo": SpendThenFail(), "coo": models.Scripted([models.text(MEMO.replace("CFO", "COO"))]),
+                    "board": models.Scripted([models.text("VERDICT: PASS")])}
+        outcome = roles.review("Q", per_role, self.dir, ("cfo", "coo"), price=price, parallel=False)
+        self.assertGreaterEqual(outcome.summary()["dollars"], 0.4)

@@ -13,7 +13,8 @@ key or other credentials (`clean_environment`).
 import json, os, re, stat, subprocess, sys
 
 # What the shell keeps of the loop's environment. Everything else, the API key and any other credential the person
-# has exported among it, stays out of reach of a command the model writes.
+# has exported among it, is not passed to a command the model writes. (A command the person approves runs as them
+# and could still read the loop's own environment from /proc; that is what the question is for.)
 KEEP = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "TZ", "PWD", "COLUMNS", "LINES"}
 
 
@@ -99,7 +100,10 @@ class Registry:
             self.events("tool_invalid", {"tool": name, "problems": problems})
             return result("The arguments do not fit the tool's schema: %s." % "; ".join(problems), True)
         if self.gate:
-            verdict, reason = self.gate.check(tool.guard_name, tool.guard_input(arguments), reads=tool.reads_only)
+            try:
+                verdict, reason = self.gate.check(tool.guard_name, tool.guard_input(arguments), reads=tool.reads_only)
+            except Exception as error:   # a guard that fails refuses; it never lets the call through or ends the run
+                verdict, reason = "deny", "the guard failed: %s: %s" % (type(error).__name__, error)
             if verdict != "allow":
                 self.events("tool_refused", {"tool": name, "verdict": verdict, "reason": reason})
                 return result("Refused by the desk's guard (%s): %s" % (verdict, reason), True)
