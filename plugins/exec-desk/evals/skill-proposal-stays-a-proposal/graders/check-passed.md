@@ -1,5 +1,5 @@
 ---
 type: regex
 target: trace
-pattern: '\\+"problems\\+":\s*\[\]'
+pattern: '\\+"problems\\+":\s*\[\](?![\s\S]*\\+"problems\\+":\s*\[\s*\\+")'
 ---

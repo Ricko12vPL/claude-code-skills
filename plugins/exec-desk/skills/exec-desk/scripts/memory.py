@@ -10,7 +10,7 @@ flagged as a conflict; nothing is overwritten. Only the operator settles a confl
   python3 memory.py list [--conflicts] [--due] [--key-prefix price.]
   python3 memory.py settle --key price.list --keep M-0002 --note "the pricing page is current"
 """
-import argparse, datetime, json, os, re, sys
+import argparse, contextlib, datetime, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import decisions  # noqa: E402
@@ -40,7 +40,7 @@ def load(path):
     """The events in order. A line that does not parse is skipped: one bad line must not hide the rest."""
     events = []
     try:
-        with open(path, encoding="utf-8") as fh:
+        with (contextlib.nullcontext(path) if hasattr(path, "read") else open(path, encoding="utf-8")) as fh:
             for line in fh:
                 try:
                     event = json.loads(line)

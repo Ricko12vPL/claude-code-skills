@@ -93,6 +93,25 @@ class Memory(unittest.TestCase):
         self.assertEqual(len(ids), 12)
         self.assertEqual(len(set(ids)), 12, ids)
 
+    def test_without_flock_the_lock_falls_back_to_msvcrt(self):
+        import decisions
+        calls = []
+
+        class FakeMsvcrt:
+            LK_LOCK, LK_UNLCK = 1, 0
+
+            def locking(self, fd, mode, size):
+                calls.append((mode, size))
+
+        saved = decisions.fcntl, getattr(decisions, "msvcrt", None)
+        decisions.fcntl, decisions.msvcrt = None, FakeMsvcrt()
+        try:
+            with decisions.locked(os.path.join(self.dir, "x.jsonl")):
+                calls.append("inside")
+        finally:
+            decisions.fcntl, decisions.msvcrt = saved
+        self.assertEqual(calls, [(1, 1), "inside", (0, 1)])
+
     def test_a_fact_is_the_desk_s_unless_someone_else_is_named(self):
         self.assertEqual(self.add("a", "1", "s")["by"], "desk")
         self.assertEqual(self.add("b", "1", "s", by="operator")["by"], "operator")

@@ -46,11 +46,16 @@ def front(path):
     if not text.startswith("---\n") or "\n---" not in text[4:]:
         return {}, text
     head, body = text[4:].split("\n---", 1)
-    meta = {}
+    meta, current = {}, None
     for line in head.splitlines():
         key, sep, value = line.partition(":")
-        if sep and key.strip() and not key.startswith(" "):
-            meta[key.strip()] = value.strip().strip("'\"")
+        if sep and key.strip() and not key.startswith((" ", "\t")):
+            current, raw = key.strip(), value.strip()
+            meta[current] = raw.strip("'\"")
+            if raw[:1] in (">", "|"):
+                meta.setdefault("_block", []).append(current)        # a > or | block scalar, unquoted
+        elif current and line.strip():
+            meta.setdefault("_continued", []).append(current)        # an indented line carries on the key above
     return meta, body.lstrip("-\n")
 
 
@@ -67,8 +72,8 @@ def problems_of(folder):
     if meta.get("name") != name or not NAME.fullmatch(name):
         found.append("the frontmatter name must be the folder's name, lowercase letters, digits and hyphens (%r)" % meta.get("name"))
     description = meta.get("description", "")
-    if description[:1] in (">", "|"):
-        found.append("the description must be written on its one line, not as a > or | block")
+    if "description" in meta.get("_block", []) + meta.get("_continued", []):
+        found.append("the description must be written on one line, not as a > or | block or over several lines")
     elif not description or len(description) > 1024:
         found.append("the frontmatter needs a description of at most 1024 characters saying when to use the skill")
     if not body.strip():

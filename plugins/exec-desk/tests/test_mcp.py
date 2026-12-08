@@ -176,11 +176,10 @@ class DeskServer(unittest.TestCase):
     def test_a_desk_file_is_read_once_through_the_descriptor_that_was_checked(self):
         # the loaders get the checked descriptor, not the name, so swapping the file for a link afterwards reads nothing new
         import desk_mcp
-        with desk_mcp.own(os.path.join(self.dir, ".exec"), "inbox.jsonl") as path:
+        with desk_mcp.own(os.path.join(self.dir, ".exec"), "inbox.jsonl") as fh:
             os.rename(os.path.join(self.dir, ".exec", "inbox.jsonl"), os.path.join(self.dir, "moved.jsonl"))
             os.symlink(os.path.join(self.dir, "secret.txt"), os.path.join(self.dir, ".exec", "inbox.jsonl"))
-            with open(path, encoding="utf-8") as fh:
-                self.assertIn("Deploy v2", fh.read())
+            self.assertIn("Deploy v2", fh.read())
 
     def test_a_desk_name_that_is_not_a_folder_stops_the_search(self):
         parent = tempfile.mkdtemp()

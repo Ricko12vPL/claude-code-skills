@@ -8,7 +8,7 @@ decision, closing one and resolving an inbox item stay with the scripts and the 
 The project is the nearest directory with a `.exec/` at or above $CLAUDE_PROJECT_DIR (or the working directory).
 Messages are JSON-RPC 2.0, one per line (the MCP stdio transport).
 """
-import contextlib, datetime, errno, json, os, stat, sys
+import contextlib, datetime, errno, io, json, os, stat, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import decisions, inbox, memory  # noqa: E402
@@ -52,17 +52,17 @@ NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 @contextlib.contextmanager
 def own(desk, name):
-    """A path the loaders can open that reads one of the desk's own files, and nothing else.
+    """One of the desk's own files, open for reading, and nothing else.
 
     The file is opened once without following a link (a link committed in .exec/ could point at any file on the
     machine, and this server would read it out to whoever asks) and without blocking (a FIFO would hang the server),
-    then checked to be a regular file. The loaders read it through that descriptor, as /dev/fd/N, so the name cannot
-    be swapped for a link between the check and the read. A file that does not exist reads as empty."""
+    then checked to be a regular file. The loaders read that open file, never the name again, so the name cannot be
+    swapped for a link between the check and the read. A file that does not exist reads as empty."""
     path = os.path.join(desk, name)
     try:
         fd = os.open(path, os.O_RDONLY | NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
     except FileNotFoundError:
-        yield os.devnull
+        yield io.StringIO("")
         return
     except OSError as error:
         if error.errno in (errno.ELOOP, errno.EMLINK) or os.path.islink(path):
@@ -71,20 +71,23 @@ def own(desk, name):
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise Refused(".exec/%s is not a regular file. The desk reads only its own files." % name)
-        yield ("/dev/fd/%d" % fd) if os.path.isdir("/dev/fd") else path
-    finally:
+        handle = os.fdopen(fd, encoding="utf-8", errors="replace")
+    except BaseException:
         os.close(fd)
+        raise
+    with handle:
+        yield handle
 
 
 def read(desk, name, loader):
-    with own(desk, name) as path:
-        return loader(path)
+    with own(desk, name) as fh:
+        return loader(fh)
 
 
 def log_rows(desk):
     try:
-        with own(desk, "decisions.jsonl") as path:
-            events = decisions.load(path)
+        with own(desk, "decisions.jsonl") as fh:
+            events = decisions.load(fh)
     except (OSError, ValueError) as error:
         raise Refused("The decision log cannot be read: %s" % error)
     return events, decisions.state(events)
@@ -124,7 +127,7 @@ def briefs(desk, sizes=False):
 
 def desk_status(desk, args):
     try:
-        with own(desk, "profile.json") as path, open(path, encoding="utf-8") as fh:
+        with own(desk, "profile.json") as fh:
             human = json.load(fh).get("human") or {}
         profile = {"project_type": human.get("project_type"), "stage": human.get("stage"), "confirmed": bool(human.get("confirmed"))}
     except (OSError, ValueError, AttributeError):
