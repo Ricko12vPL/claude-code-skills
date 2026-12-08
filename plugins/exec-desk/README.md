@@ -29,7 +29,11 @@ Open source under the MIT licence. Python standard library only; no services, no
 
 ## Install into one project
 
-From the project's directory, in your shell:
+The short way, from the project's directory: one command installs the plugin for this project, profiles it, writes the desk's default settings to `.exec/`, installs `exd`, adds `~/.local/bin` to your PATH if needed, and opens the desk, which asks a few questions about the project on its first start.
+
+    curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/install.sh | sh
+
+The same by hand, from the project's directory, in your shell:
 
     claude plugin marketplace add Ricko12vPL/claude-code-skills
     claude plugin install exec-desk@ricko12vpl-skills --scope local
