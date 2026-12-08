@@ -88,6 +88,12 @@ What a run may not do is not left to the prompt. In a session that opens with a 
 
 To have the desk in the Claude app as well, turn the plugin on for your account: Customize, Plugins, Add marketplace, `Ricko12vPL/claude-code-skills`. Its skill and commands then load in chat, its agents in the app's tasks, and it reaches Claude Code and cloud sessions as a synced plugin. In a plain chat there are no agents, no hooks and no project files: the skill writes the memos itself and gives you the command to record the decision in the project.
 
+## The desk on its own loop
+
+`loop/deskloop` runs the same roles, guard and scripts on an agent loop written here in standard-library Python, without Claude Code: a Messages API client with retries, a tool registry with schemas, the guard called as a library, limits on steps, tokens, dollars and time, and roles as subagents with isolated context and a memo contract. Recorded conversations replay in CI without a network. [docs/LOOP.md](docs/LOOP.md) explains the design and what it leaves out.
+
+    python3 loop/deskloop review "Raise the price to 29 USD?" --roles ceo,cfo,coo --dollars 2
+
 ## The desk's state for any agent
 
 The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `desk_status` (profile, open decisions, reviews due, whether the log's hash chain holds, open inbox items, newest briefs, conflicts and stale facts in the memory), `inbox_list`, `memory_list`, `decisions_list` (open, closed, due or all), `decision_get` (one decision with each role's position and the board's verdict), `briefs_list` and `brief_read`. A session, a subagent or another MCP client can answer "what is waiting for me" without running the desk's scripts. Nothing it offers writes: recording and closing decisions and resolving the inbox stay with you, through the desk's commands and under the guard. To use it outside the plugin, run `python3 skills/exec-desk/scripts/desk_mcp.py` with `CLAUDE_PROJECT_DIR` set to the project.

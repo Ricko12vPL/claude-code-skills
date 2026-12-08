@@ -18,4 +18,7 @@ validate:
 evals:
 	claude plugin eval . --scaffold --allow-tools Bash Write Edit
 
-.PHONY: test difftest release-check agents validate evals
+cassettes:
+	python3 tools/record_cassettes.py
+
+.PHONY: test difftest release-check agents validate evals cassettes
