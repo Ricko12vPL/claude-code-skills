@@ -181,6 +181,24 @@ class DeskServer(unittest.TestCase):
             os.symlink(os.path.join(self.dir, "secret.txt"), os.path.join(self.dir, ".exec", "inbox.jsonl"))
             self.assertIn("Deploy v2", fh.read())
 
+    def test_briefs_are_listed_and_read_by_path_where_folders_cannot_be_opened(self):
+        import desk_mcp
+        with open(os.path.join(self.dir, ".exec", "briefs", "2026-12-08-morning-brief.md"), "w") as fh:
+            fh.write("Morning.")
+        os.symlink(os.path.join(self.dir, "secret.txt"), os.path.join(self.dir, ".exec", "briefs", "2099-01-01-morning-brief.md"))
+        saved = desk_mcp.DIR_FD
+        desk_mcp.DIR_FD = False   # as on Windows
+        try:
+            desk = os.path.join(self.dir, ".exec")
+            listed = desk_mcp.briefs(desk)
+            self.assertEqual(listed[0], "2026-12-08-morning-brief.md")
+            self.assertNotIn("2099-01-01-morning-brief.md", listed)
+            self.assertEqual(desk_mcp.brief_read(desk, {})["text"], "Morning.")
+            with self.assertRaises(desk_mcp.Refused):
+                desk_mcp.brief_read(desk, {"name": "2099-01-01-morning-brief.md"})
+        finally:
+            desk_mcp.DIR_FD = saved
+
     def test_a_desk_name_that_is_not_a_folder_stops_the_search(self):
         parent = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, parent, True)

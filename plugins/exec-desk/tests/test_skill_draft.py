@@ -92,6 +92,11 @@ class Check(unittest.TestCase):
                                              'description: ">Use when the staging API key is due for rotation."'))
         self.assertFalse(any("description" in p for p in self.check()[1]["problems"]))
 
+    def test_a_comment_after_the_description_is_not_a_continuation(self):
+        self.write("SKILL.md", SKILL.replace("description: Use when the staging API key is due for rotation or the operator asks to rotate it.",
+                                             "description: Use when the staging API key is due for rotation.\n# rotated every Friday"))
+        self.assertFalse(any("description" in p for p in self.check()[1]["problems"]))
+
     def test_allowed_tools_must_name_skill_exactly(self):
         self.write("evals/rotation-stays-a-draft/prompt.md", PROMPT.replace("[Read, Bash, Skill]", "[Read, Bash, NotSkill]"))
         self.assertTrue(any("Skill" in p for p in self.check()[1]["problems"]))
