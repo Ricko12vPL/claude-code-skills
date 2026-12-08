@@ -298,11 +298,14 @@ class Unattended(Project):
         self.mark()
         reads = ("mcp__Slack__slack_read_channel", "mcp__Stripe__stripe_api_read", "mcp__Sentry__search_issues", "mcp__Vercel__get_deployment",
                  "mcp__Vercel__list_deployments", "mcp__Notion__notion-fetch", "mcp__Gmail__search_threads", "mcp__Google_Drive__read_file_content",
-                 "mcp__claude_ai_Linear__list_issues", "mcp__Supabase__get_advisors", "mcp__Railway__get-logs", "mcp__Stripe__stripe_analytics")
+                 "mcp__claude_ai_Linear__list_issues", "mcp__Supabase__get_advisors", "mcp__Railway__get-logs", "mcp__Stripe__stripe_analytics",
+                 "mcp__Stripe__list_available_accounts_or_orgs", "mcp__x__search_customers_or_invoices")
         writes = ("mcp__Slack__slack_send_message", "mcp__Gmail__send_message", "mcp__Gmail__create_draft", "mcp__Stripe__stripe_api_write",
                   "mcp__Notion__notion-create-pages", "mcp__Supabase__execute_sql", "mcp__Vercel__get_or_create_drive", "mcp__Sentry__update_issue",
                   "mcp__Google_Calendar__create_event", "mcp__Railway__redeploy", "mcp__PayPal__send_invoice", "mcp__Gmail__trash_thread",
-                  "mcp__Unknown__frobnicate", "mcp__Slack__slack_schedule_message")
+                  "mcp__Unknown__frobnicate", "mcp__Slack__slack_schedule_message", "mcp__x__get_or_create_customer",
+                  "mcp__x__find_or_insert_row", "mcp__x__fetch_or_refresh_token", "mcp__x__list_items_or_create_one",
+                  "mcp__x__get_customer_or_charge", "mcp__x__list_jobs_or_run")   # charge and run also name things
         for tool in reads:
             self.assertIsNone(self.decide(tool=tool, tool_input={}), tool)
         for tool in writes:
@@ -312,6 +315,19 @@ class Unattended(Project):
         self.config(unattended_tools=["^mcp__Supabase__execute_sql$", "(", 7])
         self.assertIsNone(self.decide(tool="mcp__Supabase__execute_sql", tool_input={"query": "select 1"}))
         self.assertEqual(self.verdict(tool="mcp__Slack__slack_send_message", tool_input={}), "deny")
+
+    def test_a_routine_run_files_an_inbox_item_whose_text_names_the_configuration(self):
+        # in the first live trial (Clashpoint, 8.12) this item was refused: the text came through a heredoc, the
+        # command could not be taken apart, and every word of the text was read as a path
+        self.mark()
+        script = "python3 \"%s\" add --kind approval --title 'Allow the Stripe lookup' " % os.path.join(SCRIPTS, "inbox.py")
+        self.assertIsNone(self.decide(command=script + "--body 'Allow it under unattended_tools in .exec/config.json.'"))
+        heredoc = script + "--body \"$(cat <<'EOF'\nAllow it under unattended_tools in .exec/config.json.\nEOF\n)\""
+        reason = self.decide(command=heredoc)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("could not be taken apart", reason)
+        self.assertIn("plain quotes", reason)
+        self.assertEqual(self.verdict(command="echo x > .exec/config.json"), "deny")
+        self.assertNotIn("could not be taken apart", self.decide(command="echo x > .exec/config.json")["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_the_mark_survives_attempts_to_remove_it(self):
         self.mark()
