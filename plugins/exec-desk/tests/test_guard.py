@@ -553,9 +553,15 @@ class RoleConnectors(DeskCase):
                     "RESTART", "RECONFIGURE", "ADD JAR x.jar", "EXCHANGE PARTITION p", "FLASHBACK TABLE t TO BEFORE DROP",
                     "WRITETEXT t.c @p 'x'", "UPDATETEXT t.c @p 0 0 'x'", "IF 1=1 DELETE FROM t",
                     "WHILE 1=1 DELETE TOP (1) FROM t", "IF EXISTS (SELECT 1) DROP TABLE t", "WAITFOR DELAY '0:0:1'",
-                    "GO\nDELETE FROM t", "OPEN c", "FETCH NEXT FROM c", "CLOSE c", "RAISERROR('x', 16, 1)",
-                    "THROW 50000, 'x', 1", "GOTO done", "PRINT 'x'", "RETURN 1", "MOVE NEXT FROM c"):
+                    "GO\nDELETE FROM t", "PRINT 'x' DELETE FROM t", "OPEN c UPDATE t SET a = 1", "RAISERROR('x', 16, 1)",
+                    "THROW 50000, 'x', 1", "GOTO done", "RETURN 1; DROP TABLE t", "\ufeffDELETE FROM t"):
             self.assertEqual(self.call("mcp__x__get_rows", tool_input={"sql": sql}), "deny", sql)
+
+    def test_batch_and_cursor_words_count_only_before_a_statement(self):
+        # open, close, fetch, move, go, print and return start harmless T-SQL and ordinary sentences alike
+        for text in ("Open action items from standup", "Go-to-market review", "Print run costs", "Return policy",
+                     "Close rate by quarter", "OPEN c", "FETCH NEXT FROM c"):
+            self.assertIsNone(self.call("mcp__Notion__notion-query-meeting-notes", tool_input={"query": text}), text)
 
     def test_input_too_large_or_deep_to_walk_is_refused_quickly(self):
         import time
@@ -573,6 +579,27 @@ class RoleConnectors(DeskCase):
             self.assertEqual(self.call("mcp__x__get_rows", tool_input=shape), "deny")
             self.assertLess(time.monotonic() - start, 3)
 
+    def test_git_options_cannot_make_the_patterns_backtrack(self):
+        import time
+        start = time.monotonic()
+        self.assertEqual(self.call("Bash", tool_input={"command": "git " + "-c " * 200 + "x; rm -rf /tmp/v"}), "deny")
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_a_call_the_guard_cannot_judge_in_time_is_not_let_through(self):
+        import time
+        script = os.path.join(ROOT, "hooks", "guard.py")
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.dir, EXEC_DESK_GUARD_DEADLINE="1")
+        command = "cd a; " * 8000 + "mv " + "w " * 10000 + "; rm -rf /tmp/v"
+        for role, unattended, expected in (("exec-desk:cfo", "0", "deny"), (None, "1", "deny"), (None, "0", "ask")):
+            body = json.dumps({"tool_name": "Bash", "agent_type": role, "cwd": self.dir, "session_id": "s",
+                               "tool_input": {"command": command}})
+            start = time.monotonic()
+            out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True,
+                                 env=dict(env, EXEC_DESK_UNATTENDED=unattended))
+            self.assertLess(time.monotonic() - start, 5)
+            self.assertEqual(out.returncode, 0, out.stderr[-300:])
+            self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], expected, role)
+
     def test_the_hook_process_refuses_input_nested_past_what_json_can_load(self):
         script = os.path.join(ROOT, "hooks", "guard.py")
         env = dict(os.environ, CLAUDE_PROJECT_DIR=self.dir)
@@ -582,7 +609,7 @@ class RoleConnectors(DeskCase):
                 json.dumps(tool), json.dumps(role), json.dumps(self.dir), deep)
             out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True, env=env)
             self.assertEqual(out.returncode, 0, out.stderr[-300:])
-            self.assertIn(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], ("deny", "ask"), tool)
+            self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], "deny" if role else "ask", tool)
 
     def test_a_query_in_words_is_a_read(self):
         for tool, given in (("mcp__Notion__notion-query-sessions", {"query": "pricing review"}),

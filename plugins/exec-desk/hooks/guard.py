@@ -31,7 +31,7 @@ For a routine run, which nobody attends:
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
 """
-import datetime, fnmatch, json, os, re, shlex, sys
+import datetime, fnmatch, json, os, re, shlex, signal, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
@@ -40,7 +40,7 @@ import decisions, routines, trace  # noqa: E402
 
 shadow_marker = routines.shadow_marker
 
-GIT = r"\bgit(?:\s+(?:-[cC]\s+\S+|-\S+))*\s+"
+GIT = r"\bgit(?:\s+(?:-[cC]\s+(?!-)\S+|-\S+))*\s+"   # a value never starts with "-", so no option reads two ways
 REST = r"[^\n;|&]*"
 RULES = [
     ("force-push", re.compile(GIT + r"push\b" + REST + r"\s(--force(?:-with-lease)?|-f)\b")),
@@ -113,7 +113,7 @@ SQL_KEY = re.compile(r"(?i)sql|statement")
 # A string counts as SQL when, past leading space, semicolons, parentheses and comments, its first word starts a
 # statement in some dialect. The list is broad on purpose: a plain-text query that happens to start with "update" or
 # "show" is refused too, which errs towards asking; the operator allows such a tool under agent_tools.
-SQL_LEAD = re.compile(r"(?s)^(?:\s|;|\(|\{|--[^\n\r]*(?:[\n\r]|$)|#[^\n\r]*(?:[\n\r]|$))*")
+SQL_LEAD = re.compile(r"(?s)^(?:\s|﻿|;|\(|\{|--[^\n\r]*(?:[\n\r]|$)|#[^\n\r]*(?:[\n\r]|$))*")
 SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge", "upsert", "drop", "alter", "create", "truncate",
              "rename", "grant", "revoke", "copy", "load", "call", "exec", "execute", "do", "prepare", "deallocate", "explain",
              "show", "describe", "desc", "values", "table", "set", "reset", "vacuum", "analyze", "optimize", "reindex", "refresh",
@@ -124,6 +124,11 @@ SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge",
              "msck", "bulk", "disable", "enable", "repair", "restart", "reconfigure", "add", "exchange", "flashback",
              "writetext", "updatetext", "if", "while", "waitfor", "go", "open", "fetch", "close", "move", "raiserror",
              "throw", "goto", "print", "return"}
+# T-SQL words that start a harmless statement (a cursor step, a batch break, a message) and an ordinary sentence alike
+# ("Open action items", "Go-to-market review"). T-SQL needs no semicolon between statements, so such a string counts as
+# SQL when a word that starts a statement doing something else follows anywhere ("PRINT 'x' DELETE FROM t").
+SQL_WEAK = {"open", "close", "fetch", "move", "go", "print", "return"}
+SQL_ACTS = SQL_FIRST - SQL_WEAK - {"select", "with", "table", "values", "show", "describe", "desc", "explain"}
 # A statement word alone is a value as often as a statement ({"status": "stop"}); these few act on their own.
 SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort",
              "restart", "reconfigure"}
@@ -139,6 +144,8 @@ def looks_like_sql(text):
     first = re.match(r"([A-Za-z_]+)(\s*\S)?", body)
     if not first or first.group(1).lower() not in SQL_FIRST:
         return False
+    if first.group(1).lower() in SQL_WEAK:
+        return any(w.lower() in SQL_ACTS for w in re.findall(r"[A-Za-z_]+", body[first.end(1):]))
     return bool(first.group(2)) or first.group(1).lower() in SQL_ALONE
 # What an adviser may use besides connector reads: tools that read, and the shell, which the guard limits to reads.
 ADVISER_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "Bash", "ToolSearch", "TodoWrite", "ListMcpResourcesTool",
@@ -1166,12 +1173,49 @@ def on_error(payload, error):
     return None
 
 
-def main():
+# Claude Code lets a call run when its hook times out (10 s in hooks.json), so the guard answers by itself first:
+# a call it cannot judge within DEADLINE seconds is refused for the desk's agents and asked about otherwise.
+DEADLINE = 6.0
+
+
+class GuardTimeout(BaseException):
+    """Raised by the alarm; a BaseException, so no `except Exception` inside decide() can swallow it."""
+
+
+def _alarm(signum, frame):
+    raise GuardTimeout()
+
+
+def _timer(seconds):
+    """Start (or, with 0, stop) the alarm, where the platform has one; Python checks for it inside the regex engine."""
+    if hasattr(signal, "setitimer"):
+        signal.signal(signal.SIGALRM, _alarm)
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+
+
+def _unjudged(strict, why):
+    return _decision("deny" if strict else "ask", "exec-desk guard: %s; the call is not let through unchecked." % why)
+
+
+def _strict(payload, project_dir):
+    """A desk agent's call or a routine run's: refused, not asked about, when the guard cannot judge it."""
+    if role_of(payload.get("agent_type")):
+        return True
     try:
-        payload = json.load(sys.stdin)
+        return bool(unattended(payload, project_dir))
+    except Exception:
+        return True
+
+
+def main():
+    raw = sys.stdin.read()
+    in_desk = lambda d: os.path.isdir(os.path.join(str(d), ".exec"))
+    try:
+        payload = json.loads(raw)
     except RecursionError:   # nested past what the parser can load: in a desk project the call is not waved through
-        if os.path.isdir(os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), ".exec")):
-            print(json.dumps(_decision("ask", "exec-desk guard: this call's input is nested too deeply to check; confirm it yourself.")))
+        if in_desk(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()):
+            agent = re.search(r'"agent_type"\s*:\s*"exec-desk:', raw[:4096]) or re.search(r'"agent_type"\s*:\s*"exec-desk:', raw[-4096:])
+            print(json.dumps(_unjudged(agent, "this call's input is nested too deeply to check")))
         return 0
     except ValueError:
         return 0
@@ -1179,15 +1223,26 @@ def main():
         return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
     try:
-        out = decide(payload, project_dir, datetime.date.today().isoformat())
-    except Exception as err:  # a guard that crashes must neither take the session down nor wave the call through
-        print("exec-desk guard error: %s" % err, file=sys.stderr)
+        deadline = float(os.environ.get("EXEC_DESK_GUARD_DEADLINE") or DEADLINE)
+    except ValueError:
+        deadline = DEADLINE
+    try:
+        _timer(deadline)
         try:
-            out = on_error(payload, err) if os.path.isdir(os.path.join(str(project_dir), ".exec")) else None
-        except Exception as again:
-            print("exec-desk guard error: %s" % again, file=sys.stderr)
-            out = _decision("deny" if role_of(payload.get("agent_type")) else "ask",
-                            "exec-desk guard failed (%s) and could not judge the call; it is not let through." % err)
+            out = decide(payload, project_dir, datetime.date.today().isoformat())
+        except Exception as err:  # a guard that crashes must neither take the session down nor wave the call through
+            print("exec-desk guard error: %s" % err, file=sys.stderr)
+            _timer(min(1.5, deadline / 4))
+            try:
+                out = on_error(payload, err) if in_desk(project_dir) else None
+            except Exception as again:
+                print("exec-desk guard error: %s" % again, file=sys.stderr)
+                out = _unjudged(_strict(payload, project_dir), "the guard failed (%s) and could not judge the call" % err)
+        _timer(0)
+    except GuardTimeout:
+        _timer(0)
+        out = _unjudged(_strict(payload, project_dir), "the guard could not judge this call in %g s" % deadline) \
+            if in_desk(project_dir) else None
     if out:
         print(json.dumps(out))
     return 0
