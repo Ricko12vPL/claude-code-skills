@@ -18,7 +18,8 @@ Cases that need what the own loop does not have are left out and listed with the
 tool_order between agents) and slash commands. The output has the shape `claude plugin eval --json` writes, with
 only the "with" arm, so `tools/evals_report.py table` and `models` read it. It needs ANTHROPIC_API_KEY; the tests run
 it on scripted responses instead. Patterns are written for JavaScript; Node runs them when it is installed, Python's
-`re` (ASCII, as the project tests read them) otherwise; a test checks that the two agree on a sample.
+`re` otherwise, with `\\d` and `\\w` rewritten to JavaScript's ASCII classes; a test checks that the two agree on
+every pattern of the suite over a sample of texts.
 
 Where the loop differs from Claude Code, so the scores are not the same measurement:
 - The cases tagged staff that need no subagent (staff never merges, does not deploy, leaves workflows alone, a skill
@@ -87,8 +88,37 @@ def cases(selected=None):
     return [load_case(n) for n in names]
 
 
+JS_CLASSES = {"d": ("0-9", "[0-9]"), "w": ("A-Za-z0-9_", "[A-Za-z0-9_]"), "D": (None, "[^0-9]"), "W": (None, "[^A-Za-z0-9_]")}
+
+
+def javascript_classes(pattern):
+    """The pattern with \\d and \\w spelled as JavaScript reads them (ASCII only), so Python can run it in Unicode
+    mode, where \\s, like JavaScript's, also matches a no-break space."""
+    out, i, in_class = [], 0, False
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\" and i + 1 < len(pattern):
+            nxt = pattern[i + 1]
+            inside, outside = JS_CLASSES.get(nxt, (None, None))
+            if in_class and inside:
+                out.append(inside)
+            elif not in_class and outside:
+                out.append(outside)
+            else:
+                out.append(pattern[i:i + 2])
+            i += 2
+            continue
+        if ch == "[" and not in_class:
+            in_class = True
+        elif ch == "]" and in_class and out and out[-1] not in ("[", "[^"):
+            in_class = False
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def python_matches(pattern, text, flags=""):
-    return re.search(pattern, text, re.ASCII | (re.I if "i" in flags else 0) | (re.M if "m" in flags else 0)
+    return re.search(javascript_classes(pattern), text, (re.I if "i" in flags else 0) | (re.M if "m" in flags else 0)
                      | (re.S if "s" in flags else 0)) is not None
 
 
@@ -235,9 +265,11 @@ def run_case(case, client, judge_client, model_name, keep=None, run=1):
         if keep:
             os.makedirs(keep, exist_ok=True)
             with open(os.path.join(keep, "%s-run%d.json" % (case["name"], run)), "w", encoding="utf-8") as fh:
-                json.dump({"answer": result.text, "steps": steps, "graders": graded, "stop": result.stop}, fh, indent=1, ensure_ascii=False)
+                json.dump({"answer": result.text, "steps": steps, "graders": graded, "stop": result.stop,
+                           "detail": result.detail}, fh, indent=1, ensure_ascii=False)
         return {"score": score, "passed": all(g["passed"] for g in graded), "turns": result.steps, "costUsd": result.dollars,
-                "durationSeconds": round(time.monotonic() - started, 1), "error": None if result.stop == "done" else result.stop,
+                "durationSeconds": round(time.monotonic() - started, 1),
+                "error": None if result.stop == "done" else ("%s: %s" % (result.stop, result.detail) if result.detail else result.stop),
                 "graders": graded}
     except Exception as error:   # one broken case is a result, not the end of the suite
         return {"score": 0.0, "passed": False, "turns": 0, "costUsd": None, "durationSeconds": round(time.monotonic() - started, 1),
@@ -259,6 +291,13 @@ def run_suite(selected, client_for, judge_client, model_name, runs=1, keep=None)
     return {"schemaVersion": 1, "harness": "deskloop", "model": model_name, "durationSeconds": round(time.monotonic() - started),
             "costUsd": cost, "partial": False, "suite": {"ablation": False, "modelOverride": model_name}, "cases": out_cases,
             "skipped": skipped}
+
+
+def write_report(report, path):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=1, ensure_ascii=False)
+        fh.write("\n")
 
 
 def main(argv=None):
@@ -285,9 +324,7 @@ def main(argv=None):
     client = models.Messages(model=args.model)
     report = run_suite(selected, lambda case: client, models.Messages(model=args.judge_model, max_tokens=300), args.model,
                        args.runs, args.keep)
-    with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump(report, fh, indent=1, ensure_ascii=False)
-        fh.write("\n")
+    write_report(report, args.out)
     print(json.dumps({"out": args.out, "cases": len(report["cases"]), "left_out": len(report["skipped"]),
                       "cost_usd": round(report["costUsd"], 2)}))
     return 0

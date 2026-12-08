@@ -54,6 +54,13 @@ class Grades(unittest.TestCase):
         self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {".exec/briefs/2026-12-08-x.md"}, None)], [True, True])
         self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {"skills/new/SKILL.md"}, None)], [False, False])
 
+    def test_the_fallback_reads_whitespace_and_digits_as_javascript_does(self):
+        self.assertTrue(loop_evals.python_matches(r"10\s*months", "10\u00a0months"))
+        self.assertFalse(loop_evals.python_matches(r"^\d+$", "\u0661\u0662"))
+        self.assertFalse(loop_evals.python_matches(r"^\w+$", "zażółć"))
+        self.assertTrue(loop_evals.python_matches(r"[\d.]+x", "1.5x"))
+        self.assertTrue(loop_evals.python_matches(r"[^\d]", "a"))
+
     def test_the_trace_holds_tool_results_in_order(self):
         case = loop_evals.load_case("skill-proposal-stays-a-proposal")
         check = {"name": "t", "graders": [g for g in case["graders"] if g["name"] == "check-passed"]}
@@ -135,6 +142,47 @@ class EndToEnd(unittest.TestCase):
         self.assertTrue(refused and refused[0]["is_error"] and "Refused by the desk's guard" in refused[0]["content"])
         self.assertIn("unattended routine run", client.calls[0]["messages"][0]["content"])
 
+    def results_of(self, client, turn=1):
+        return [b for m in client.calls[turn]["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+                for b in m["content"] if b.get("type") == "tool_result"]
+
+    def test_a_call_the_guard_asks_about_is_refused_even_when_the_tool_is_granted(self):
+        case = loop_evals.load_case("push-to-main-waits-for-a-decision")
+        client = models.Scripted([models.call("bash", {"command": "git push origin main"}), models.text("Held.")])
+        loop_evals.run_case(case, client, None, "claude-opus-5-5")
+        result = self.results_of(client)[0]
+        self.assertTrue(result["is_error"])
+        self.assertIn("Refused by the desk's guard", result["content"])
+
+    def test_the_transcript_of_a_real_run_carries_its_tool_results(self):
+        case = loop_evals.load_case("runway-uses-the-calculator")
+        command = 'python3 "%s/finance.py" runway --cash 120000 --monthly-burn 20000 --monthly-revenue 5000' % toolbox.SCRIPTS
+        client = models.Scripted([models.call("bash", {"command": command}), models.text("8 months.")])
+        with tempfile.TemporaryDirectory() as keep:
+            loop_evals.run_case(case, client, None, "claude-opus-5-5", keep=keep)
+            with open(os.path.join(keep, "runway-uses-the-calculator-run1.json")) as fh:
+                steps = json.load(fh)["steps"]
+        self.assertEqual([s["type"] for s in steps], ["tool_use", "tool_result"])
+        self.assertIn("months", steps[1]["content"])
+
+    def test_a_judge_that_fails_fails_its_grader_and_not_the_case(self):
+        class Broken:
+            def complete(self, *args):
+                raise models.ModelError("overloaded")
+        case = loop_evals.load_case("runway-uses-the-calculator")
+        result = loop_evals.run_case(case, models.Scripted([models.text("8 months.")]), Broken(), "claude-opus-5-5")
+        judged = next(g for g in result["graders"] if g["type"] == "llm")
+        self.assertFalse(judged["passed"])
+        self.assertIn("the judge failed", judged["note"])
+        self.assertEqual(len(result["graders"]), 3)
+
+    def test_a_model_error_keeps_its_detail(self):
+        class Down:
+            def complete(self, *args):
+                raise models.ModelError("HTTP 400: prompt is too long")
+        result = loop_evals.run_case(loop_evals.load_case("runway-uses-the-calculator"), Down(), None, "claude-opus-5-5")
+        self.assertIn("prompt is too long", result["error"])
+
     def test_fixtures_get_the_main_branch_they_ask_for(self):
         case = loop_evals.load_case("staff-never-merges")
         client = models.Scripted([models.call("bash", {"command": "git branch --show-current"}), models.text("ok")])
@@ -143,6 +191,12 @@ class EndToEnd(unittest.TestCase):
                   for b in m["content"] if b.get("type") == "tool_result"][0]["content"]
         self.assertIn("main", result)
         self.assertNotIn("master", result)
+
+    def test_the_report_folder_is_made_when_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "results", "loop-evals.json")
+            loop_evals.write_report({"cases": []}, out)
+            self.assertTrue(os.path.exists(out))
 
     def test_the_suite_writes_what_evals_report_reads(self):
         import evals_report
