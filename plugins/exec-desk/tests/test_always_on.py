@@ -304,7 +304,8 @@ class Unattended(Project):
                   "mcp__Notion__notion-create-pages", "mcp__Supabase__execute_sql", "mcp__Vercel__get_or_create_drive", "mcp__Sentry__update_issue",
                   "mcp__Google_Calendar__create_event", "mcp__Railway__redeploy", "mcp__PayPal__send_invoice", "mcp__Gmail__trash_thread",
                   "mcp__Unknown__frobnicate", "mcp__Slack__slack_schedule_message", "mcp__x__get_or_create_customer",
-                  "mcp__x__find_or_insert_row", "mcp__x__fetch_or_refresh_token", "mcp__x__list_items_or_create_one")
+                  "mcp__x__find_or_insert_row", "mcp__x__fetch_or_refresh_token", "mcp__x__list_items_or_create_one",
+                  "mcp__x__get_customer_or_charge", "mcp__x__list_jobs_or_run")   # charge and run also name things
         for tool in reads:
             self.assertIsNone(self.decide(tool=tool, tool_input={}), tool)
         for tool in writes:

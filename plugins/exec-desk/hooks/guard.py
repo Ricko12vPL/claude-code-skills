@@ -548,8 +548,8 @@ def handed_code(words):
 
 
 # What a refusal adds when the command was read loosely, so a run can send the same call in a form that can be read.
-LOOSE_HINT = (" (the command could not be taken apart, for a substitution, a heredoc or a subshell, so every word in it "
-              "was read as a path; give a desk script its text in plain quotes)")
+LOOSE_HINT = (" (part of the command could not be taken apart, for a substitution, a heredoc or a subshell, so that "
+              "part was read whole, its text included; give a desk script its text in plain quotes)")
 
 
 def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=None):
