@@ -131,6 +131,34 @@ class DeskServer(unittest.TestCase):
             self.assertTrue(result["isError"], name)
             self.assertNotIn("not the desk", result["content"][0]["text"])
 
+    def test_a_linked_briefs_folder_or_desk_file_is_refused(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, outside, True)
+        with open(os.path.join(outside, "2099-01-01-notes.md"), "w") as fh:
+            fh.write("TOP SECRET\n")
+        briefs = os.path.join(self.dir, ".exec", "briefs")
+        __import__("shutil").rmtree(briefs)
+        os.symlink(outside, briefs)
+        self.assertEqual(self.data(self.server.call("briefs_list")), [])
+        self.assertTrue(self.server.call("brief_read", name="2099-01-01-notes.md")["isError"])
+        with open(os.path.join(outside, "inbox.jsonl"), "w") as fh:
+            fh.write('{"type": "item", "id": "I-0001", "date": "2026-12-01", "kind": "note", "title": "TOP SECRET", "status": "open"}\n')
+        inbox = os.path.join(self.dir, ".exec", "inbox.jsonl")
+        os.remove(inbox)
+        os.symlink(os.path.join(outside, "inbox.jsonl"), inbox)
+        result = self.server.call("inbox_list")
+        self.assertTrue(result["isError"])
+        self.assertNotIn("TOP SECRET", result["content"][0]["text"])
+
+    def test_a_linked_desk_folder_is_refused(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, outside, True)
+        os.rename(os.path.join(self.dir, ".exec"), os.path.join(outside, ".exec"))
+        os.symlink(os.path.join(outside, ".exec"), os.path.join(self.dir, ".exec"))
+        result = self.server.call("desk_status")
+        self.assertTrue(result["isError"])
+        self.assertIn("link", result["content"][0]["text"])
+
     def test_a_broken_memory_line_does_not_take_the_status_down(self):
         with open(os.path.join(self.dir, ".exec", "memory.jsonl"), "a") as fh:
             fh.write('{"type": "fact", "key": "k"}\n{"type": "settle", "key": "price.list"}\n{"type": "fact", "key": "x", "id": "M-9", "value": ["a"], "review": "2027-01-01"}\n')
@@ -170,7 +198,7 @@ class Unattended(unittest.TestCase):
         for name in ("set_status", "update_status", "toggle_status", "close_status", "archive_status", "clear_status",
                      "acknowledge_status", "transition_status", "revoke_status", "override_status", "bump_status"):
             self.assertFalse(guard.connector_reads("mcp__x__" + name), name)
-        self.assertFalse(guard.connector_reads("mcp__exec-desk__desk_status"), "a project's own server may not borrow the name")
+        self.assertFalse(guard.connector_reads("mcp__exec-desk__desk_status"), "only the plugin's server name is recognised")
         self.assertFalse(guard.connector_reads("mcp__plugin_exec-desk_exec-desk__memory_settle"), "only the server's own tools")
         self.assertEqual(set(guard.DESK_MCP_TOOLS), set(desk_mcp.TOOLS))
 
