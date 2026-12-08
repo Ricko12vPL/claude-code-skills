@@ -557,7 +557,8 @@ class RoleConnectors(DeskCase):
                     "THROW 50000, 'x', 1", "GOTO done", "RETURN 1; DROP TABLE t", "\ufeffDELETE FROM t",
                     "PRINT 'x' SELECT * INTO t2 FROM t", "GO\nSELECT * INTO t2 FROM t", "PRINT 'x' SELECT dbo.f()",
                     "OPEN c\nWITH a AS (SELECT 1) SELECT * INTO t9 FROM a", "GO\npurge_old_rows 30",
-                    "go\r\nsp_configure 'x', 1", "GO 2\npurge_old_rows 30"):
+                    "go\r\nsp_configure 'x', 1", "GO 2\npurge_old_rows 30", "GO -- c\npurge_old_rows 30",
+                    "PRINT 1\nGO -- c\npurge_old_rows 30"):
             self.assertEqual(self.call("mcp__x__get_rows", tool_input={"sql": sql}), "deny", sql)
 
     def test_batch_and_cursor_words_count_only_before_a_statement(self):
@@ -639,6 +640,50 @@ class RoleConnectors(DeskCase):
         start = time.monotonic()
         self.assertEqual(guard.load_config(self.dir), ({}, False))
         self.assertTrue(routines.read_marker(self.dir, "s").get("damaged"))
+        self.assertLess(time.monotonic() - start, 2)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero") and hasattr(os, "mkfifo"), "needs /dev/zero and named pipes")
+    def test_files_the_trace_touches_cannot_stall_or_redirect_it(self):
+        import time
+        os.makedirs(os.path.join(self.dir, ".exec", ".runs"), exist_ok=True)
+        with open(os.path.join(self.dir, ".exec", ".runs", "s1.json"), "w") as fh:
+            json.dump({"routine": "weekly", "started": "2026-12-08T00:00:00Z"}, fh)
+        body = json.dumps({"tool_name": "Bash", "cwd": self.dir, "session_id": "s1",
+                           "tool_input": {"command": "git push --force origin main"}})
+        ignore = os.path.join(self.dir, ".exec", ".gitignore")
+        if os.path.lexists(ignore):
+            os.remove(ignore)
+        os.symlink("/dev/zero", ignore)
+        start = time.monotonic()
+        self.assertEqual(self.run_hook(body), "deny")
+        self.assertLess(time.monotonic() - start, 3)
+        os.remove(ignore)
+        with open(ignore, "wb") as fh:
+            fh.write(b"\xff\xfe not utf-8\n")
+        self.assertEqual(self.run_hook(body), "deny")
+        outside = os.path.join(self.dir, "outside.jsonl")
+        open(outside, "w").close()
+        log = os.path.join(self.dir, ".exec", "trace.jsonl")
+        if os.path.lexists(log):
+            os.remove(log)
+        os.symlink(outside, log)
+        self.assertEqual(self.run_hook(body), "deny")
+        self.assertEqual(os.path.getsize(outside), 0)
+        os.remove(log)
+        os.mkfifo(log)
+        start = time.monotonic()
+        self.assertEqual(self.run_hook(body), "deny")
+        self.assertLess(time.monotonic() - start, 3)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero"), "needs /dev/zero")
+    def test_a_decision_log_that_never_ends_is_broken_not_read(self):
+        log = os.path.join(self.dir, ".exec", "decisions.jsonl")
+        if os.path.lexists(log):
+            os.remove(log)
+        os.symlink("/dev/zero", log)
+        import time
+        start = time.monotonic()
+        self.assertEqual(guard.read_log(self.dir), ([], False))
         self.assertLess(time.monotonic() - start, 2)
 
     def test_the_hook_process_refuses_input_nested_past_what_json_can_load(self):

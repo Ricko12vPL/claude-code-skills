@@ -178,27 +178,7 @@ def shadow_marker(project_dir, session):
     return os.path.join(tempfile.gettempdir(), "exec-desk-run-%s-%s.json" % (key, session or "unknown"))
 
 
-def read_small(path, limit=1 << 20):
-    """A small regular file's text. Refuses a pipe, a device or a folder (opened without blocking, so a pipe cannot
-    hang the caller) and anything over `limit` bytes, since `.exec/` travels with the repository and a link in it
-    could point at /dev/zero; a read done in C would hold up the guard's deadline until it ended."""
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
-    try:
-        import stat
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError("not a regular file: %s" % path)
-        chunks, size = [], 0
-        while size <= limit:
-            chunk = os.read(fd, limit + 1 - size)
-            if not chunk:
-                break
-            chunks.append(chunk)
-            size += len(chunk)
-        if size > limit:
-            raise ValueError("over %d bytes: %s" % (limit, path))
-        return b"".join(chunks).decode("utf-8")
-    finally:
-        os.close(fd)
+read_small = trace.read_small   # the guard and the routine markers share one bounded reader
 
 
 def marker_paths(project_dir, session):

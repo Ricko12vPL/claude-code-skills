@@ -31,7 +31,7 @@ For a routine run, which nobody attends:
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
 """
-import datetime, fnmatch, json, math, os, re, shlex, signal, sys
+import datetime, fnmatch, io, json, math, os, re, shlex, signal, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
@@ -130,7 +130,7 @@ SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge",
 SQL_WEAK = {"open", "close", "fetch", "move", "go", "print", "return"}
 SQL_ACTS = SQL_FIRST - SQL_WEAK - {"with", "table", "values", "show", "describe", "desc", "explain"}
 # A GO line ends a batch, and the next batch may call a procedure by its bare name ("GO\npurge_old_rows 30").
-SQL_BATCH = re.compile(r"(?im)^[ \t]*go(?:[ \t]+\d+)?[ \t]*\r?\n\s*\S")
+SQL_BATCH = re.compile(r"(?im)^[ \t]*go(?:[ \t]+\d+)?[ \t]*(?:--[^\r\n]*)?\r?\n\s*\S")
 # A statement word alone is a value as often as a statement ({"status": "stop"}); these few act on their own.
 SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort",
              "restart", "reconfigure"}
@@ -641,7 +641,8 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
 def read_log(project_dir):
     """Rows of the decision log and whether its hash chain verified. A broken log covers nothing."""
     try:
-        events = decisions.load(os.path.join(project_dir, ".exec", "decisions.jsonl"))
+        path = os.path.join(project_dir, ".exec", "decisions.jsonl")   # read bounded: a link could name /dev/zero
+        events = decisions.load(io.StringIO(trace.read_small(path, 32 << 20))) if os.path.lexists(path) else []
         if decisions.verify(events) is None:
             return decisions.state(events), True
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -689,8 +690,7 @@ def worktree_branch(base, project_dir):
     try:
         if os.path.islink(pointer) or not os.path.isfile(pointer):
             return None
-        with open(pointer, encoding="utf-8") as fh:
-            first = fh.readline().strip()
+        first = (trace.read_small(pointer, 4096).splitlines() or [""])[0].strip()
         gitdir = resolve(first[len("gitdir:"):].strip(), root) if first.startswith("gitdir:") else ""
         if os.path.basename(os.path.dirname(gitdir)) != "worktrees":
             return None
@@ -942,8 +942,8 @@ def _decision(kind, reason):
 def _trace(project_dir, payload, data):
     try:
         trace.append(os.path.join(project_dir, ".exec", "trace.jsonl"), "guard", session=payload.get("session_id"), data=data)
-    except OSError:
-        pass   # the trace is a diagnostic; failing to write it must not change the decision
+    except Exception:
+        pass   # the trace is a diagnostic; failing to write it, for any reason, must not change the decision
 
 
 def unattended(payload, project_dir, env=None):
