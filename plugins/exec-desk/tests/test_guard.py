@@ -519,6 +519,14 @@ class RoleConnectors(DeskCase):
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity", "SELECT purge_inactive_users()",
                     "  -- note\n  select 1", "/* x */ WITH x AS (DELETE FROM users RETURNING *) SELECT * FROM x"):
             self.assertEqual(self.call("mcp__warehouse__query", tool_input={"sql": sql}), "deny", sql)
+        for sql in ("DO $$ BEGIN DELETE FROM t; END $$", "CALL purge()", "CALL purge('x')", "SET search_path = evil",
+                    "DELETE t FROM t JOIN u ON t.id = u.id", "INSERT t VALUES (1)", "INSERT IGNORE INTO t VALUES (1)",
+                    "REPLACE t VALUES (1)", "UPDATE t1, t2 SET a = 1", "UPDATE ONLY t SET a = 1", 'UPDATE "my t" SET a = 1',
+                    "MERGE t USING u ON 1 = 1", "; DELETE FROM t", "-- c\rDELETE FROM t", "# c\nDELETE FROM t",
+                    "/*!50000 DELETE FROM t */", "KILL 12", "LOAD DATA INFILE 'x' INTO TABLE t", "RENAME TABLE a TO b",
+                    "LOCK TABLES t WRITE", "REFRESH MATERIALIZED VIEW v", "NOTIFY ch", "COMMENT ON TABLE t IS 'x'",
+                    "PREPARE p AS DELETE FROM t", "START TRANSACTION", "(DELETE FROM t)"):
+            self.assertEqual(self.call("mcp__mysql__mysql_query", tool_input={"sql": sql}), "deny", sql)
         for shape in ({"q": "DELETE FROM t"}, {"sql": ["DELETE FROM t"]}, {"statements": [{"text": "UPDATE t SET a = 1"}]}):
             self.assertEqual(self.call("mcp__Cloudflare__d1_database_query", tool_input=shape), "deny", shape)
         self.assertIsNone(self.call("mcp__warehouse__query", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__query$"]},
@@ -543,6 +551,7 @@ class RoleConnectors(DeskCase):
         for tool in ("mcp__x__fetch_and_trigger", "mcp__x__get_then_dispatch", "mcp__x__list_and_kick", "mcp__x__find_and_ban",
                      "mcp__x__search_and_email", "mcp__x__read_and_ack"):
             self.assertEqual(self.call(tool), "deny", tool)
+        self.assertIsNone(self.call("mcp__Slack__slack_search_public_and_private", tool_input={"query": "pricing"}))
 
     def test_a_read_word_beside_a_write_word_is_not_a_read(self):
         for tool in ("mcp__x__search_and_void_invoices", "mcp__x__fetch_and_archive", "mcp__x__read_and_close_ticket",

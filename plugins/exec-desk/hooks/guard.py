@@ -108,10 +108,25 @@ NOUN_VERBS = {"commit", "charge", "call", "record", "run", "link", "request", "l
 # a function with side effects), so a connector given SQL never counts as a read; the operator allows such a tool by
 # name under agent_tools or unattended_tools.
 STATEMENT_WORDS = {"query", "sql", "statement", "statements"}
-SQL = re.compile(r"(?is)^\s*(?:(?:--[^\n]*\n|/\*.*?\*/)\s*)*"
-                 r"(select|with|insert\s+into|update\s+\S+\s+set|delete\s+from|drop|alter|create|truncate|grant|revoke"
-                 r"|merge\s+into|copy|call\s+[\w.]+\s*\(|exec|execute|explain|show\s+\w|vacuum|analyze|pragma|begin|commit"
-                 r"|rollback|do\s+\$|replace\s+into|upsert|values\s*\(|table\s+\w|set\s+\w+\s*(=|to)\b)\b")
+# A string counts as SQL when, past leading space, semicolons, parentheses and comments, its first word starts a
+# statement in some dialect. The list is broad on purpose: a plain-text query that happens to start with "update" or
+# "show" is refused too, which errs towards asking; the operator allows such a tool under agent_tools.
+SQL_LEAD = re.compile(r"(?s)^(?:\s|;|\(|--[^\n\r]*(?:[\n\r]|$)|#[^\n\r]*(?:[\n\r]|$)|/\*(?!!).*?\*/)*")
+SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge", "upsert", "drop", "alter", "create", "truncate",
+             "rename", "grant", "revoke", "copy", "load", "call", "exec", "execute", "do", "prepare", "deallocate", "explain",
+             "show", "describe", "desc", "values", "table", "set", "reset", "vacuum", "analyze", "optimize", "reindex", "refresh",
+             "cluster", "lock", "unlock", "notify", "listen", "comment", "kill", "flush", "shutdown", "begin", "start", "commit",
+             "rollback", "savepoint", "release", "pragma", "attach", "detach", "put", "remove", "undrop", "system", "export",
+             "import", "use", "checkpoint", "discard", "handler", "install", "uninstall", "purge", "backup", "restore",
+             "unload"}
+
+
+def looks_like_sql(text):
+    body = text[SQL_LEAD.match(text).end():]
+    if body.startswith("/*!"):   # MySQL runs what is inside such a comment
+        return True
+    first = re.match(r"[A-Za-z_]+", body)
+    return bool(first) and first.group(0).lower() in SQL_FIRST
 # What an adviser may use besides connector reads: tools that read, and the shell, which the guard limits to reads.
 ADVISER_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "Bash", "ToolSearch", "TodoWrite", "ListMcpResourcesTool",
                  "ReadMcpResourceTool", "NotebookRead", "TaskOutput", "BashOutput"}
@@ -971,7 +986,7 @@ def given_sql(words, tool_input):
     """Does the input hand this tool a SQL statement? Any string that reads as one, for a tool named for running
     statements; a string under a sql or statement key, for any other tool."""
     named = any(w in STATEMENT_WORDS for w in words)
-    return any(SQL.match(text) for key, text in strings(tool_input)
+    return any(looks_like_sql(text) for key, text in strings(tool_input)
                if named or re.search(r"(?i)sql|statement", key))
 
 
@@ -989,7 +1004,11 @@ def connector_reads(tool, allowed=(), tool_input=None):
             continue
     words = name_words(tool.split("__")[-1])
     reads = [i for i, w in enumerate(words) if w in READ_WORDS]
-    if not reads or "and" in words or "then" in words:   # no read, or two actions in one name (fetch_and_archive)
+    if not reads:
+        return False
+    # A read followed by and/then is a read and something else (fetch_and_archive, get_then_dispatch);
+    # search_public_and_private joins two things the search covers, and is a read.
+    if any(w in ("and", "then") and i > 0 and words[i - 1] in READ_WORDS for i, w in enumerate(words)):
         return False
     if any(w in WRITE_WORDS and (w not in NOUN_VERBS or i < reads[0]) for i, w in enumerate(words)):
         return False
