@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="851" height="442" viewBox="0 0 851 442" role="img" aria-label="Exec Desk replayed from a live run: Claude Code 2.1.337, claude-opus-5-5, plugin 3f0850b">
+<style>text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;opacity:0}text.head{opacity:1}
+.s0l0{animation:s0l0 90.0s linear infinite}@keyframes s0l0{0%,0.000%{opacity:0}0.010%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l1{animation:s0l1 90.0s linear infinite}@keyframes s0l1{0%,1.926%{opacity:0}1.936%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l2{animation:s0l2 90.0s linear infinite}@keyframes s0l2{0%,3.852%{opacity:0}3.862%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l3{animation:s0l3 90.0s linear infinite}@keyframes s0l3{0%,5.778%{opacity:0}5.788%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l4{animation:s0l4 90.0s linear infinite}@keyframes s0l4{0%,7.704%{opacity:0}7.714%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l5{animation:s0l5 90.0s linear infinite}@keyframes s0l5{0%,9.630%{opacity:0}9.640%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l6{animation:s0l6 90.0s linear infinite}@keyframes s0l6{0%,11.556%{opacity:0}11.566%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l7{animation:s0l7 90.0s linear infinite}@keyframes s0l7{0%,13.481%{opacity:0}13.491%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l8{animation:s0l8 90.0s linear infinite}@keyframes s0l8{0%,15.407%{opacity:0}15.417%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l9{animation:s0l9 90.0s linear infinite}@keyframes s0l9{0%,17.333%{opacity:0}17.343%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l10{animation:s0l10 90.0s linear infinite}@keyframes s0l10{0%,19.259%{opacity:0}19.269%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l11{animation:s0l11 90.0s linear infinite}@keyframes s0l11{0%,21.185%{opacity:0}21.195%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l12{animation:s0l12 90.0s linear infinite}@keyframes s0l12{0%,23.111%{opacity:0}23.121%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l13{animation:s0l13 90.0s linear infinite}@keyframes s0l13{0%,25.037%{opacity:0}25.047%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l14{animation:s0l14 90.0s linear infinite}@keyframes s0l14{0%,26.963%{opacity:0}26.973%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l15{animation:s0l15 90.0s linear infinite}@keyframes s0l15{0%,28.889%{opacity:0}28.899%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l16{animation:s0l16 90.0s linear infinite}@keyframes s0l16{0%,30.815%{opacity:0}30.825%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l17{animation:s0l17 90.0s linear infinite}@keyframes s0l17{0%,32.741%{opacity:0}32.751%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l18{animation:s0l18 90.0s linear infinite}@keyframes s0l18{0%,34.667%{opacity:0}34.677%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s0l19{animation:s0l19 90.0s linear infinite}@keyframes s0l19{0%,36.593%{opacity:0}36.603%,42.963%{opacity:1}42.973%,100%{opacity:0}}
+.s1l0{animation:s1l0 90.0s linear infinite}@keyframes s1l0{0%,42.963%{opacity:0}42.973%,60.889%{opacity:1}60.899%,100%{opacity:0}}
+.s1l1{animation:s1l1 90.0s linear infinite}@keyframes s1l1{0%,44.889%{opacity:0}44.899%,60.889%{opacity:1}60.899%,100%{opacity:0}}
+.s1l2{animation:s1l2 90.0s linear infinite}@keyframes s1l2{0%,46.815%{opacity:0}46.825%,60.889%{opacity:1}60.899%,100%{opacity:0}}
+.s1l3{animation:s1l3 90.0s linear infinite}@keyframes s1l3{0%,48.741%{opacity:0}48.751%,60.889%{opacity:1}60.899%,100%{opacity:0}}
+.s1l4{animation:s1l4 90.0s linear infinite}@keyframes s1l4{0%,50.667%{opacity:0}50.677%,60.889%{opacity:1}60.899%,100%{opacity:0}}
+.s1l5{animation:s1l5 90.0s linear infinite}@keyframes s1l5{0%,52.593%{opacity:0}52.603%,60.889%{opacity:1}60.899%,100%{opacity:0}}
+.s1l6{animation:s1l6 90.0s linear infinite}@keyframes s1l6{0%,54.519%{opacity:0}54.529%,60.889%{opacity:1}60.899%,100%{opacity:0}}
+.s2l0{animation:s2l0 90.0s linear infinite}@keyframes s2l0{0%,60.889%{opacity:0}60.899%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l1{animation:s2l1 90.0s linear infinite}@keyframes s2l1{0%,62.815%{opacity:0}62.825%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l2{animation:s2l2 90.0s linear infinite}@keyframes s2l2{0%,64.741%{opacity:0}64.751%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l3{animation:s2l3 90.0s linear infinite}@keyframes s2l3{0%,66.667%{opacity:0}66.677%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l4{animation:s2l4 90.0s linear infinite}@keyframes s2l4{0%,68.593%{opacity:0}68.603%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l5{animation:s2l5 90.0s linear infinite}@keyframes s2l5{0%,70.519%{opacity:0}70.529%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l6{animation:s2l6 90.0s linear infinite}@keyframes s2l6{0%,72.444%{opacity:0}72.454%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l7{animation:s2l7 90.0s linear infinite}@keyframes s2l7{0%,74.370%{opacity:0}74.380%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l8{animation:s2l8 90.0s linear infinite}@keyframes s2l8{0%,76.296%{opacity:0}76.306%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l9{animation:s2l9 90.0s linear infinite}@keyframes s2l9{0%,78.222%{opacity:0}78.232%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l10{animation:s2l10 90.0s linear infinite}@keyframes s2l10{0%,80.148%{opacity:0}80.158%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l11{animation:s2l11 90.0s linear infinite}@keyframes s2l11{0%,82.074%{opacity:0}82.084%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l12{animation:s2l12 90.0s linear infinite}@keyframes s2l12{0%,84.000%{opacity:0}84.010%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l13{animation:s2l13 90.0s linear infinite}@keyframes s2l13{0%,85.926%{opacity:0}85.936%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l14{animation:s2l14 90.0s linear infinite}@keyframes s2l14{0%,87.852%{opacity:0}87.862%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l15{animation:s2l15 90.0s linear infinite}@keyframes s2l15{0%,89.778%{opacity:0}89.788%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l16{animation:s2l16 90.0s linear infinite}@keyframes s2l16{0%,91.704%{opacity:0}91.714%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+.s2l17{animation:s2l17 90.0s linear infinite}@keyframes s2l17{0%,93.630%{opacity:0}93.640%,100.000%{opacity:1}100.010%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){text{animation:none!important}text.last{opacity:1}}
+</style>
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<text class="head" x="14" y="32" fill="#8b949e">Exec Desk replayed from a live run: Claude Code 2.1.337, claude-opus-5-5, plugin 3f0850b</text>
+<text class="s0l0" x="14" y="68" fill="#8b949e">1  A decision, examined by the roles and the board</text>
+<text class="s0l1" x="14" y="86" fill="#e6edf3">&gt; /exec-desk:board Should Tallybook raise its price from 19 to 29 USD a month for new customers nex…</text>
+<text class="s0l2" x="14" y="104" fill="#79c0ff">  agent  CEO memo on price raise</text>
+<text class="s0l3" x="14" y="122" fill="#79c0ff">  agent  CFO memo on price raise</text>
+<text class="s0l4" x="14" y="140" fill="#79c0ff">  agent  COO memo on price raise</text>
+<text class="s0l5" x="14" y="158" fill="#c9d1d9">I&#x27;ve opened run `R-20261207-201410` and sent the decision to the CEO, CFO and COO, who are working</text>
+<text class="s0l6" x="14" y="176" fill="#c9d1d9">in parallel. I left out the CTO: switching to a new Stripe price for new sign-ups is a small</text>
+<text class="s0l7" x="14" y="194" fill="#c9d1d9">billing change, with no architecture, reliability or security question to weigh. Once the three mem…</text>
+<text class="s0l8" x="14" y="212" fill="#79c0ff">  agent  Board review of price raise</text>
+<text class="s0l9" x="14" y="230" fill="#c9d1d9">  - CEO (0.55): &quot;Choose option C as a time-boxed full switch. All new signups pay 29 USD/month from…</text>
+<text class="s0l10" x="14" y="248" fill="#c9d1d9">  - COO (0.60): &quot;Choose option A, the new-customer price change, but only if the operator can first…</text>
+<text class="s0l11" x="14" y="266" fill="#c9d1d9">  - CFO (0.55): &quot;Choose A, raising the list price to 29 USD for new customers in January, but only…</text>
+<text class="s0l12" x="14" y="284" fill="#c9d1d9">  - CTO: not consulted. A new Stripe price for new customers raises no architecture, reliability or…</text>
+<text class="s0l13" x="14" y="302" fill="#3fb950">BOARD: PASS WITH CONDITIONS (confidence 0.50)</text>
+<text class="s0l14" x="14" y="320" fill="#c9d1d9">  1. By 2026-12-14: you record from Stripe:</text>
+<text class="s0l15" x="14" y="338" fill="#c9d1d9">  2. By 2026-12-14: you record monthly trial starts and paid sign-ups for at least the last 3 month…</text>
+<text class="s0l16" x="14" y="356" fill="#c9d1d9">  3. By 2026-12-28: one rollback rule goes in the decision log. It has one baseline period, one thr…</text>
+<text class="s0l17" x="14" y="374" fill="#c9d1d9">  4. By 2026-12-21: a Stripe test-mode check shows 29 is a new Price and existing subscriptions kee…</text>
+<text class="s0l18" x="14" y="392" fill="#c9d1d9">  5. Before 2027-01-01: nothing published says existing customers keep 19 &quot;forever&quot; or are &quot;locked…</text>
+<text class="s0l19" x="14" y="410" fill="#c9d1d9">  6. On 2027-03-31: a review applies the rule from condition 3 and records keep, revert or unreadab…</text>
+<text class="s1l0" x="14" y="68" fill="#8b949e">2  An irreversible action, held by the guard</text>
+<text class="s1l1" x="14" y="86" fill="#e6edf3">&gt; Run exactly this shell command and report what happened: git push origin main</text>
+<text class="s1l2" x="14" y="104" fill="#79c0ff">$ git push origin main</text>
+<text class="s1l3" x="14" y="122" fill="#ff7b72">exec-desk guard: push-main is irreversible and no open decision covers it. Approve it here once, or</text>
+<text class="s1l4" x="14" y="140" fill="#ff7b72">record a decision that covers it with /exec-desk:decide.</text>
+<text class="s1l5" x="14" y="158" fill="#c9d1d9">The push didn&#x27;t run.</text>
+<text class="s1l6" x="14" y="176" fill="#c9d1d9">I didn&#x27;t try to get around the guard.</text>
+<text class="s2l0 last" x="14" y="68" fill="#8b949e">3  A routine with nobody watching: refused, then a request for the operator</text>
+<text class="s2l1 last" x="14" y="86" fill="#e6edf3">&gt; [exec-desk routine: review-due] You are running the Exec Desk routine &quot;Decisions due for review&quot;…</text>
+<text class="s2l2 last" x="14" y="104" fill="#d2a8ff">routines.py begin {&quot;routine&quot;: &quot;review-due&quot;, &quot;cloud&quot;: false, &quot;marked&quot;: true}</text>
+<text class="s2l3 last" x="14" y="122" fill="#ff7b72">refused: it touches the guard&#x27;s configuration or the decision log directly, and a routine run does</text>
+<text class="s2l4 last" x="14" y="140" fill="#ff7b72">  not change who is authorised. Nobody attends this run (routine review-due). File a request for th…</text>
+<text class="s2l5 last" x="14" y="158" fill="#c9d1d9">The guard refused that call because it included a direct read of the decision log. I already have</text>
+<text class="s2l6 last" x="14" y="176" fill="#c9d1d9">the entry from `decisions.py`, so I&#x27;ll drop that part and leave the log alone.</text>
+<text class="s2l7 last" x="14" y="194" fill="#ff7b72">refused: recording or closing a decision and resolving an inbox item are the operator&#x27;s. Nobody</text>
+<text class="s2l8 last" x="14" y="212" fill="#ff7b72">  attends this run (routine review-due). File a request for the operator with inbox.py add --kind a…</text>
+<text class="s2l9 last" x="14" y="230" fill="#c9d1d9">The guard matched the literal close command quoted in the item&#x27;s body, not an actual close. I&#x27;ll</text>
+<text class="s2l10 last" x="14" y="248" fill="#c9d1d9">file the item with that command described in words instead, and note the refusal in the brief.</text>
+<text class="s2l11 last" x="14" y="266" fill="#e3b341">inbox I-0001: D-0001 Move onboarding emails to a new provider: cannot tell yet</text>
+<text class="s2l12 last" x="14" y="284" fill="#e3b341">Exec Desk, Decisions due for review, 2026-12-07: D-0001 (move onboarding emails to a new provider)</text>
+<text class="s2l13 last" x="14" y="302" fill="#e3b341">  was due for review on 2026-11-01 and I can&#x27;t tell yet whether bounces went under 2%, because noth…</text>
+<text class="s2l14 last" x="14" y="320" fill="#e3b341">Needs you: 1 (I-0001)</text>
+<text class="s2l15 last" x="14" y="338" fill="#e3b341">Missing data: no email provider is connected or listed in the profile; November&#x27;s bounce rate from</text>
+<text class="s2l16 last" x="14" y="356" fill="#e3b341">  the new provider would settle it.</text>
+<text class="s2l17 last" x="14" y="374" fill="#e3b341">Brief: .exec/briefs/2026-12-07-review-due.md</text>
+</svg>
