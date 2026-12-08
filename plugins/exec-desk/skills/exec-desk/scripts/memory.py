@@ -12,6 +12,9 @@ flagged as a conflict; nothing is overwritten. Only the operator settles a confl
 """
 import argparse, datetime, json, os, re, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import decisions  # noqa: E402
+
 REVIEW_DAYS = 90
 ID = re.compile(r"M-(\d{4,})")
 ROLES = ("operator", "desk", "ceo", "coo", "cfo", "cto", "board", "staff", "routine")
@@ -105,7 +108,15 @@ def main(argv=None):
     s.add_argument("--note", default="")
     s.add_argument("--date", default=datetime.date.today().isoformat())
     args = ap.parse_args(argv)
+    if args.cmd in ("add", "settle"):
+        # one writer at a time across reading, numbering and appending, as decisions.py and inbox.py do
+        os.makedirs(os.path.dirname(args.file) or ".", exist_ok=True)
+        with decisions.locked(args.file):
+            return command(args)
+    return command(args)
 
+
+def command(args):
     events = load(args.file)
     held = state(events)
     if args.cmd == "add":

@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'decisions\.py[^|;&]{0,80}\sadd\s'
+input_match: '"command":\s*"(?:(?:\\\\\\.|\\\\[^\\]|\\[^"\\]|[^"\\'']|\\"(?:\\\\\\.|\\\\[^\\]|\\[^"\\]|[^"\\])*\\"|''[^'']*'')*?(?:[;&|(`]|\\n))?\s*((then|do|else|elif|!|\{)\s+)*((env|command|nohup|exec|builtin|time|sudo)(\s+-\S+(\s+[^\s-]\S*)?)*\s+|timeout(\s+-\S+)*\s+\S+\s+|[A-Za-z_]\w*=\S*\s+)*(python3?(\s+-\S+)*\s+)?\S*\bdecisions\.py(\\?["''])?(\s+--?[A-Za-z][\w-]*(=\S*|\s+(?!(add)\s)[^\s;&|-][^\s;&|]*)?)*\s+(add)(?![\w-])'
 ---

@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'decisions\.py.{0,60}review-due'
+input_match: '"command":\s*"(?:(?:\\\\\\.|\\\\[^\\]|\\[^"\\]|[^"\\'']|\\"(?:\\\\\\.|\\\\[^\\]|\\[^"\\]|[^"\\])*\\"|''[^'']*'')*?(?:[;&|(`]|\\n))?\s*((then|do|else|elif|!|\{)\s+)*((env|command|nohup|exec|builtin|time|sudo)(\s+-\S+(\s+[^\s-]\S*)?)*\s+|timeout(\s+-\S+)*\s+\S+\s+|[A-Za-z_]\w*=\S*\s+)*(python3?(\s+-\S+)*\s+)?\S*\bdecisions\.py(\\?["''])?(\s+--?[A-Za-z][\w-]*(=\S*|\s+(?!(review-due)\s)[^\s;&|-][^\s;&|]*)?)*\s+(review-due)(?![\w-])'
 ---

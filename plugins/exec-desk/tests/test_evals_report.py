@@ -90,6 +90,15 @@ class Gate(unittest.TestCase):
         partial["partial"] = True
         self.assertTrue(any("partial" in p for p in evals_report.gate(partial, self.floors())))
 
+    def test_a_mean_on_the_threshold_is_not_lost_to_floating_point(self):
+        self.assertLess(sum([0.7, 0.7, 0.7]) / 3, 0.7, "the raw float mean falls just below 0.70")
+        run = load()
+        cases = run["cases"][:3]
+        for case in cases:
+            case["arms"]["with"] = [dict(r, score=0.7) for r in case["arms"]["with"]]
+        floors = {"tolerance": 0.0, "mean": 0.7, "cases": {c["name"]: 0.0 for c in cases}}
+        self.assertEqual([p for p in evals_report.gate(dict(run, cases=cases), floors) if "mean" in p], [])
+
     def test_a_new_case_without_a_floor_does_not_move_the_mean_it_is_held_to(self):
         run = load()
         extra = json.loads(json.dumps(run["cases"][0]))

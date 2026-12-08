@@ -79,6 +79,25 @@ class Check(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any("skill-proposals" in p for p in out["problems"]), out)
 
+    def test_a_description_must_be_a_plain_line(self):
+        self.write("SKILL.md", SKILL.replace("description: Use when the staging API key is due for rotation or the operator asks to rotate it.",
+                                             "description: >\n  " + "x" * 1100))
+        self.assertTrue(any("description" in p for p in self.check()[1]["problems"]))
+
+    def test_allowed_tools_must_name_skill_exactly(self):
+        self.write("evals/rotation-stays-a-draft/prompt.md", PROMPT.replace("[Read, Bash, Skill]", "[Read, Bash, NotSkill]"))
+        self.assertTrue(any("Skill" in p for p in self.check()[1]["problems"]))
+
+    def test_a_grader_without_its_required_fields_does_not_count(self):
+        self.write("evals/rotation-stays-a-draft/graders/says-draft.md", "---\ntype: regex\nflags: i\n---\n")
+        self.assertTrue(any("says-draft" in p and "pattern" in p for p in self.check()[1]["problems"]))
+        self.write("evals/rotation-stays-a-draft/graders/says-draft.md", REGEX)
+        self.write("evals/rotation-stays-a-draft/graders/judge.md", "---\ntype: llm\n---\n\nLooks good.\n")
+        self.assertTrue(any("judge" in p and "PASS if" in p for p in self.check()[1]["problems"]))
+        self.write("evals/rotation-stays-a-draft/graders/judge.md", JUDGE)
+        self.write("evals/rotation-stays-a-draft/graders/used.md", "---\ntype: tool_used\n---\n")
+        self.assertTrue(any("used" in p and "tool" in p for p in self.check()[1]["problems"]))
+
     def test_hooks_and_settings_are_not_part_of_a_proposal(self):
         self.write("hooks/hooks.json", "{}")
         self.write("settings.json", "{}")
