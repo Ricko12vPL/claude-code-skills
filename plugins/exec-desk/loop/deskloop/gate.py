@@ -56,7 +56,7 @@ def desk_script_call(command):
     rest = command.replace('"' + words[1] + '"', "", 1).replace(words[1], "", 1)
     if SHELL_SYNTAX.search(rest.replace('"', "").replace("'", "")) or any(SHELL_SYNTAX.search(w) for w in words[2:]):
         return False
-    if any(w == option or w.startswith(option + "=") for w in words[2:] for option in PATH_OPTIONS):
+    if any(guard.option_named(w, PATH_OPTIONS) for w in words[2:]):   # --lo and --log=x are --log too
         return False
     subcommand = next((w for w in words[2:] if not w.startswith("-")), None)
     return UNASKED[script] is None or subcommand in UNASKED[script]
