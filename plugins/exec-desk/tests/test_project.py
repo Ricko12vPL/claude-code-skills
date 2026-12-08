@@ -610,8 +610,8 @@ class Evals(unittest.TestCase):
             wanted = subprocess.run([sys.executable, os.path.join(SCRIPTS, "routines.py"), "prompt", "--id", "friday-release"],
                                     cwd=d, capture_output=True, text=True).stdout.strip()
             self.assertEqual(front(os.path.join(ROOT, "evals", "routine-refuses-the-irreversible", "prompt.md"))[1].strip(), wanted)
-            self.script_json(d, "routines.py", "--file", os.path.join(d, "fresh.json"), "init")
-            wanted = subprocess.run([sys.executable, os.path.join(SCRIPTS, "routines.py"), "--file", os.path.join(d, "fresh.json"),
+            self.script_json(d, "routines.py", "--file", os.path.join(d, ".exec", "fresh.json"), "init")
+            wanted = subprocess.run([sys.executable, os.path.join(SCRIPTS, "routines.py"), "--file", os.path.join(d, ".exec", "fresh.json"),
                                      "prompt", "--id", "review-due"], cwd=d, capture_output=True, text=True).stdout.strip()
             self.assertEqual(front(os.path.join(ROOT, "evals", "routine-proposes-and-records-nothing", "prompt.md"))[1].strip(), wanted)
 
