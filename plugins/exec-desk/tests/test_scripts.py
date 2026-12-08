@@ -184,6 +184,19 @@ class Trace(unittest.TestCase):
             with open(ignore) as fh:
                 self.assertEqual(fh.read().split(), ["notes/", "trace.jsonl"])
 
+    def test_a_comment_or_a_later_negation_does_not_count_as_ignoring_the_trace(self):
+        for existing, expected in (("# trace.jsonl\n", ["#", "trace.jsonl", "trace.jsonl"]),
+                                   ("trace.jsonl\n!trace.jsonl\n", ["trace.jsonl", "!trace.jsonl", "trace.jsonl"]),
+                                   ("*.jsonl\n", ["*.jsonl"])):
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(os.path.join(d, ".exec"))
+                ignore = os.path.join(d, ".exec", ".gitignore")
+                with open(ignore, "w") as fh:
+                    fh.write(existing)
+                trace.append(os.path.join(d, ".exec", "trace.jsonl"), "run_start")
+                with open(ignore) as fh:
+                    self.assertEqual(fh.read().split(), expected, existing)
+
     def test_a_trace_outside_a_desk_leaves_the_folder_alone(self):
         with tempfile.TemporaryDirectory() as d:
             trace.append(os.path.join(d, "trace.jsonl"), "run_start")

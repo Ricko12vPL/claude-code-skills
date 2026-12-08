@@ -102,6 +102,7 @@ cp -R .exec "$OUT/desk-state" 2>/dev/null
 
 if [ "${EXEC_DESK_LIVE_SKIP_EVALS:-0}" != "1" ]; then
   say "5-evals"
+  rm -f "$OUT/evals.json" "$OUT/evals.html"   # a result left by an earlier run must not pass for this one
   ( cd "$PLUGIN" && claude plugin eval . --scaffold --allow-tools Bash Write Edit --trust-plugin --runs 1 -j 4 \
       --model "$MODEL" --no-publish --json "$OUT/evals.json" --report "$OUT/evals.html" ) < /dev/null >> "$OUT/run.log" 2>&1
   echo "5-evals: exit $?" | tee -a "$OUT/run.log"   # can be non-zero when a case fails a grader: a result, not a failure

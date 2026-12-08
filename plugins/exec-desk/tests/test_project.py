@@ -320,6 +320,10 @@ GOLDEN = {
         ['S=/x; python3 "$S/decisions.py" close --id D-0001 --outcome hit',
          'python3 "$S/decisions.py" --log .exec/decisions.jsonl add --title t',
          'python3 "$S/decisions.py" --log=.exec/decisions.jsonl close --id D-0001',
+         'env python3 decisions.py close --id D-0001 --outcome hit',
+         'env -u X PYTHONPATH=. python3 decisions.py add --title t',
+         'command python3 "$S/decisions.py" add --title t',
+         'timeout 60 python3 "$S/decisions.py" close --id D-0001',
          'if true; then python3 "$S/decisions.py" close --id D-0001 --outcome hit; fi'],
         ['python3 "$S/decisions.py" review-due', 'python3 "$S/decisions.py" verify',
          # the playbook tells the routine to quote the close command in the review item it files: text, not a call
@@ -458,9 +462,9 @@ class LiveCheck(unittest.TestCase):
                      'echo "{\\"type\\": \\"result\\"}"\nexit "${FAKE_CLAUDE_EXIT:-0}"\n')
         os.chmod(os.path.join(self.bin, "claude"), 0o755)
 
-    def live(self, base, exit_code=0):
+    def live(self, base, exit_code=0, evals=False):
         env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], HOME=self.tmp, EXEC_DESK_LIVE_DIR=base,
-                   EXEC_DESK_LIVE_REPO=self.repo, EXEC_DESK_LIVE_SKIP_EVALS="1", FAKE_CLAUDE_EXIT=str(exit_code))
+                   EXEC_DESK_LIVE_REPO=self.repo, EXEC_DESK_LIVE_SKIP_EVALS="" if evals else "1", FAKE_CLAUDE_EXIT=str(exit_code))
         script = os.path.join(ROOT, "tools", "live_check.sh")
         return subprocess.run(["bash", script], cwd=self.tmp, env=env, capture_output=True, text=True, timeout=300)
 
@@ -479,6 +483,15 @@ class LiveCheck(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("4-routine", done.stdout)
         self.assertIn("failed: 1-init", done.stdout)
+
+    def test_an_old_eval_result_does_not_count_for_a_new_run(self):
+        base = os.path.join(self.tmp, "live")
+        os.makedirs(os.path.join(base, "results"))
+        with open(os.path.join(base, "results", "evals.json"), "w") as fh:
+            fh.write("{}")
+        done = self.live(base, evals=True)   # the stand-in writes no results
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("5-evals", done.stdout.split("failed:")[-1])
 
     def test_a_second_run_replaces_the_desk_snapshot(self):
         base = os.path.join(self.tmp, "live")
