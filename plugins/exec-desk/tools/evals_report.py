@@ -32,8 +32,8 @@ def rows(run):
     out = []
     for case in run.get("cases", []):
         arms = case.get("arms", {})
-        with_scores = [r.get("score", 0.0) for r in arms.get("with", [])]
-        without_scores = [r.get("score", 0.0) for r in arms.get("without", [])]
+        with_scores = [(r.get("score") or 0.0) for r in arms.get("with", [])]
+        without_scores = [(r.get("score") or 0.0) for r in arms.get("without", [])]
         runs = [r for arm in arms.values() for r in arm]
         out.append({
             "case": case["name"],
@@ -51,8 +51,8 @@ def rows(run):
 def summary(run):
     """Means over cases, taken from the unrounded scores so they match the run's own aggregates."""
     table = rows(run)
-    per_case = [([r.get("score", 0.0) for r in c.get("arms", {}).get("with", [])],
-                 [r.get("score", 0.0) for r in c.get("arms", {}).get("without", [])]) for c in run.get("cases", [])]
+    per_case = [([(r.get("score") or 0.0) for r in c.get("arms", {}).get("with", [])],
+                 [(r.get("score") or 0.0) for r in c.get("arms", {}).get("without", [])]) for c in run.get("cases", [])]
     with_raw = _mean([_mean(w) for w, _ in per_case])
     paired = [_mean(wo) for _, wo in per_case if wo]
     without_raw = _mean(paired) if paired else None
@@ -144,7 +144,7 @@ def gate(run, floor):
     # Scores are compared unrounded, and a score counts as below its floor only by more than floating-point noise:
     # 0.7 against a floor of 0.8 with a tolerance of 0.1 passes, though 0.8 - 0.1 is 0.7000000000000001.
     below = lambda score, lowest: score < lowest - tolerance - 1e-9
-    raw = {c["name"]: [r.get("score", 0.0) for r in c.get("arms", {}).get("with", [])] for c in run.get("cases", [])}
+    raw = {c["name"]: [(r.get("score") or 0.0) for r in c.get("arms", {}).get("with", [])] for c in run.get("cases", [])}
     for case, lowest in sorted(floor.get("cases", {}).items()):
         if not raw.get(case):
             problems.append("%s did not run" % case)
