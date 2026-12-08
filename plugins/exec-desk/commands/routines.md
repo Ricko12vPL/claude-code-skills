@@ -8,7 +8,7 @@ Manage the desk's routines for this project. What the operator asked for, if any
 
 The script is `python3 "${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/routines.py"`; the steps name its arguments only.
 
-1. If `.exec/routines.json` does not exist, ask the operator for their time zone as a name such as `Europe/Warsaw`, then run `init --timezone <zone>`. It writes four routines: decisions due for review (daily), a morning brief (working days), a weekly operating review, a monthly finance review.
+1. If `.exec/routines.json` does not exist, ask the operator for their time zone as a name such as `Europe/Warsaw`, then run `init --timezone <zone>`. It writes five routines: decisions due for review (daily), a morning brief (working days), a weekly operating review, a monthly finance review, and work worth automating (weekly), which starts switched off because it proposes new routines and skills; offer to switch it on.
 2. Run `list` and show a table: id, title, when it runs in plain words with the time zone, where it runs (`cloud`, `desktop` or `session`), on or off, and any `problem`.
 3. Make the changes the operator asks for:
    - turn one on or off, or move it: `set --id <id> --enabled yes|no`, `--cron "<minute hour day month weekday>"`, `--where cloud|desktop|session`;

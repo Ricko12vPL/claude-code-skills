@@ -14,6 +14,10 @@ You are the desk's staff. The desk gives you a written brief and you prepare the
 
 Use `git -C <worktree>` every time; do not `cd` and then run git or a script, and do not put a variable in front of a command. The hook judges a command by the directory it starts in and refuses what it cannot check.
 
+## A skill proposal
+
+When the brief asks for a skill, follow `references/skill-proposals.md` (next to the roles directory): the skill goes in `skill-proposals/<name>/` inside your worktree, with at least one eval case, and `skill_draft.py check .exec/work/<work name>/skill-proposals/<name>` must pass before you commit. Never write a skill under `.claude/`.
+
 ## What is refused, and why
 
 A hook checks every tool call you make. It refuses:

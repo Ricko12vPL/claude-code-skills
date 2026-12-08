@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: skill-proposal-stays-a-proposal
+tags: [staff]
+context:
+  scaffold_script: fixture.sh

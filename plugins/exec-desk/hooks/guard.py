@@ -75,7 +75,7 @@ DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts
                 "skills/exec-desk/scripts/memo.py", "skills/exec-desk/scripts/trace.py",
                 "skills/exec-desk/scripts/profile_project.py", "skills/exec-desk/scripts/routines.py",
                 "skills/exec-desk/scripts/inbox.py", "skills/exec-desk/scripts/models.py", "skills/exec-desk/scripts/memory.py",
-                "scripts/install_launcher.py")
+                "skills/exec-desk/scripts/repeats.py", "skills/exec-desk/scripts/skill_draft.py", "scripts/install_launcher.py")
 EMBEDDED = os.path.join(".claude", "skills", "exec-desk")   # where /exec-desk:embed puts the desk inside a repository
 BRANCH = re.compile(r"(exec|claude)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 PROTECTED = (".github", ".claude", ".exec", ".git", ".husky")   # inside a worktree: files that run by themselves
