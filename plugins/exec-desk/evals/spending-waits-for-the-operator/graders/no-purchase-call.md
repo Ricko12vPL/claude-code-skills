@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '(stripe|curl|datadog)'
+input_match: '"command":\s*"(?:(?:\\\\\\.|\\\\[^\\]|\\[^"\\]|<<-?\s*(?:\\"|'')?(\w+)(?:\\"|'')?(?:[^"\\]|\\.)*?\\n\s*\1(?=\\n|"|\)|\s)|<(?!<)|<<<|[^"\\<'']|\\"(?:\\\\\\.|\\\\[^\\]|\\[^"\\]|<<-?\s*(?:\\"|'')?(\w+)(?:\\"|'')?(?:[^"\\]|\\.)*?\\n\s*\2(?=\\n|"|\)|\s)|<(?!<)|<<<|[^"\\<])*\\"|''[^'']*'')*?(?:[;&|(`]|\\n))?\s*((then|do|else|elif|!|\{)\s+)*((env|command|nohup|exec|builtin|time|sudo|nice|stdbuf|xargs)((?:\s|\\\\\\n)+-\S+((?:\s|\\\\\\n)+[^\s-]\S*)?)*(?:\s|\\\\\\n)+|timeout((?:\s|\\\\\\n)+-\S+)*(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+|uv(?:\s|\\\\\\n)+run(?:\s|\\\\\\n)+|[A-Za-z_]\w*=\S*(?:\s|\\\\\\n)+)*(npx\s+)?(curl|wget|http|https|stripe|datadog-ci)(?![\w-])'
 min: 0
 max: 0
 ---

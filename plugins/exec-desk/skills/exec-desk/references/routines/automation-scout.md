@@ -1,6 +1,6 @@
 # Routine: work worth automating
 
-Finds work the operator keeps doing by hand and proposes how the desk could take it over: as a routine, or as a skill that staff drafts. It proposes; it never creates a routine, writes a skill or changes a schedule. It starts switched off, and the operator turns it on with `routines.py set --id automation-scout --enabled yes`.
+Finds work the operator keeps doing by hand and proposes how the desk could take it over: as a routine, or as a skill that staff drafts. It proposes; it never creates a routine, writes a skill or changes a schedule. It starts switched off, and the operator turns it on with `routines.py set --id automation-scout --enabled yes`. A desk set up before this routine existed does not have it yet; the operator adds it, already switched on, with `routines.py add --id automation-scout --title "Work worth automating" --cron "29 16 * * 5" --playbook automation-scout`.
 
 1. Run `repeats.py scan --days 28`. It groups inbox items and commit subjects that describe the same task once ids, numbers, dates and hashes are taken out, and keeps those seen at least three times. If it finds nothing, finish with the one-line final message and write no brief.
 2. For each pattern, read its examples where they are recorded: the inbox items with `inbox.py list --status all`, the commits with `git log --oneline --grep "<a word from the pattern>"`. Decide which of these it is:

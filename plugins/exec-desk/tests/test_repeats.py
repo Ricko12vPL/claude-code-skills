@@ -28,10 +28,10 @@ class Scan(unittest.TestCase):
         os.makedirs(os.path.join(self.dir, ".exec"))
         items = []
         for n, day in enumerate(["2026-11-10", "2026-11-17", "2026-11-24", "2026-12-01"], 1):
-            items.append({"type": "item", "id": "I-%04d" % n, "date": day, "kind": "approval", "title": "Rotate the staging API key (%s)" % day})
+            items.append({"type": "item", "id": "I-%04d" % n, "ts": day + "T09:12:44.123Z", "kind": "approval", "routine": "", "title": "Rotate the staging API key (%s)" % day})
             items.append({"type": "resolve", "id": "I-%04d" % n, "status": "done", "ts": day})
-        items.append({"type": "item", "id": "I-0009", "date": "2026-12-02", "kind": "note", "title": "Check the invoice export"})
-        items.append({"type": "item", "id": "I-0010", "date": "2026-09-01", "kind": "note", "title": "Rotate the staging API key (old)"})
+        items.append({"type": "item", "id": "I-0009", "ts": "2026-12-02T10:00:00Z", "kind": "note", "routine": "", "title": "Check the invoice export"})
+        items.append({"type": "item", "id": "I-0010", "ts": "2026-09-01T10:00:00Z", "kind": "note", "routine": "", "title": "Rotate the staging API key (old)"})
         with open(os.path.join(self.dir, ".exec", "inbox.jsonl"), "w") as fh:
             fh.write("\n".join(json.dumps(i) for i in items) + "\nnot json\n")
         git = lambda *a, **env: subprocess.run(["git", "-C", self.dir] + list(a), check=True, capture_output=True,
@@ -54,9 +54,9 @@ class Scan(unittest.TestCase):
     def test_what_the_desk_already_files_by_itself_is_not_proposed_again(self):
         with open(os.path.join(self.dir, ".exec", "inbox.jsonl"), "a") as fh:
             for n, day in enumerate(["2026-11-20", "2026-11-27", "2026-12-04"]):
-                fh.write(json.dumps({"type": "item", "id": "I-01%02d" % n, "date": day, "kind": "review", "routine": "review-due",
+                fh.write(json.dumps({"type": "item", "id": "I-01%02d" % n, "ts": day + "T07:23:00Z", "kind": "review", "routine": "review-due",
                                      "title": "Decision D-000%d is due for review" % n}) + "\n")
-                fh.write(json.dumps({"type": "item", "id": "I-02%02d" % n, "date": day, "kind": "note", "routine": "",
+                fh.write(json.dumps({"type": "item", "id": "I-02%02d" % n, "ts": day + "T16:29:00Z", "kind": "note", "routine": "",
                                      "title": "Worth automating: rotate the staging api key"}) + "\n")
         patterns = [f["pattern"] for f in run(self.dir, "scan", "--today", "2026-12-07", "--days", "35")]
         self.assertFalse(any("due for review" in p or "worth automating" in p for p in patterns), patterns)
@@ -64,6 +64,15 @@ class Scan(unittest.TestCase):
     def test_the_window_and_the_threshold_can_be_set(self):
         self.assertEqual(run(self.dir, "scan", "--today", "2026-12-07", "--days", "10"), [])
         self.assertEqual(len(run(self.dir, "scan", "--today", "2026-12-07", "--days", "35", "--min", "4")), 1)
+
+    def test_items_written_by_inbox_py_are_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in range(3):
+                subprocess.run([sys.executable, os.path.join(SCRIPTS, "inbox.py"), "add", "--kind", "approval",
+                                "--title", "Rotate the staging API key #%d" % n], cwd=d, check=True, capture_output=True)
+            import datetime
+            found = run(d, "scan", "--today", datetime.date.today().isoformat())
+            self.assertEqual([f["count"] for f in found], [3])
 
     def test_a_project_without_git_or_inbox_gives_an_empty_list(self):
         with tempfile.TemporaryDirectory() as d:

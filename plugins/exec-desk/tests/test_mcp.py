@@ -159,6 +159,43 @@ class DeskServer(unittest.TestCase):
         self.assertTrue(result["isError"])
         self.assertIn("link", result["content"][0]["text"])
 
+    def test_a_desk_file_that_is_not_a_regular_file_is_refused_without_hanging(self):
+        inbox = os.path.join(self.dir, ".exec", "inbox.jsonl")
+        os.remove(inbox)
+        os.mkfifo(inbox)
+        self.server.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 99, "method": "tools/call",
+                                                 "params": {"name": "inbox_list", "arguments": {}}}) + "\n")
+        self.server.proc.stdin.flush()
+        import select
+        ready, _, _ = select.select([self.server.proc.stdout], [], [], 5)
+        self.assertTrue(ready, "the server hung on a FIFO in .exec/")
+        result = json.loads(self.server.proc.stdout.readline())["result"]
+        self.assertTrue(result["isError"])
+        self.assertIn("regular file", result["content"][0]["text"])
+
+    def test_a_desk_file_is_read_once_through_the_descriptor_that_was_checked(self):
+        # the loaders get the checked descriptor, not the name, so swapping the file for a link afterwards reads nothing new
+        import desk_mcp
+        with desk_mcp.own(os.path.join(self.dir, ".exec"), "inbox.jsonl") as fh:
+            os.rename(os.path.join(self.dir, ".exec", "inbox.jsonl"), os.path.join(self.dir, "moved.jsonl"))
+            os.symlink(os.path.join(self.dir, "secret.txt"), os.path.join(self.dir, ".exec", "inbox.jsonl"))
+            self.assertIn("Deploy v2", fh.read())
+
+    def test_a_desk_name_that_is_not_a_folder_stops_the_search(self):
+        parent = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, parent, True)
+        os.makedirs(os.path.join(parent, ".exec"))
+        project = os.path.join(parent, "project")
+        os.makedirs(project)
+        open(os.path.join(project, ".exec"), "w").close()
+        server = Server(project)
+        try:
+            result = server.call("desk_status")
+        finally:
+            server.close()
+        self.assertTrue(result["isError"])
+        self.assertIn("not a folder", result["content"][0]["text"])
+
     def test_a_broken_memory_line_does_not_take_the_status_down(self):
         with open(os.path.join(self.dir, ".exec", "memory.jsonl"), "a") as fh:
             fh.write('{"type": "fact", "key": "k"}\n{"type": "settle", "key": "price.list"}\n{"type": "fact", "key": "x", "id": "M-9", "value": ["a"], "review": "2027-01-01"}\n')
