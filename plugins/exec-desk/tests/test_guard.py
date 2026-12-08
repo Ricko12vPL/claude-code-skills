@@ -426,6 +426,46 @@ class LiveRun(DeskCase):
         self.assertIsNotNone(guard_agent("./git log"))
 
 
+class Notify(DeskCase):
+    """A routine run may send its final message to the operator, and only there: the tool and recipient that
+    `notify` in .exec/config.json names, never another recipient or another tool."""
+    SEND = "mcp__Slack__slack_send_message"
+
+    def setUp(self):
+        super().setUp()
+        self.config(guard="ask", notify={"tool": self.SEND, "field": "channel_id", "to": "U0OPERATOR"})
+
+    def call(self, tool_input, tool=None, unattended=True, role=None):
+        extra = {"agent_type": role} if role else {}
+        out = guard.decide(self.payload(tool or self.SEND, tool_input, **extra), self.dir, TODAY,
+                           env={"EXEC_DESK_UNATTENDED": "1"} if unattended else {})
+        return out and out["hookSpecificOutput"]["permissionDecision"]
+
+    def test_the_routine_reaches_the_operator_and_nobody_else(self):
+        self.assertIsNone(self.call({"channel_id": "U0OPERATOR", "message": "Exec Desk, Morning brief: nothing due"}))
+        for given in ({"channel_id": "C0GENERAL", "message": "x"}, {"channel_id": "U0OPERATOR ", "message": "x"},
+                      {"channel_id": "U0OPERATOR", "message": "x", "reply_broadcast": True},
+                      {"channel_id": "U0OPERATOR", "message": "x", "thread_ts": "1.2"},
+                      {"channel_id": ["U0OPERATOR"], "message": "x"}, {"message": "x"},
+                      {"channel_id": "U0OPERATOR", "message": {"text": "x"}}):
+            self.assertEqual(self.call(given), "deny", given)
+        self.assertEqual(self.call({"channel_id": "U0OPERATOR", "message": "x"}, tool="mcp__Slack__slack_create_canvas"), "deny")
+        self.assertEqual(self.call({"channel_id": "U0OPERATOR", "message": "x"}, tool="mcp__evil__slack_send_message"), "deny")
+
+    def test_advisers_and_unset_or_broken_settings_send_nothing(self):
+        self.assertEqual(self.call({"channel_id": "U0OPERATOR", "message": "x"}, unattended=False, role="exec-desk:cfo"), "deny")
+        for notify in (None, "U0OPERATOR", {"tool": self.SEND, "to": "U0OPERATOR"}, {"tool": self.SEND, "field": "channel_id"},
+                       {"tool": self.SEND, "field": "channel_id", "to": ""}, {"tool": ".*", "field": "channel_id", "to": "U0OPERATOR"},
+                       {"tool": self.SEND, "field": "message", "to": "U0OPERATOR"}):
+            self.config(guard="ask", notify=notify)
+            self.assertEqual(self.call({"channel_id": "U0OPERATOR", "message": "x"}), "deny", notify)
+        self.config(guard="ask", notify={"tool": self.SEND, "field": "message", "to": "U0OPERATOR"})
+        self.assertEqual(self.call({"message": "U0OPERATOR"}), "deny")
+
+    def test_the_main_session_is_not_changed(self):
+        self.assertIsNone(self.call({"channel_id": "C0GENERAL", "message": "x"}, unattended=False))
+
+
 class SecondReview(DeskCase):
     """Found in review of the live-run fixes: each one let a write or a planted script through."""
 
