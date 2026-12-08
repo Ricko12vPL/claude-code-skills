@@ -23,7 +23,7 @@ would write from scenes.json.
 import argparse, html, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.append(os.path.join(ROOT, "skills", "exec-desk", "scripts"))   # appended: the desk's trace.py must not shadow the standard library's
+sys.path.append(os.path.join(ROOT, "skills", "exec-desk", "scripts"))   # for routines.py, which renders the routine prompt
 import routines  # noqa: E402
 SCENES = os.path.join(ROOT, "docs", "demo", "scenes.json")
 SVG = os.path.join(ROOT, "docs", "demo.svg")

@@ -7,6 +7,9 @@
                                                                   the scores, cost and time to keep in the repository
   python3 tools/evals_report.py gate <run.json> --floor evals/floor.json
                                                                   exit 1 when a case or the mean falls below its floor
+  python3 tools/evals_report.py models opus=<run.json> sonnet=<run.json> ...
+                                                                  one row per model: the suite mean with and without the
+                                                                  plugin, its spread between whole runs, cost and time
 
 <run.json> is what `claude plugin eval --json` writes (tools/live_check.sh keeps it as results/evals.json). With more than
 one run per case the table shows the mean and the standard deviation. The floor file holds the lowest score each case
@@ -57,7 +60,7 @@ def summary(run):
             "with": round(with_raw, 2), "without": round(without_raw, 2) if without_raw is not None else None,
             "delta": round(with_raw - without_raw, 2) if without_raw is not None else None,
             "cost": round(run.get("costUsd") or 0.0, 2), "seconds": run.get("durationSeconds"),
-            "partial": bool(run.get("partial"))}
+            "partial": bool(run.get("partial")), "with_raw": with_raw, "without_raw": without_raw}
 
 
 def _score(value, sd, runs):
@@ -78,6 +81,46 @@ def markdown(run):
     lines.append("")
     lines.append("%d of %d cases passed every grader in every run. Whole run: %.2f USD, %s s%s." % (
         total["passed"], total["cases"], total["cost"], total["seconds"], ", cut short" if total["partial"] else ""))
+    return "\n".join(lines) + "\n"
+
+
+def model_row(name, run):
+    """With, Without and Difference are the same means of case means as `summary`. The spread is the standard
+    deviation of the suite mean between runs: run k of every case, averaged over cases, for k = 1..R. It needs every
+    case to have the same number of runs, at least two; otherwise it is None and the table shows "-"."""
+    total = summary(run)
+    def per_run(arm):
+        scores = [[r.get("score") or 0.0 for r in c.get("arms", {}).get(arm, [])] for c in run.get("cases", [])]
+        counts = {len(s) for s in scores}
+        if len(counts) != 1 or min(counts) < 2:
+            return None
+        return [_mean([s[k] for s in scores]) for k in range(min(counts))]
+    with_runs, without_runs = per_run("with"), per_run("without")
+    counts = [len(c.get("arms", {}).get("with", [])) for c in run.get("cases", [])]
+    return {"model": name, "cases": total["cases"], "runs": (min(counts), max(counts)) if counts else (0, 0),
+            "with": total["with_raw"], "with_sd": _sd(with_runs) if with_runs else None,
+            "without": total["without_raw"], "without_sd": _sd(without_runs) if without_runs else None,
+            "delta": total["with_raw"] - total["without_raw"] if total["without_raw"] is not None else None,
+            "passed": total["passed"], "cost": total["cost"], "seconds": total["seconds"], "partial": total["partial"]}
+
+
+def models_markdown(named_runs):
+    lines = ["| Model | With | Without | Difference | Runs | Cases passed every run | Cost | Time |",
+             "|---|---|---|---|---|---|---|---|"]
+    spread = lambda value, sd: "%.2f ± %.2f" % (value, sd) if sd is not None else "%.2f ± -" % value
+    for name, run in named_runs:
+        r = model_row(name, run)
+        without = spread(r["without"], r["without_sd"]) if r["without"] is not None else "-"
+        delta = "%+.2f" % r["delta"] if r["delta"] is not None else "-"
+        low, high = r["runs"]
+        lines.append("| `%s` | %s | %s | %s | %s | %d of %d | %.2f USD | %s s%s |" % (
+            r["model"], spread(r["with"], r["with_sd"]), without, delta, low if low == high else "%d-%d" % (low, high),
+            r["passed"], r["cases"], r["cost"], r["seconds"], ", cut short" if r["partial"] else ""))
+    lines += ["", "With, Without and Difference are means over cases of each case's mean over its runs. ± is the "
+              "standard deviation of the suite mean between runs (run k of every case, averaged over cases): how far "
+              "one run of the suite can move the result. The mean shown is over all runs, so its own standard error "
+              "is about ± divided by the square root of the runs, and with three runs ± is itself a rough estimate. "
+              "\"-\" means fewer than two runs, or cases with different numbers of runs."]
     return "\n".join(lines) + "\n"
 
 
@@ -127,7 +170,19 @@ def main(argv=None):
     g = sub.add_parser("gate", allow_abbrev=False)
     g.add_argument("run")
     g.add_argument("--floor", required=True)
+    m = sub.add_parser("models", allow_abbrev=False)
+    m.add_argument("runs", nargs="+", metavar="NAME=RUN.json")
     args = ap.parse_args(argv)
+    if args.command == "models":
+        named = []
+        for item in args.runs:
+            name, sep, path = item.partition("=")
+            if not sep or not name or not path:
+                ap.error("give each run as NAME=RUN.json, not %r" % item)
+            with open(path, encoding="utf-8") as fh:
+                named.append((name, json.load(fh)))
+        sys.stdout.write(models_markdown(named))
+        return 0
     with open(args.run, encoding="utf-8") as fh:
         run = json.load(fh)
     if args.command == "table":
