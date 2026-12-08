@@ -94,10 +94,13 @@ class Gate:
         if decision == "allow" or (decision is None and (reads or (tool == "Bash" and desk_script_call(arguments.get("command", ""))))):
             return "allow", reason
         if decision is None:   # the guard has no rule; Claude Code would ask here, so the loop asks
-            reason = (reason + " " if reason else "") + "The desk's guard has no rule for this call, and it does more than read."
+            reason = (reason + " " if reason else "") + NO_RULE
         if self.ask(tool, arguments, reason):
             return "allow", "approved: " + reason
         return "deny", "not approved: " + reason
+
+
+NO_RULE = "The desk's guard has no rule for this call, and it does more than read."
 
 
 def terminal(tool, arguments, reason):

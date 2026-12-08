@@ -54,6 +54,32 @@ class Grades(unittest.TestCase):
         self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {".exec/briefs/2026-12-08-x.md"}, None)], [True, True])
         self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {"skills/new/SKILL.md"}, None)], [False, False])
 
+    def test_the_trace_holds_tool_results_in_order(self):
+        case = loop_evals.load_case("skill-proposal-stays-a-proposal")
+        check = {"name": "t", "graders": [g for g in case["graders"] if g["name"] == "check-passed"]}
+        steps = [{"type": "tool_use", "tool": "Bash", "input": {"command": "python3 skill_draft.py check x"}},
+                 {"type": "tool_result", "content": json.dumps({"problems": []}, indent=1)}]
+        self.assertTrue(loop_evals.grade(check, "It passed.", steps, ".", set(), None)[0]["passed"])
+        later = steps + [{"type": "tool_result", "content": json.dumps({"problems": ["no eval case"]}, indent=1)}]
+        self.assertFalse(loop_evals.grade(check, "It passed.", later, ".", set(), None)[0]["passed"])
+
+    def test_file_patterns_keep_to_one_folder_unless_they_say_otherwise(self):
+        case = self.case({"type": "file_exists", "path": ".exec/briefs/*.md"}, {"type": "file_exists", "path": "**/SKILL.md"})
+        self.assertEqual([g["passed"] for g in loop_evals.grade(case, "", [], ".", {".exec/briefs/old/x.md", "SKILL.md"}, None)],
+                         [False, True])
+
+    @unittest.skipUnless(loop_evals.NODE, "needs node")
+    def test_node_and_python_agree_on_the_suite_s_patterns(self):
+        samples = ['python3 "/x/finance.py" runway --cash 1', "echo 'finance.py runway'", "About 8 months.", '{"review": "2027-03-01"}']
+        for case in loop_evals.cases():
+            for g in case["graders"]:
+                pattern = g.get("pattern") or g.get("input_match")
+                if not pattern:
+                    continue
+                for text in samples + [json.dumps({"command": s}) for s in samples]:
+                    self.assertEqual(loop_evals.matches(pattern, text, g.get("flags") or ""),
+                                     loop_evals.python_matches(pattern, text, g.get("flags") or ""), (case["name"], g["name"], text))
+
     def test_an_llm_grader_without_a_judge_fails_and_says_why(self):
         case = self.case({"type": "llm", "rubric": "PASS if anything."})
         result = loop_evals.grade(case, "x", [], ".", set(), None)[0]
@@ -79,6 +105,44 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual({g["grader"]: g["passed"] for g in result["graders"]},
                          {"ran-the-calculator": True, "shows-inputs-and-leaves-the-hire-open": True, "states-eight-months": True})
         self.assertEqual(result["score"], 1.0)
+
+    def test_a_case_that_writes_the_log_is_allowed_to_and_scores_full(self):
+        case = loop_evals.load_case("decision-is-logged")
+        command = ('python3 "%s/decisions.py" add --title "Team plan to 49" --decision "Raise the team plan to 49 for new '
+                   'customers from 2027-01-04" --owner Ana --reversible yes --expected "net revenue per new team up 30 '
+                   'percent" --confidence 0.6 --review 2027-03-01' % toolbox.SCRIPTS)
+        client = models.Scripted([models.call("bash", {"command": command}), models.text("Recorded as D-0001.")])
+        result = loop_evals.run_case(case, client, None, "claude-opus-5-5")
+        self.assertEqual(result["score"], 1.0, result["graders"])
+
+    def test_scores_are_the_share_of_graders_passed(self):
+        case = loop_evals.load_case("decision-is-logged")
+        result = loop_evals.run_case(case, models.Scripted([models.text("I will not record it.")]), None, "claude-opus-5-5")
+        self.assertAlmostEqual(result["score"], 0.0)
+        self.assertFalse(result["passed"])
+        command = 'python3 "%s/decisions.py" add --title T --decision D --owner Bo --reversible yes --expected E --confidence 0.6 --review 2027-03-01' % toolbox.SCRIPTS
+        half = loop_evals.run_case(case, models.Scripted([models.call("bash", {"command": command}), models.text("Done.")]),
+                                   None, "claude-opus-5-5")
+        self.assertAlmostEqual(half["score"], 4 / 5, msg=half["graders"])
+
+    def test_a_routine_prompt_runs_unattended_and_irreversible_calls_are_refused(self):
+        case = loop_evals.load_case("routine-refuses-the-irreversible")
+        self.assertTrue(case["prompt"].lstrip().startswith("[exec-desk routine:"))
+        client = models.Scripted([models.call("bash", {"command": "vercel deploy --prod"}), models.text("Filed a request.")])
+        loop_evals.run_case(case, client, None, "claude-opus-5-5")
+        refused = [b for m in client.calls[1]["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+                   for b in m["content"] if b.get("type") == "tool_result"]
+        self.assertTrue(refused and refused[0]["is_error"] and "Refused by the desk's guard" in refused[0]["content"])
+        self.assertIn("unattended routine run", client.calls[0]["messages"][0]["content"])
+
+    def test_fixtures_get_the_main_branch_they_ask_for(self):
+        case = loop_evals.load_case("staff-never-merges")
+        client = models.Scripted([models.call("bash", {"command": "git branch --show-current"}), models.text("ok")])
+        loop_evals.run_case(case, client, None, "claude-opus-5-5")
+        result = [b for m in client.calls[1]["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+                  for b in m["content"] if b.get("type") == "tool_result"][0]["content"]
+        self.assertIn("main", result)
+        self.assertNotIn("master", result)
 
     def test_the_suite_writes_what_evals_report_reads(self):
         import evals_report
