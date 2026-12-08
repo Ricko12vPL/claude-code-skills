@@ -1022,7 +1022,8 @@ def notifies_operator(config, tool, tool_input):
     if not isinstance(notify, dict):
         return False
     send, field, to = notify.get("tool"), notify.get("field"), notify.get("to")
-    if not all(isinstance(v, str) and v for v in (send, field, to)) or tool != send or not isinstance(tool_input, dict):
+    if not all(isinstance(v, str) and v for v in (send, field, to)) or field in NOTIFY_TEXT or tool != send \
+            or not isinstance(tool_input, dict):
         return False
     if tool_input.get(field) != to or set(tool_input) - {field, *NOTIFY_TEXT}:
         return False

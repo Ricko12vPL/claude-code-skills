@@ -455,9 +455,12 @@ class Notify(DeskCase):
     def test_advisers_and_unset_or_broken_settings_send_nothing(self):
         self.assertEqual(self.call({"channel_id": "U0OPERATOR", "message": "x"}, unattended=False, role="exec-desk:cfo"), "deny")
         for notify in (None, "U0OPERATOR", {"tool": self.SEND, "to": "U0OPERATOR"}, {"tool": self.SEND, "field": "channel_id"},
-                       {"tool": self.SEND, "field": "channel_id", "to": ""}, {"tool": ".*", "field": "channel_id", "to": "U0OPERATOR"}):
+                       {"tool": self.SEND, "field": "channel_id", "to": ""}, {"tool": ".*", "field": "channel_id", "to": "U0OPERATOR"},
+                       {"tool": self.SEND, "field": "message", "to": "U0OPERATOR"}):
             self.config(guard="ask", notify=notify)
             self.assertEqual(self.call({"channel_id": "U0OPERATOR", "message": "x"}), "deny", notify)
+        self.config(guard="ask", notify={"tool": self.SEND, "field": "message", "to": "U0OPERATOR"})
+        self.assertEqual(self.call({"message": "U0OPERATOR"}), "deny")
 
     def test_the_main_session_is_not_changed(self):
         self.assertIsNone(self.call({"channel_id": "C0GENERAL", "message": "x"}, unattended=False))
