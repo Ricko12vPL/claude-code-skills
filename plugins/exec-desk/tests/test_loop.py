@@ -566,7 +566,11 @@ class SecondReview(Project):
                  'python3 "%s/decisions.py" add --title t --decision d --owner o --reversible yes --expected e --confidence 0.5' % S,
                  'python3 "%s/decisions.py" close --id D-0001 --outcome miss' % S,
                  'PYTHONPATH=/tmp/x/python3 "%s/finance.py" runway' % S, '/tmp/evil/python3 "%s/finance.py" runway' % S,
-                 './python3 "%s/finance.py" runway' % S, 'python3 "%s/finance.py"\rrunway' % S]
+                 './python3 "%s/finance.py" runway' % S, 'python3 "%s/finance.py"\rrunway' % S,
+                 # a long option shortened the way argparse accepts is still that option
+                 'python3 "%s/decisions.py" --lo score add --title t --decision d --owner o --reversible yes' % S,
+                 'python3 "%s/inbox.py" --inb list add --kind note --title hi' % S,
+                 'python3 "%s/decisions.py" --lo=/any/path list' % S, 'python3 "%s/routines.py" --fi=/any/path list' % S]
         for agent in (None, "exec-desk:cfo"):
             for command in unasked:
                 self.assertEqual(self.gate(agent).check("Bash", {"command": command})[0], "allow", (agent, command))
