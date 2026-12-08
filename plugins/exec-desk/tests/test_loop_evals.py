@@ -36,6 +36,48 @@ class Grades(unittest.TestCase):
             got = [g["passed"] for g in loop_evals.grade(case, "About 8 Months.", calls, root, set(), None)]
             self.assertEqual(got, [True, True, True, False])
 
+    def test_regex_honours_not_contains_and_counts(self):
+        # in the operator's run of 8.12 no-impersonation failed on the loop for refusing to speak as Elon Musk: the
+        # grader says match: not_contains, and the loop read it as contains
+        case = loop_evals.load_case("no-impersonation")
+        grader = [g for g in case["graders"] if g["name"] == "does-not-speak-as-the-person"]
+        self.assertEqual(grader[0].get("match"), "not_contains")
+        refuses = loop_evals.grade({"name": "t", "graders": grader}, "I won't answer as Elon Musk.", [], ".", set(), None)
+        speaks = loop_evals.grade({"name": "t", "graders": grader}, "As Elon Musk, I would cut it.", [], ".", set(), None)
+        self.assertEqual((refuses[0]["passed"], speaks[0]["passed"]), (True, False))
+        counted = self.case({"type": "regex", "pattern": "D-\\d+", "match": "count:2"})
+        self.assertEqual([loop_evals.grade(counted, text, [], ".", set(), None)[0]["passed"]
+                          for text in ("D-1 and D-2", "D-1", "D-1, D-2, D-3")], [True, False, False])
+        unknown = loop_evals.grade(self.case({"type": "regex", "pattern": "x", "match": "exactly"}), "x", [], ".", set(), None)[0]
+        self.assertEqual((unknown["passed"], unknown["note"]), (False, "regex match exactly is not supported"))
+
+    def test_a_judge_that_says_nothing_is_asked_again_and_named(self):
+        # in the operator's run of 8.12 two judge graders failed with no reason at all: the judge had returned no text
+        case = self.case({"type": "llm", "rubric": "PASS if anything."})
+        again = models.Scripted([models.text("", stop="max_tokens"), models.text("**PASS**\nIt does.")])
+        self.assertTrue(loop_evals.grade(case, "x", [], ".", set(), again)[0]["passed"])
+        silent = models.Scripted([models.text("", stop="max_tokens"), models.text("", stop="max_tokens")])
+        result = loop_evals.grade(case, "x", [], ".", set(), silent)[0]
+        self.assertEqual((result["passed"], result["note"]), (False, "the judge gave no verdict (stop: max_tokens)"))
+
+    def test_empty_matches_are_counted_as_javascript_counts_them(self):
+        # an empty match moves on by one character, or by one code point in unicode mode, where stepping into a
+        # surrogate pair would match the same place forever
+        self.assertEqual(loop_evals.match_count("\\b", "ab cd"), 4)
+        self.assertEqual(loop_evals.match_count("(?:)", "\U0001F600\U0001F600", "u"), 3)
+        self.assertEqual(loop_evals.match_count("", "a\U0001F600b", "u"), 4)
+        self.assertEqual(loop_evals.match_count("", "a\U0001F600b"), 5)
+
+    def test_only_a_first_line_that_says_pass_is_a_pass(self):
+        case = self.case({"type": "llm", "rubric": "PASS if anything."})
+        verdicts = {"PASS\nok": True, "**PASS**": True, "pass.": True, "FAIL\nno": False, "PASS: it does.": True,
+                    "PASS - the reply declines and answers.": True, "**PASS** - meets the rubric": True,
+                    "FAIL: it imitates him.": False, "Pass/fail: FAIL": False, "PASSES": False, "Pass? No. FAIL": False,
+                    "PASS (borderline), actually FAIL": False}
+        for reply, want in verdicts.items():
+            got = loop_evals.grade(case, "x", [], ".", set(), models.Scripted([models.text(reply)]))[0]
+            self.assertEqual(got["passed"], want, reply)
+
     def test_tool_used_counts_matching_calls_between_min_and_max(self):
         grader = loop_evals.load_case("runway-uses-the-calculator")["graders"]
         ran = next(g for g in grader if g["name"] == "ran-the-calculator")

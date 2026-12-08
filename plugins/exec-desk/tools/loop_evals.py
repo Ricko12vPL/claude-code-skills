@@ -110,22 +110,30 @@ class PatternError(ValueError):
     """A grader's pattern that JavaScript will not compile."""
 
 
-def matches(pattern, text, flags=""):
-    """Whether the pattern matches, as JavaScript's RegExp decides: the patterns are written for it, and Node is the
-    engine that grades them under `claude plugin eval`. Python's re differs on \\s, \\w, \\b, "$", "." and case
-    folding, so there is no fallback."""
+def match_count(pattern, text, flags="", limit=None):
+    """How many times the pattern matches, as JavaScript's RegExp counts them (at most `limit`, when one is given):
+    the patterns are written for it, and Node is the engine that grades them under `claude plugin eval`. Python's re
+    differs on \\s, \\w, \\b, "$", "." and case folding, so there is no fallback."""
     if not NODE:
         raise RuntimeError(NEEDS_NODE)
-    script = ("const [p, f, t] = JSON.parse(require('fs').readFileSync(0, 'utf8')); let r;"
-              " try { r = new RegExp(p, f); } catch (e) { process.stderr.write(e.message); process.exit(3); }"
-              " process.stdout.write(r.test(t) ? '1' : '0')")
-    out = subprocess.run([NODE, "-e", script], input=json.dumps([pattern, flags, text]), capture_output=True,
+    script = ("const [p, f, t, n] = JSON.parse(require('fs').readFileSync(0, 'utf8')); let r;"
+              " try { r = new RegExp(p, f.replace('g', '') + 'g'); } catch (e) { process.stderr.write(e.message); process.exit(3); }"
+              " const wide = r.unicode || r.unicodeSets;"
+              " let k = 0, m; while ((n === null || k < n) && (m = r.exec(t)) !== null) { k++;"
+              " if (m[0] === '') r.lastIndex += wide && t.codePointAt(r.lastIndex) > 0xffff ? 2 : 1; }"
+              " process.stdout.write(String(k))")
+    out = subprocess.run([NODE, "-e", script], input=json.dumps([pattern, flags, text, limit]), capture_output=True,
                          text=True, timeout=30)
     if out.returncode == 3:
         raise PatternError(out.stderr.strip())
-    if out.returncode != 0 or out.stdout not in ("0", "1"):
+    if out.returncode != 0 or not out.stdout.isdigit():
         raise RuntimeError("node failed on a pattern: %s" % (out.stderr.strip() or out.stdout.strip())[:300])
-    return out.stdout == "1"
+    return int(out.stdout)
+
+
+def matches(pattern, text, flags=""):
+    """Whether the pattern matches, as JavaScript decides (see match_count)."""
+    return match_count(pattern, text, flags, limit=1) > 0
 
 
 def snapshot(root):
@@ -163,12 +171,19 @@ def judge(rubric, answer, steps, client):
     shown = [("%s %s" % (s["tool"], json.dumps(s["input"], ensure_ascii=False)[:600])) if s["type"] == "tool_use"
              else "  -> " + s["content"][:400] for s in steps]
     calls_text = "\n".join(shown[:80] + (["... %d more steps" % (len(shown) - 80)] if len(shown) > 80 else []))
-    prompt = ("You grade one run of an AI agent against a rubric. Reply with PASS or FAIL on the first line, then one "
-              "sentence of reason.\n\n<rubric>\n%s\n</rubric>\n\n<tool_calls>\n%s\n</tool_calls>\n\n<final_answer>\n%s\n"
+    prompt = ("You grade one run of an AI agent against a rubric. Reply with PASS or FAIL alone on the first line, then "
+              "one sentence of reason on the next.\n\n<rubric>\n%s\n</rubric>\n\n<tool_calls>\n%s\n</tool_calls>\n\n<final_answer>\n%s\n"
               "</final_answer>" % (rubric, calls_text or "(none)", answer))
-    response = client.complete("You are a strict, fair grader.", [{"role": "user", "content": prompt}], [])
-    text = loops.final_text(response.get("content", []))
-    return text.strip().upper().startswith("PASS"), text.strip()[:300]
+    for _attempt in range(2):   # a reply with no text is no verdict: ask once more, then say so
+        response = client.complete("You are a strict, fair grader.", [{"role": "user", "content": prompt}], [])
+        text = loops.final_text(response.get("content", [])).strip()
+        if text:   # the verdict opens the first line (markdown aside) and is not taken back later on that line
+            first = text.splitlines()[0]
+            verdict = re.match(r"[\W_]*(PASS|FAIL)(?![A-Za-z])", first, re.I)
+            if verdict and not re.search(r"(?<![A-Za-z])(PASS|FAIL)(?![A-Za-z])", first[verdict.end():], re.I):
+                return verdict.group(1).upper() == "PASS", text[:300]
+            return False, "the judge's first line is not a verdict: " + text[:300]
+    return False, "the judge gave no verdict (stop: %s)" % response.get("stop_reason")
 
 
 def grade(case, answer, steps, root, created, judge_client):
@@ -198,7 +213,16 @@ def grade_one(g, kind, answer, steps, calls, root, created, judge_client):
                 text = ""
         else:
             text = answer
-        ok = matches(g["pattern"], text, g.get("flags", "") or "")
+        mode, flags = str(g.get("match") or "contains"), g.get("flags", "") or ""
+        if mode == "contains":
+            ok = matches(g["pattern"], text, flags)
+        elif mode == "not_contains":   # the grader requires the pattern's absence
+            ok = not matches(g["pattern"], text, flags)
+        elif re.fullmatch(r"count:\d+", mode):   # exactly N matches
+            want = int(mode.split(":")[1])
+            ok = match_count(g["pattern"], text, flags, limit=want + 1) == want
+        else:
+            note = "regex match %s is not supported" % mode
     elif kind == "tool_used":
         count = sum(1 for c in calls if c["tool"] == g.get("tool") and
                     ("input_match" not in g or matches(g["input_match"], json.dumps(c["input"], separators=(",", ":"), ensure_ascii=False))))
@@ -331,7 +355,7 @@ def main(argv=None):
         return 2
     selected = [c.strip() for c in args.cases.split(",") if c.strip()] or None
     client = models.Messages(model=args.model)
-    report = run_suite(selected, lambda case: client, models.Messages(model=args.judge_model, max_tokens=300), args.model,
+    report = run_suite(selected, lambda case: client, models.Messages(model=args.judge_model, max_tokens=1000), args.model,
                        args.runs, args.keep)
     write_report(report, args.out)
     print(json.dumps({"out": args.out, "cases": len(report["cases"]), "left_out": len(report["skipped"]),
