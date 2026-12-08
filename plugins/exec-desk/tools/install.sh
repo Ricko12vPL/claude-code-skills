@@ -84,7 +84,7 @@ for line in trace.jsonl '*.lock' work/ .runs/ history.md; do
   grep -qxF "$line" .exec/.gitignore || printf '%s\n' "$line" >> .exec/.gitignore
 done
 
-HISTORY=$(python3 "$ROOT/skills/exec-desk/scripts/history.py" 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["sessions"])' 2>/dev/null || echo 0)
+HISTORY=$(CLAUDE_PROJECT_DIR="$HERE" python3 "$ROOT/skills/exec-desk/scripts/history.py" 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["sessions"])' 2>/dev/null || echo 0)
 say "      .exec/history.md holds $HISTORY past Claude Code sessions in this project"
 
 say "[3/4] The command $NAME"

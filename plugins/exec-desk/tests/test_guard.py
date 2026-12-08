@@ -267,6 +267,20 @@ class Hardening(DeskCase):
                         "python3 %s show --role cfo" % self.script("models.py")):
             self.assertIsNone(self.agent_bash(command), command)
 
+    def test_the_desk_may_refresh_its_history_and_nothing_can_redirect_it(self):
+        script = self.script("history.py")
+        for agent in ("exec-desk:desk", "exec-desk:cfo"):
+            self.assertIsNone(self.agent_bash("python3 %s" % script, agent), agent)
+            self.assertIsNone(self.agent_bash("python3 %s --max-kb 200" % script, agent), agent)
+        for command in ("CLAUDE_PROJECT_DIR=/tmp/other python3 %s" % script,
+                        "EXEC_DESK_HISTORY_HOME=/tmp/x python3 %s" % script,
+                        "env CLAUDE_PROJECT_DIR=/tmp/other python3 %s" % script,
+                        "export CLAUDE_PROJECT_DIR=/tmp/other && python3 %s" % script,
+                        "python3 %s > /tmp/out.md" % script):
+            out = self.agent_bash(command, "exec-desk:desk")
+            self.assertIsNotNone(out, command)
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", command)
+
     def test_desk_agents_may_run_nothing_else(self):
         for command in ("echo x > src/app.py", "python3 -c \"open('a','w')\"", "python3 /tmp/skills/exec-desk/scripts/finance.py",
                         "rm notes.txt", "git commit -m x", "ls $(rm -rf x)", "ls `id`", "cat a\nrm b", "find . -delete",
