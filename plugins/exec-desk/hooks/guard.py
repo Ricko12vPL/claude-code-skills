@@ -31,7 +31,7 @@ For a routine run, which nobody attends:
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
 """
-import datetime, fnmatch, json, os, re, shlex, signal, sys
+import datetime, fnmatch, json, math, os, re, shlex, signal, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
@@ -128,7 +128,9 @@ SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge",
 # ("Open action items", "Go-to-market review"). T-SQL needs no semicolon between statements, so such a string counts as
 # SQL when a word that starts a statement doing something else follows anywhere ("PRINT 'x' DELETE FROM t").
 SQL_WEAK = {"open", "close", "fetch", "move", "go", "print", "return"}
-SQL_ACTS = SQL_FIRST - SQL_WEAK - {"select", "with", "table", "values", "show", "describe", "desc", "explain"}
+SQL_ACTS = SQL_FIRST - SQL_WEAK - {"with", "table", "values", "show", "describe", "desc", "explain"}
+# A GO line ends a batch, and the next batch may call a procedure by its bare name ("GO\npurge_old_rows 30").
+SQL_BATCH = re.compile(r"(?im)^[ \t]*go(?:[ \t]+\d+)?[ \t]*\r?\n\s*\S")
 # A statement word alone is a value as often as a statement ({"status": "stop"}); these few act on their own.
 SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort",
              "restart", "reconfigure"}
@@ -145,7 +147,7 @@ def looks_like_sql(text):
     if not first or first.group(1).lower() not in SQL_FIRST:
         return False
     if first.group(1).lower() in SQL_WEAK:
-        return any(w.lower() in SQL_ACTS for w in re.findall(r"[A-Za-z_]+", body[first.end(1):]))
+        return any(w.lower() in SQL_ACTS for w in re.findall(r"[A-Za-z_]+", body[first.end(1):])) or bool(SQL_BATCH.search(body))
     return bool(first.group(2)) or first.group(1).lower() in SQL_ALONE
 # What an adviser may use besides connector reads: tools that read, and the shell, which the guard limits to reads.
 ADVISER_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "Bash", "ToolSearch", "TodoWrite", "ListMcpResourcesTool",
@@ -240,8 +242,7 @@ def load_config(project_dir):
     if not os.path.lexists(path):
         return {}, True
     try:
-        with open(path, encoding="utf-8") as fh:
-            config = json.load(fh)
+        config = json.loads(routines.read_small(path))
         return (config, True) if isinstance(config, dict) else ({}, False)
     except (OSError, ValueError):
         return {}, False
@@ -693,8 +694,7 @@ def worktree_branch(base, project_dir):
         gitdir = resolve(first[len("gitdir:"):].strip(), root) if first.startswith("gitdir:") else ""
         if os.path.basename(os.path.dirname(gitdir)) != "worktrees":
             return None
-        with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as fh:
-            head = fh.read().strip()
+        head = routines.read_small(os.path.join(gitdir, "HEAD"), 4096).strip()
     except (OSError, ValueError):
         return None
     branch = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else ""
@@ -1213,18 +1213,24 @@ def main():
     try:
         payload = json.loads(raw)
     except RecursionError:   # nested past what the parser can load: in a desk project the call is not waved through
-        if in_desk(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()):
-            agent = re.search(r'"agent_type"\s*:\s*"exec-desk:', raw[:4096]) or re.search(r'"agent_type"\s*:\s*"exec-desk:', raw[-4096:])
-            print(json.dumps(_unjudged(agent, "this call's input is nested too deeply to check")))
+        project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+        if in_desk(project_dir):
+            ends = raw[:4096] + "\n" + raw[-4096:]
+            agent = re.search(r'"agent_type"\s*:\s*"(exec-desk:[a-z]+)"', ends)
+            session = re.search(r'"session_id"\s*:\s*"([A-Za-z0-9_-]{1,80})"', ends)
+            known = {"agent_type": agent and agent.group(1), "session_id": session and session.group(1)}
+            print(json.dumps(_unjudged(_strict(known, project_dir), "this call's input is nested too deeply to check")))
         return 0
     except ValueError:
         return 0
     if not isinstance(payload, dict):
         return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
-    try:
+    try:   # a shorter deadline only, for tests: nothing in the environment can lengthen or switch off the watchdog
         deadline = float(os.environ.get("EXEC_DESK_GUARD_DEADLINE") or DEADLINE)
     except ValueError:
+        deadline = DEADLINE
+    if not (math.isfinite(deadline) and 0 < deadline <= DEADLINE):
         deadline = DEADLINE
     try:
         _timer(deadline)
@@ -1235,6 +1241,8 @@ def main():
             _timer(min(1.5, deadline / 4))
             try:
                 out = on_error(payload, err) if in_desk(project_dir) else None
+                if in_desk(project_dir) and _strict(payload, project_dir):   # a routine run has nobody to answer
+                    out = _unjudged(True, "the guard failed (%s) on a call in a desk agent's or routine run's session" % err)
             except Exception as again:
                 print("exec-desk guard error: %s" % again, file=sys.stderr)
                 out = _unjudged(_strict(payload, project_dir), "the guard failed (%s) and could not judge the call" % err)

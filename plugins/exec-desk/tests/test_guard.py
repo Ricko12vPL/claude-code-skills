@@ -554,7 +554,10 @@ class RoleConnectors(DeskCase):
                     "WRITETEXT t.c @p 'x'", "UPDATETEXT t.c @p 0 0 'x'", "IF 1=1 DELETE FROM t",
                     "WHILE 1=1 DELETE TOP (1) FROM t", "IF EXISTS (SELECT 1) DROP TABLE t", "WAITFOR DELAY '0:0:1'",
                     "GO\nDELETE FROM t", "PRINT 'x' DELETE FROM t", "OPEN c UPDATE t SET a = 1", "RAISERROR('x', 16, 1)",
-                    "THROW 50000, 'x', 1", "GOTO done", "RETURN 1; DROP TABLE t", "\ufeffDELETE FROM t"):
+                    "THROW 50000, 'x', 1", "GOTO done", "RETURN 1; DROP TABLE t", "\ufeffDELETE FROM t",
+                    "PRINT 'x' SELECT * INTO t2 FROM t", "GO\nSELECT * INTO t2 FROM t", "PRINT 'x' SELECT dbo.f()",
+                    "OPEN c\nWITH a AS (SELECT 1) SELECT * INTO t9 FROM a", "GO\npurge_old_rows 30",
+                    "go\r\nsp_configure 'x', 1", "GO 2\npurge_old_rows 30"):
             self.assertEqual(self.call("mcp__x__get_rows", tool_input={"sql": sql}), "deny", sql)
 
     def test_batch_and_cursor_words_count_only_before_a_statement(self):
@@ -599,6 +602,44 @@ class RoleConnectors(DeskCase):
             self.assertLess(time.monotonic() - start, 5)
             self.assertEqual(out.returncode, 0, out.stderr[-300:])
             self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], expected, role)
+
+    def run_hook(self, body, **env):
+        script = os.path.join(ROOT, "hooks", "guard.py")
+        out = subprocess.run([sys.executable, script], input=body, capture_output=True, text=True, timeout=30,
+                             env=dict(os.environ, CLAUDE_PROJECT_DIR=self.dir, **env))
+        self.assertEqual(out.returncode, 0, out.stderr[-300:])
+        return out.stdout and json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"]
+
+    def test_a_routine_run_is_refused_whatever_stops_the_guard(self):
+        crash = '{"tool_name": "Bash", "cwd": %s, "session_id": "s", "tool_input": {"command": "cd /tmp/\\ud800; gh pr create -t x -b y"}}' % json.dumps(self.dir)
+        self.assertEqual(self.run_hook(crash, EXEC_DESK_UNATTENDED="1"), "deny")
+        deep = '{"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "ls", "x": %s}}' % ("[" * 20000 + "]" * 20000)
+        self.assertEqual(self.run_hook(deep, EXEC_DESK_UNATTENDED="1"), "deny")
+        self.assertEqual(self.run_hook(deep, EXEC_DESK_UNATTENDED="0"), "ask")
+
+    def test_a_deadline_from_the_environment_is_kept_within_bounds(self):
+        body = json.dumps({"tool_name": "Bash", "agent_type": "exec-desk:cfo", "cwd": self.dir, "session_id": "s",
+                           "tool_input": {"command": "rm -rf /tmp/v"}})
+        for value in ("-1", "inf", "nan", "1e300", "0", "x"):
+            self.assertEqual(self.run_hook(body, EXEC_DESK_GUARD_DEADLINE=value), "deny", value)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero") and hasattr(os, "mkfifo"), "needs /dev/zero and named pipes")
+    def test_desk_files_that_never_end_are_not_read(self):
+        import time
+        sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
+        import routines
+        fifo = os.path.join(self.dir, "pipe")
+        os.mkfifo(fifo)
+        for path in ("/dev/zero", fifo, self.dir):
+            with self.assertRaises((OSError, ValueError)):
+                routines.read_small(path)
+        os.symlink("/dev/zero", os.path.join(self.dir, ".exec", "config.json"))
+        os.makedirs(os.path.join(self.dir, ".exec", ".runs"), exist_ok=True)
+        os.symlink(fifo, os.path.join(self.dir, ".exec", ".runs", "s.json"))
+        start = time.monotonic()
+        self.assertEqual(guard.load_config(self.dir), ({}, False))
+        self.assertTrue(routines.read_marker(self.dir, "s").get("damaged"))
+        self.assertLess(time.monotonic() - start, 2)
 
     def test_the_hook_process_refuses_input_nested_past_what_json_can_load(self):
         script = os.path.join(ROOT, "hooks", "guard.py")
