@@ -7,7 +7,9 @@ SCRIPT = os.path.join(PLUGIN, "tools", "install.sh")
 
 FAKE_CLAUDE = """#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
-if [ "$1 $2" = "plugin list" ]; then
+if [ "$1 $2" = "plugin list" ] && [ -n "${FAKE_JSON:-}" ]; then
+  printf '%s' "$FAKE_JSON"
+elif [ "$1 $2" = "plugin list" ]; then
   printf '[{"id": "exec-desk@ricko12vpl-skills", "installPath": "%s", "projectPath": "%s"}]' "$FAKE_ROOT" "$PWD"
 fi
 exit "${FAKE_FAIL:-0}"
@@ -103,6 +105,59 @@ class InstallScript(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would start:", r.stdout)
         self.assertNotIn("ask me in one message", r.stdout)
+
+    def test_a_gitignore_without_a_last_newline_keeps_its_last_line(self):
+        exec_dir = os.path.join(self.project, ".exec")
+        os.makedirs(exec_dir)
+        with open(os.path.join(exec_dir, ".gitignore"), "w") as fh:
+            fh.write("trace.jsonl\nmine")
+        self.assertEqual(self.run_script().returncode, 0)
+        with open(os.path.join(exec_dir, ".gitignore")) as fh:
+            lines = fh.read().splitlines()
+        self.assertIn("mine", lines)
+        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "mine", "*.lock", "work/", ".runs/"]))
+
+    def test_bash_with_only_a_profile_keeps_using_it(self):
+        with open(os.path.join(self.home, ".profile"), "w") as fh:
+            fh.write("export EDITOR=vi")
+        r = self.run_script(SHELL="/bin/bash")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".bash_profile")))
+        with open(os.path.join(self.home, ".profile")) as fh:
+            text = fh.read()
+        self.assertIn("export EDITOR=vi\n", text)
+        self.assertIn('export PATH="$HOME/.local/bin:$PATH"', text)
+
+    def test_an_exd_it_did_not_write_is_left_alone(self):
+        local_bin = os.path.join(self.home, ".local", "bin")
+        os.makedirs(local_bin)
+        with open(os.path.join(local_bin, "exd"), "w") as fh:
+            fh.write("#!/bin/sh\necho mine\n")
+        r = self.run_script()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("EXEC_DESK_NAME", r.stderr)
+        with open(os.path.join(local_bin, "exd")) as fh:
+            self.assertEqual(fh.read(), "#!/bin/sh\necho mine\n")
+        r = self.run_script(EXEC_DESK_NAME="xd")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(local_bin, "xd")))
+
+    def test_an_odd_plugin_list_ends_with_a_message(self):
+        for odd in ("null", "{}", "[1, 2]", '[{"id": "exec-desk@ricko12vpl-skills", "installPath": 3, "projectPath": 4}]'):
+            r = self.run_script(FAKE_JSON=odd)
+            self.assertNotEqual(r.returncode, 0, odd)
+            self.assertIn("its folder was not found", r.stderr, odd)
+            self.assertNotIn("Traceback", r.stderr, odd)
+
+    @unittest.skipIf(shutil.which("git") is None, "needs git")
+    def test_refuses_a_subfolder_of_a_repository(self):
+        subprocess.run(["git", "init", "-q", self.project], check=True)
+        sub = os.path.join(self.project, "web")
+        os.makedirs(sub)
+        r = self.run_script(cwd=sub)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("inside the git repository", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(sub, ".exec")))
 
     def test_refuses_the_home_folder(self):
         r = self.run_script(cwd=self.home)

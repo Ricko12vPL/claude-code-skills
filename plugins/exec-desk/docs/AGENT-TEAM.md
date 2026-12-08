@@ -69,7 +69,7 @@ You need Claude Code, signed in. `python3` and `git` come with Apple's Command L
     cd ~/path/to/your-project
     curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/install.sh | sh
 
-The script installs the plugin for this project only, profiles the project, writes the desk's default settings to `.exec/`, installs the short command `exd`, adds `~/.local/bin` to your PATH if it is missing, and opens the desk. On the first start the desk asks a few questions about the project in one message. Running the script again is safe, and brings the plugin up to date.
+The script installs the plugin for this project only, profiles the project, writes the desk's default settings to `.exec/`, installs the short command `exd`, adds `~/.local/bin` to your PATH if it is missing, and opens the desk. On the first start the desk asks a few questions about the project in one message. Running the script again is safe, and brings the plugin up to date. Run it from the top folder of the project's repository. If a command called `exd` already exists, choose another name: `curl ... | EXEC_DESK_NAME=xd sh`.
 
 **2. Ask.** From then on, in that folder:
 
@@ -77,7 +77,7 @@ The script installs the plugin for this project only, profiles the project, writ
 
 The desk frames the decision, runs the roles and the board, and ends with a decision memo and a question: what do you decide? Answer in the same window, and it records your decision with an owner, an expected outcome and a review date.
 
-Everything else is optional and available in the desk or in any Claude Code session in the project: `/exec-desk:status` shows what is waiting, `/exec-desk:inbox` goes through it, `/exec-desk:routines` schedules what the desk does while you are away, and `/exec-desk:embed` copies the desk into the repository so a cloud run finds it. To get a routine's message in Slack, name yourself under `notify` in `.exec/config.json`:
+Everything else is optional. In the desk or any Claude Code session in the project, `/exec-desk:status` shows what is waiting and `/exec-desk:inbox` goes through it. In your working Claude Code session (not the desk), `/exec-desk:routines` schedules what the desk does while you are away and `/exec-desk:embed` copies the desk into the repository so a cloud run finds it. To get a routine's message in Slack, name yourself under `notify` in `.exec/config.json`:
 
     "notify": {"tool": "mcp__Slack__slack_send_message", "field": "channel_id", "to": "<your Slack user ID>"}
 
