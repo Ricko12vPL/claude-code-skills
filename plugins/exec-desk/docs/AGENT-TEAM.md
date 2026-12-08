@@ -69,7 +69,7 @@ You need Claude Code, signed in. `python3` and `git` come with Apple's Command L
     cd ~/path/to/your-project
     curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/install.sh | sh
 
-The script installs the plugin for this project only, profiles the project, writes the desk's default settings to `.exec/`, installs the short command `exd`, adds `~/.local/bin` to your PATH if it is missing, and opens the desk. On the first start the desk asks a few questions about the project in one message. Running the script again is safe, and brings the plugin up to date. Run it from the top folder of the project's repository. If a command called `exd` already exists, choose another name: `curl ... | EXEC_DESK_NAME=xd sh`.
+The script installs the plugin for this project only, profiles the project, writes the desk's default settings to `.exec/`, installs the short command `exd`, adds `~/.local/bin` to your PATH if it is missing, and opens the desk. It also gathers what you asked in past Claude Code sessions in this project into `.exec/history.md`, which stays on your computer, and when the repository already keeps the desk's state on the branch `claude/exec-desk-state` (a scheduled run in the cloud puts it there), it starts from that state. On the first start the desk reads the project, its git history and those sessions, keeps the lasting facts in its memory, and asks a few questions about the project in one message. Running the script again is safe, and brings the plugin up to date. Run it from the top folder of the project's repository. If a command called `exd` already exists, choose another name: `curl ... | EXEC_DESK_NAME=xd sh`.
 
 **2. Ask.** From then on, in that folder:
 

@@ -59,7 +59,9 @@ class InstallScript(unittest.TestCase):
         with open(os.path.join(exec_dir, "config.json")) as fh:
             self.assertEqual(json.load(fh)["guard"], "ask")
         with open(os.path.join(exec_dir, ".gitignore")) as fh:
-            self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/"])
+            self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/", "history.md"])
+        self.assertTrue(os.path.isfile(os.path.join(exec_dir, "history.md")))
+        self.assertIn("past Claude Code sessions", r.stdout)
         launcher = os.path.join(self.home, ".local", "bin", "exd")
         self.assertTrue(os.access(launcher, os.X_OK))
         with open(os.path.join(self.home, ".zshrc")) as fh:
@@ -79,7 +81,7 @@ class InstallScript(unittest.TestCase):
             self.assertEqual(json.load(fh)["guard"], "block")
         with open(os.path.join(exec_dir, ".gitignore")) as fh:
             lines = fh.read().split()
-        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "*.lock", "work/", ".runs/", "mine.txt"]))
+        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "*.lock", "work/", ".runs/", "history.md", "mine.txt"]))
         with open(os.path.join(self.home, ".zshrc")) as fh:
             self.assertEqual(fh.read().count('export PATH="$HOME/.local/bin:$PATH"'), 1)
 
@@ -105,6 +107,12 @@ class InstallScript(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would start:", r.stdout)
         self.assertNotIn("ask me in one message", r.stdout)
+        self.assertIn("get to know it", r.stdout)
+        with open(os.path.join(self.project, ".exec", "memory.jsonl"), "w") as fh:
+            fh.write('{"id": "M-0001"}\n')
+        r = self.run_script(EXEC_DESK_DRY_START="1")
+        self.assertNotIn("get to know it", r.stdout)
+        self.assertNotIn("<first question>", r.stdout)
 
     def test_a_gitignore_without_a_last_newline_keeps_its_last_line(self):
         exec_dir = os.path.join(self.project, ".exec")
@@ -115,7 +123,7 @@ class InstallScript(unittest.TestCase):
         with open(os.path.join(exec_dir, ".gitignore")) as fh:
             lines = fh.read().splitlines()
         self.assertIn("mine", lines)
-        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "mine", "*.lock", "work/", ".runs/"]))
+        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "mine", "*.lock", "work/", ".runs/", "history.md"]))
 
     def test_bash_with_only_a_profile_keeps_using_it(self):
         with open(os.path.join(self.home, ".profile"), "w") as fh:
@@ -148,6 +156,41 @@ class InstallScript(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, odd)
             self.assertIn("its folder was not found", r.stderr, odd)
             self.assertNotIn("Traceback", r.stderr, odd)
+
+    @unittest.skipIf(shutil.which("git") is None, "needs git")
+    def test_takes_the_desk_state_from_the_state_branch(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        seed = os.path.join(self.tmp, "seed")
+        git = lambda *a, cwd=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd,
+                                                 check=True, capture_output=True)
+        git("init", "-q", "--bare", origin)
+        git("init", "-q", seed)
+        with open(os.path.join(seed, "README.md"), "w") as fh:
+            fh.write("app\n")
+        git("add", "README.md", cwd=seed)
+        git("commit", "-q", "-m", "init", cwd=seed)
+        git("push", "-q", origin, "HEAD:refs/heads/main", cwd=seed)
+        os.makedirs(os.path.join(seed, ".exec"))
+        with open(os.path.join(seed, ".exec", "profile.json"), "w") as fh:
+            json.dump({"human": {"confirmed": True, "one_line": "from the branch"}}, fh)
+        with open(os.path.join(seed, ".exec", "inbox.jsonl"), "w") as fh:
+            fh.write('{"id": "I-0001"}\n')
+        git("checkout", "-q", "-b", "claude/exec-desk-state", cwd=seed)
+        git("add", ".exec", cwd=seed)
+        git("commit", "-q", "-m", "state", cwd=seed)
+        git("push", "-q", origin, "claude/exec-desk-state", cwd=seed)
+        shutil.rmtree(self.project)
+        git("clone", "-q", "-b", "main", origin, self.project)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("claude/exec-desk-state", r.stdout)
+        with open(os.path.join(self.project, ".exec", "profile.json")) as fh:
+            self.assertEqual(json.load(fh)["human"]["one_line"], "from the branch")
+        self.assertTrue(os.path.isfile(os.path.join(self.project, ".exec", "inbox.jsonl")))
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=self.project, capture_output=True, text=True)
+        self.assertEqual(status.stdout.strip(), "")
+        branch = subprocess.run(["git", "branch", "--show-current"], cwd=self.project, capture_output=True, text=True)
+        self.assertEqual(branch.stdout.strip(), "main")
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_refuses_a_subfolder_of_a_repository(self):
