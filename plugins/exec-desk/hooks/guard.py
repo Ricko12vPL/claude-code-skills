@@ -111,22 +111,30 @@ STATEMENT_WORDS = {"query", "sql", "statement", "statements"}
 # A string counts as SQL when, past leading space, semicolons, parentheses and comments, its first word starts a
 # statement in some dialect. The list is broad on purpose: a plain-text query that happens to start with "update" or
 # "show" is refused too, which errs towards asking; the operator allows such a tool under agent_tools.
-SQL_LEAD = re.compile(r"(?s)^(?:\s|;|\(|--[^\n\r]*(?:[\n\r]|$)|#[^\n\r]*(?:[\n\r]|$)|/\*(?!!).*?\*/)*")
+SQL_LEAD = re.compile(r"(?s)^(?:\s|;|\(|\{|--[^\n\r]*(?:[\n\r]|$)|#[^\n\r]*(?:[\n\r]|$))*")
 SQL_FIRST = {"select", "with", "insert", "update", "delete", "replace", "merge", "upsert", "drop", "alter", "create", "truncate",
              "rename", "grant", "revoke", "copy", "load", "call", "exec", "execute", "do", "prepare", "deallocate", "explain",
              "show", "describe", "desc", "values", "table", "set", "reset", "vacuum", "analyze", "optimize", "reindex", "refresh",
              "cluster", "lock", "unlock", "notify", "listen", "comment", "kill", "flush", "shutdown", "begin", "start", "commit",
              "rollback", "savepoint", "release", "pragma", "attach", "detach", "put", "remove", "undrop", "system", "export",
              "import", "use", "checkpoint", "discard", "handler", "install", "uninstall", "purge", "backup", "restore",
-             "unload"}
+             "unload", "declare", "end", "abort", "reassign", "security", "xa", "binlog", "change", "stop", "deny", "dbcc",
+             "msck"}
+# A statement word alone is a value as often as a statement ({"status": "stop"}); these few act on their own.
+SQL_ALONE = {"vacuum", "analyze", "checkpoint", "shutdown", "flush", "discard", "reset", "commit", "rollback", "abort"}
 
 
 def looks_like_sql(text):
-    body = text[SQL_LEAD.match(text).end():]
-    if body.startswith("/*!"):   # MySQL runs what is inside such a comment
+    """Does this string read as SQL? It does when its first word starts a statement, and also, failing closed, when it
+    has a block comment anywhere (Postgres nests them, MySQL runs /*! ... */), starts with an ODBC escape ({CALL ...}),
+    or holds a second statement after a semicolon, whatever the first one is ("END; DELETE FROM t")."""
+    if "/*" in text or text.lstrip().startswith("{") or re.search(r";\s*\S", text):
         return True
-    first = re.match(r"[A-Za-z_]+", body)
-    return bool(first) and first.group(0).lower() in SQL_FIRST
+    body = text[SQL_LEAD.match(text).end():]
+    first = re.match(r"([A-Za-z_]+)(\s*\S)?", body)
+    if not first or first.group(1).lower() not in SQL_FIRST:
+        return False
+    return bool(first.group(2)) or first.group(1).lower() in SQL_ALONE
 # What an adviser may use besides connector reads: tools that read, and the shell, which the guard limits to reads.
 ADVISER_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "Bash", "ToolSearch", "TodoWrite", "ListMcpResourcesTool",
                  "ReadMcpResourceTool", "NotebookRead", "TaskOutput", "BashOutput"}
@@ -1009,6 +1017,9 @@ def connector_reads(tool, allowed=(), tool_input=None):
     # A read followed by and/then is a read and something else (fetch_and_archive, get_then_dispatch);
     # search_public_and_private joins two things the search covers, and is a read.
     if any(w in ("and", "then") and i > 0 and words[i - 1] in READ_WORDS for i, w in enumerate(words)):
+        return False
+    joins = [i for i, w in enumerate(words) if w in ("and", "then")]
+    if joins and any(w in WRITE_WORDS for w in words[joins[0] + 1:]):   # get_issue_and_close: whatever comes after acts
         return False
     if any(w in WRITE_WORDS and (w not in NOUN_VERBS or i < reads[0]) for i, w in enumerate(words)):
         return False

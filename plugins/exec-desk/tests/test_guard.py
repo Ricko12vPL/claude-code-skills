@@ -525,7 +525,10 @@ class RoleConnectors(DeskCase):
                     "MERGE t USING u ON 1 = 1", "; DELETE FROM t", "-- c\rDELETE FROM t", "# c\nDELETE FROM t",
                     "/*!50000 DELETE FROM t */", "KILL 12", "LOAD DATA INFILE 'x' INTO TABLE t", "RENAME TABLE a TO b",
                     "LOCK TABLES t WRITE", "REFRESH MATERIALIZED VIEW v", "NOTIFY ch", "COMMENT ON TABLE t IS 'x'",
-                    "PREPARE p AS DELETE FROM t", "START TRANSACTION", "(DELETE FROM t)"):
+                    "PREPARE p AS DELETE FROM t", "START TRANSACTION", "(DELETE FROM t)", "END; DELETE FROM t",
+                    "ABORT; DROP TABLE t", "FETCH ALL FROM c; DELETE FROM t", "pricing review; DELETE FROM t",
+                    "DECLARE @x int; DELETE FROM t", "/* /* */ x */ DELETE FROM t", "{CALL purge()}", "REASSIGN OWNED BY a TO b",
+                    "XA COMMIT 'x'", "CHANGE MASTER TO MASTER_HOST='h'", "STOP SLAVE"):
             self.assertEqual(self.call("mcp__mysql__mysql_query", tool_input={"sql": sql}), "deny", sql)
         for shape in ({"q": "DELETE FROM t"}, {"sql": ["DELETE FROM t"]}, {"statements": [{"text": "UPDATE t SET a = 1"}]}):
             self.assertEqual(self.call("mcp__Cloudflare__d1_database_query", tool_input=shape), "deny", shape)
@@ -552,6 +555,8 @@ class RoleConnectors(DeskCase):
                      "mcp__x__search_and_email", "mcp__x__read_and_ack"):
             self.assertEqual(self.call(tool), "deny", tool)
         self.assertIsNone(self.call("mcp__Slack__slack_search_public_and_private", tool_input={"query": "pricing"}))
+        for tool in ("mcp__x__get_issue_and_close", "mcp__x__search_logs_and_delete", "mcp__x__get_data_then_archive"):
+            self.assertEqual(self.call(tool), "deny", tool)
 
     def test_a_read_word_beside_a_write_word_is_not_a_read(self):
         for tool in ("mcp__x__search_and_void_invoices", "mcp__x__fetch_and_archive", "mcp__x__read_and_close_ticket",
