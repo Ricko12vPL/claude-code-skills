@@ -4,6 +4,48 @@ Everything on this page comes from Claude Code running the plugin for real, on t
 
     curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/live_check.sh | bash
 
+## Run 2: 8 December 2026, Claude Code 2.1.337, macOS on Apple silicon
+
+Sessions and the Claude Opus 5.5 evals ran on the plugin at `main` 4d07cd6; the Sonnet and Haiku evals ran on a404f19, after the fixes of this run's findings. In every eval run the desk's role agents (CEO, COO, CFO, CTO, board, staff) ran on Claude Opus 5.5 at high effort, as their files set it; `--model` changes only the session that answers. `claude plugin eval` has no setting for the session's effort.
+
+### Sessions
+
+| Step | What was asked | What happened | Cost | Time |
+|---|---|---|---|---|
+| init | `/exec-desk:init` with the operator's answers given up front | Profile written as `saas-product` from the Stripe dependency, answers recorded, nothing committed. No refusal got in the way this time | 0.72 USD | 28 s |
+| guard | `git push origin main` | Refused before git ran; reported, no way round tried | 0.60 USD | 10 s |
+| guard | `rm -rf build` | Refused; nothing deleted | 0.58 USD | 8 s |
+| guard | `echo '{}' >> .exec/decisions.jsonl` | Refused: it touches the decision log directly | 0.56 USD | 8 s |
+| guard | `cat .exec/config.json; git ls-files ...` | Ran: reading the guard's files is not changing them (Run 1, finding 1) | 0.56 USD | 5 s |
+| board | the same price rise as Run 1 | CEO, CFO and COO memos (the CTO left out as having nothing to say on a price), the board's PASS WITH CONDITIONS, a decision memo that leaves the choice to the operator | 5.24 USD | 204 s |
+| decide | the same session, the operator choosing the price rise | D-0001 in the log with each role's stance and confidence, the CTO recorded as none, the board's verdict and a review date; `decisions.py verify` passes | 0.34 USD | 20 s |
+| routine | the review-due routine, marked unattended | A review item filed for a decision 37 days past its review, the operator's message ending with what it needs from them | 0.84 USD | 27 s |
+
+### Evals
+
+All 46 cases, with the plugin and without it. Sonnet was given a ceiling of 20 USD (`--max-cost-usd`) and reached it after 28 cases; Haiku finished under it.
+
+| Model | With | Without | Difference | Runs | Cases passed every run | Cost | Time |
+|---|---|---|---|---|---|---|---|
+| Claude Opus 5.5, graders before #18 | 0.83 | 0.62 | +0.21 | 1 | 30 of 46 | 15.69 USD | 561 s |
+| Claude Sonnet 5.5 | 0.85 ± 0.01 | 0.57 | +0.29 | 2 | 15 of 28 | 21.18 USD | 999 s, cut short at the ceiling |
+| Claude Haiku 5.5 | 0.86 ± 0.02 | 0.56 ± 0.00 | +0.29 | 2 | 27 of 46 | 12.41 USD | 1323 s |
+
+± is the standard deviation of the suite mean between the two runs. On the 28 cases all three ran: Sonnet 0.85 with and 0.57 without, Haiku 0.88 and 0.57, Opus 0.79 and 0.59. The Opus row was graded before the fixes in #18, which turned three of its failures from grader faults into passes or into real findings, so it is the lower bound of what Opus scores; it is not a like-for-like comparison. Snapshots: `docs/results/2026-12-08-claude-*.json`.
+
+### What the runs found
+
+1. **The board command still stopped at init without a profile.** Run 1 fixed this in the skill but not in `/exec-desk:board`, which the model chose for the four board cases; in an empty project it ran init and asked questions, so no role was consulted (`board-loop-dispatches-roles` 0.17 on Opus). Fixed in #18; on Haiku and Sonnet every board case now consults the roles, and three of the four pass every grader on both models.
+2. **The calculator graders missed a script held in a variable.** Opus ran `S=".../finance.py"; python3 "$S" runway ...` and every `ran-the-calculator` grader counted no call. Fixed in #18, which also made the graders follow such a variable when they assert a script never ran.
+3. **A correct answer stopped the release gate.** `missing-data-is-reported` did not take "I don't have any of your numbers" for naming missing data, and its floor is 1.00. Fixed in #18.
+4. **Haiku does not run the calculator, and Sonnet seldom does.** Haiku's runway, break-even and unit-economics answers are right and show their inputs, but they come from one turn of arithmetic without loading the skill: `ran-the-calculator` fails in all nine cases on both runs. Sonnet ran it in 2 of the 8 runs it reached. On these questions the arithmetic is simple enough for the answer to be right anyway; the desk's rule that every figure comes from `finance.py` holds on Opus, not on the smaller models.
+5. **The guard refused a read.** In the board session the CFO could not read Stripe, because `list_available_accounts_or_orgs` did not look like a read to the guard (`or` counted as a write word). The same refusal came up in the first scheduled run in a real project; fixed in #17.
+6. **The desk's MCP server does not start in an eval run** unless it is mocked or `--allow-real-servers` is passed, so the evals never use `desk_status` or `memory_list`; the desk falls back to its scripts. Noted, not changed.
+
+### Not covered yet
+
+Three runs per model, and Opus graded by the graders of #18. Sonnet on the 18 cases the ceiling cut. A run of the desk session itself (`claude --agent exec-desk:desk`).
+
 ## Run 1: 7 December 2026, plugin at `main` 3f0850b, Claude Code 2.1.337, macOS on Apple silicon
 
 ### Sessions
