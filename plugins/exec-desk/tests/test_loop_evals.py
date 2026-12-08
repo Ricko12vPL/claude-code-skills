@@ -60,6 +60,22 @@ class Grades(unittest.TestCase):
         result = loop_evals.grade(case, "x", [], ".", set(), silent)[0]
         self.assertEqual((result["passed"], result["note"]), (False, "the judge gave no verdict (stop: max_tokens)"))
 
+    def test_empty_matches_are_counted_as_javascript_counts_them(self):
+        # an empty match moves on by one character, or by one code point in unicode mode, where stepping into a
+        # surrogate pair would match the same place forever
+        self.assertEqual(loop_evals.match_count("\\b", "ab cd"), 4)
+        self.assertEqual(loop_evals.match_count("(?:)", "\U0001F600\U0001F600", "u"), 3)
+        self.assertEqual(loop_evals.match_count("", "a\U0001F600b", "u"), 4)
+        self.assertEqual(loop_evals.match_count("", "a\U0001F600b"), 5)
+
+    def test_only_a_first_line_that_says_pass_is_a_pass(self):
+        case = self.case({"type": "llm", "rubric": "PASS if anything."})
+        verdicts = {"PASS\nok": True, "**PASS**": True, "pass.": True, "FAIL\nno": False,
+                    "Pass/fail: FAIL": False, "PASSES": False, "Pass? No. FAIL": False}
+        for reply, want in verdicts.items():
+            got = loop_evals.grade(case, "x", [], ".", set(), models.Scripted([models.text(reply)]))[0]
+            self.assertEqual(got["passed"], want, reply)
+
     def test_tool_used_counts_matching_calls_between_min_and_max(self):
         grader = loop_evals.load_case("runway-uses-the-calculator")["graders"]
         ran = next(g for g in grader if g["name"] == "ran-the-calculator")

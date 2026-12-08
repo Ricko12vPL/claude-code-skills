@@ -118,7 +118,9 @@ def match_count(pattern, text, flags="", limit=None):
         raise RuntimeError(NEEDS_NODE)
     script = ("const [p, f, t, n] = JSON.parse(require('fs').readFileSync(0, 'utf8')); let r;"
               " try { r = new RegExp(p, f.replace('g', '') + 'g'); } catch (e) { process.stderr.write(e.message); process.exit(3); }"
-              " let k = 0, m; while ((n === null || k < n) && (m = r.exec(t)) !== null) { k++; if (m[0] === '') r.lastIndex++; }"
+              " const wide = r.unicode || r.unicodeSets;"
+              " let k = 0, m; while ((n === null || k < n) && (m = r.exec(t)) !== null) { k++;"
+              " if (m[0] === '') r.lastIndex += wide && t.codePointAt(r.lastIndex) > 0xffff ? 2 : 1; }"
               " process.stdout.write(String(k))")
     out = subprocess.run([NODE, "-e", script], input=json.dumps([pattern, flags, text, limit]), capture_output=True,
                          text=True, timeout=30)
@@ -175,8 +177,11 @@ def judge(rubric, answer, steps, client):
     for _attempt in range(2):   # a reply with no text is no verdict: ask once more, then say so
         response = client.complete("You are a strict, fair grader.", [{"role": "user", "content": prompt}], [])
         text = loops.final_text(response.get("content", [])).strip()
-        if text:
-            return re.match(r"[\W_]*PASS\b", text, re.I) is not None, text[:300]
+        if text:   # the verdict is the first line alone, markdown and punctuation aside; anything else is no verdict
+            first = re.sub(r"[^A-Za-z]", "", text.splitlines()[0]).upper()
+            if first in ("PASS", "FAIL"):
+                return first == "PASS", text[:300]
+            return False, "the judge's first line is not PASS or FAIL: " + text[:300]
     return False, "the judge gave no verdict (stop: %s)" % response.get("stop_reason")
 
 
