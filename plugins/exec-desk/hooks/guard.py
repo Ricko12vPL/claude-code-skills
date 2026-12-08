@@ -19,6 +19,9 @@ For the desk's own agents:
 6. The staff agent prepares reversible work: it writes only inside a git worktree under .exec/work/,
    on a branch named exec/... or claude/..., may commit and push that branch and open a draft pull
    request, and never touches files that run automatically (.github, .claude, .exec, .git, .husky).
+7. The advisers (CEO, COO, CFO, CTO, the board) keep, of the session's tools, only those that read and the limited
+   shell; a connector tool only when its name reads as a read and it is handed no SQL, or when the operator lists it
+   under agent_tools.
 
 For a routine run, which nobody attends:
 7. An irreversible action is refused even when a decision covers it, and so is recording or closing
@@ -97,14 +100,21 @@ WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete",
                "patch", "stage", "kill", "extend", "record", "fire", "request", "transfer", "replace", "assign", "authorize",
                "change", "manage", "save", "sync", "or", "archive", "void", "close", "lock", "unlock", "invoke", "notify",
                "commit", "insert", "upsert", "refund", "charge", "finalize", "grant", "revoke", "dismiss", "exec", "call"}
-# Tool names that run a statement given in their input: they read only when that statement does.
-STATEMENT_WORDS = {"query", "sql"}
-READ_STATEMENT = re.compile(r"(?is)^\s*(select|with|show|explain|describe|desc|values|table)\b")
-WRITE_STATEMENT = re.compile(r"(?i)\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|copy|call|exec|execute|"
-                             r"vacuum|replace|upsert|attach|detach|pragma|set|lock|refresh|reindex|comment|rename)\b")
+# Words that name a thing as often as an action (get_commit, retrieve_charge, get_call_transcript): they mark a write
+# only before the first read word of a name. The other write words mark a write wherever they stand.
+NOUN_VERBS = {"commit", "charge", "call", "record", "run", "link", "request", "lock", "archive", "close", "label", "comment",
+              "schedule", "stage", "transfer", "set", "import", "mark", "share", "copy", "start", "stop", "fire", "claim"}
+# Tool names that run a statement given in their input. A statement can write through a plain SELECT (SELECT ... INTO,
+# a function with side effects), so a connector given SQL never counts as a read; the operator allows such a tool by
+# name under agent_tools or unattended_tools.
+STATEMENT_WORDS = {"query", "sql", "statement", "statements"}
+SQL = re.compile(r"(?is)^\s*(?:(?:--[^\n]*\n|/\*.*?\*/)\s*)*"
+                 r"(select|with|insert\s+into|update\s+\S+\s+set|delete\s+from|drop|alter|create|truncate|grant|revoke"
+                 r"|merge\s+into|copy|call\s+[\w.]+\s*\(|exec|execute|explain|show\s+\w|vacuum|analyze|pragma|begin|commit"
+                 r"|rollback|do\s+\$|replace\s+into|upsert|values\s*\(|table\s+\w|set\s+\w+\s*(=|to)\b)\b")
 # What an adviser may use besides connector reads: tools that read, and the shell, which the guard limits to reads.
 ADVISER_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "Bash", "ToolSearch", "TodoWrite", "ListMcpResourcesTool",
-                 "ReadMcpResourceTool", "NotebookRead"}
+                 "ReadMcpResourceTool", "NotebookRead", "TaskOutput", "BashOutput"}
 READ_ONLY = {"ls", "cat", "head", "tail", "wc", "grep", "egrep", "rg", "find", "date", "pwd", "echo", "sort", "uniq",
              "cut", "tr", "jq", "du", "stat", "file", "tree", "cd", "test", "true", "basename", "dirname", "realpath",
              "which", "nl", "column", "diff", "cmp", "comm"}
@@ -939,32 +949,36 @@ DESK_MCP_TOOLS = ("desk_status", "inbox_list", "decisions_list", "decision_get",
 
 
 def name_words(name):
-    """The words of a tool's own name, snake_case, kebab-case and camelCase alike: getJiraIssue is get, jira, issue."""
-    return [w for w in re.split(r"[^a-z]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower()) if w]
+    """The words of a tool's own name, snake_case, kebab-case and camelCase alike: getJiraIssue is get, jira, issue,
+    and URLFetch is url, fetch."""
+    spaced = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name))
+    return [w for w in re.split(r"[^a-z]+", spaced.lower()) if w]
 
 
-def statements(tool_input):
-    """The SQL-like strings in a tool's input: values under keys such as sql, query or statement."""
-    found = []
-    if isinstance(tool_input, dict):
-        for key, value in tool_input.items():
-            if isinstance(value, str) and re.search(r"(?i)sql|query|statement|command", str(key)):
-                found.append(value)
-            elif isinstance(value, (dict, list)):
-                found += statements(value if isinstance(value, dict) else {str(i): v for i, v in enumerate(value)})
-    return found
+def strings(value, key=""):
+    """Every string in a tool's input with the key it sits under; a list's items keep their list's key."""
+    if isinstance(value, str):
+        yield key, value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from strings(v, str(k))
+    elif isinstance(value, list):
+        for v in value:
+            yield from strings(v, key)
 
 
-def reads_statement(text):
-    """One statement that only reads: it starts as a read, has nothing after a semicolon, and names no write."""
-    body = text.strip().rstrip(";")
-    return bool(READ_STATEMENT.match(body)) and ";" not in body and not WRITE_STATEMENT.search(body)
+def given_sql(words, tool_input):
+    """Does the input hand this tool a SQL statement? Any string that reads as one, for a tool named for running
+    statements; a string under a sql or statement key, for any other tool."""
+    named = any(w in STATEMENT_WORDS for w in words)
+    return any(SQL.match(text) for key, text in strings(tool_input)
+               if named or re.search(r"(?i)sql|statement", key))
 
 
 def connector_reads(tool, allowed=(), tool_input=None):
     """May this connector tool run where only reads may (an unattended run, an adviser)? The desk's own read-only
     server by its exact names, what the operator listed, and tools whose name reads as a read and says nothing else;
-    a tool that runs a statement given in its input (query, sql) reads only when that statement only reads."""
+    a tool handed a SQL statement in its input is never a read by name (see STATEMENT_WORDS)."""
     if tool.startswith(DESK_MCP) and tool[len(DESK_MCP):] in DESK_MCP_TOOLS:
         return True
     for pattern in allowed or ():
@@ -974,11 +988,12 @@ def connector_reads(tool, allowed=(), tool_input=None):
         except re.error:
             continue
     words = name_words(tool.split("__")[-1])
-    if not any(w in READ_WORDS for w in words) or any(w in WRITE_WORDS for w in words):
+    reads = [i for i, w in enumerate(words) if w in READ_WORDS]
+    if not reads or "and" in words or "then" in words:   # no read, or two actions in one name (fetch_and_archive)
         return False
-    if any(w in STATEMENT_WORDS for w in words):
-        return all(reads_statement(text) for text in statements(tool_input))
-    return True
+    if any(w in WRITE_WORDS and (w not in NOUN_VERBS or i < reads[0]) for i, w in enumerate(words)):
+        return False
+    return not given_sql(words, tool_input)
 
 
 def decide(payload, project_dir, today, env=None):
@@ -1098,6 +1113,7 @@ def decide(payload, project_dir, today, env=None):
 def on_error(payload, error):
     """What to answer when the guard itself failed: never let a risky call through unasked."""
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
+    tool = tool if isinstance(tool, str) else str(tool)
     role = role_of(payload.get("agent_type"))
     if role and (tool == "Bash" or tool in WRITERS):
         return _decision("deny", "exec-desk guard failed (%s); desk agents are refused until it works." % error)

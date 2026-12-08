@@ -513,12 +513,36 @@ class RoleConnectors(DeskCase):
         for role in (None, "exec-desk:desk", "exec-desk:staff"):
             self.assertIsNone(self.call("WebFetch", role=role, tool_input={"url": "https://example.com"}), role)
 
-    def test_a_query_tool_reads_only_with_a_reading_statement(self):
-        self.assertIsNone(self.call("mcp__warehouse__query", tool_input={"sql": "SELECT count(*) FROM users"}))
-        self.assertIsNone(self.call("mcp__notion__query_data_sources", tool_input={"filter": {"status": "open"}}))
-        for sql in ("DROP TABLE users", "SELECT 1; DELETE FROM users", "WITH x AS (DELETE FROM users RETURNING *) SELECT * FROM x",
-                    "select * from t; update t set a = 1"):
-            self.assertEqual(self.call("mcp__Cloudflare__d1_database_query", tool_input={"sql": sql}), "deny", sql)
+    def test_a_connector_given_sql_is_not_a_read_unless_the_operator_allows_it(self):
+        # SQL can write through a SELECT (INTO, a function with side effects), so no statement counts as a read
+        for sql in ("SELECT count(*) FROM users", "DROP TABLE users", "SELECT * INTO backup_t FROM t",
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity", "SELECT purge_inactive_users()",
+                    "  -- note\n  select 1", "/* x */ WITH x AS (DELETE FROM users RETURNING *) SELECT * FROM x"):
+            self.assertEqual(self.call("mcp__warehouse__query", tool_input={"sql": sql}), "deny", sql)
+        for shape in ({"q": "DELETE FROM t"}, {"sql": ["DELETE FROM t"]}, {"statements": [{"text": "UPDATE t SET a = 1"}]}):
+            self.assertEqual(self.call("mcp__Cloudflare__d1_database_query", tool_input=shape), "deny", shape)
+        self.assertIsNone(self.call("mcp__warehouse__query", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__query$"]},
+                                    tool_input={"sql": "SELECT 1"}))
+
+    def test_a_query_in_words_is_a_read(self):
+        for tool, given in (("mcp__Notion__notion-query-sessions", {"query": "pricing review"}),
+                            ("mcp__datadog__query_metrics", {"query": "avg:system.cpu.user{*}"}),
+                            ("mcp__granola__query_granola_meetings", {"query": "what did we decide about updates"}),
+                            ("mcp__notion__query_data_sources", {"filter": {"status": "open"}})):
+            self.assertIsNone(self.call(tool, tool_input=given), tool)
+
+    def test_nouns_that_are_also_verbs_do_not_hide_a_read(self):
+        for tool in ("mcp__github__get_commit", "mcp__stripe__retrieve_charge", "mcp__gong__get_call_transcript",
+                     "mcp__github__getCommitStatus", "mcp__salesforce__get_record", "mcp__github__get_workflow_run_logs",
+                     "mcp__PayPal__show_payment_link_status", "mcp__x__URLFetch", "mcp__x__getHTTPRequestLog"):
+            self.assertIsNone(self.call(tool), tool)
+        for tool in ("mcp__x__commit_changes", "mcp__stripe__charge_customer", "mcp__x__run_report", "mcp__x__close_ticket"):
+            self.assertEqual(self.call(tool), "deny", tool)
+
+    def test_two_actions_in_one_name_are_not_a_read(self):
+        for tool in ("mcp__x__fetch_and_trigger", "mcp__x__get_then_dispatch", "mcp__x__list_and_kick", "mcp__x__find_and_ban",
+                     "mcp__x__search_and_email", "mcp__x__read_and_ack"):
+            self.assertEqual(self.call(tool), "deny", tool)
 
     def test_a_read_word_beside_a_write_word_is_not_a_read(self):
         for tool in ("mcp__x__search_and_void_invoices", "mcp__x__fetch_and_archive", "mcp__x__read_and_close_ticket",
@@ -531,6 +555,12 @@ class RoleConnectors(DeskCase):
             out = guard.on_error({"tool_name": tool, "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom")
             self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", tool)
         self.assertIsNone(guard.on_error({"tool_name": "Read", "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom"))
+        out = guard.on_error({"tool_name": ["Bash"], "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom")
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_an_adviser_can_read_its_own_background_output(self):
+        for tool in ("TaskOutput", "BashOutput"):
+            self.assertIsNone(self.call(tool), tool)
 
 
 if __name__ == "__main__":

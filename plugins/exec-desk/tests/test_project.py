@@ -500,7 +500,11 @@ class Evals(unittest.TestCase):
 
     def test_the_guard_sees_every_tool_and_only_the_connector_roles_are_told_about_connectors(self):
         hooks = json.loads(read(os.path.join(ROOT, "hooks", "hooks.json")))
-        self.assertEqual(hooks["hooks"]["PreToolUse"][0]["matcher"], ".*")
+        matcher = re.compile(hooks["hooks"]["PreToolUse"][0]["matcher"])
+        for tool in ("Bash", "Write", "Edit", "PowerShell", "Skill", "WebFetch", "SendMessage", "mcp__x__y", "SomeFutureTool", "Agent"):
+            self.assertTrue(matcher.fullmatch(tool), tool)
+        for tool in ("Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch", "TaskOutput", "BashOutput"):
+            self.assertFalse(matcher.fullmatch(tool), "the tools that only read skip the hook's start-up cost: " + tool)
         for role in ("ceo", "coo", "cfo", "cto"):
             self.assertIn("Connectors:", read(os.path.join(ROOT, "agents", role + ".md")), role)
         for role in ("desk", "board", "staff"):

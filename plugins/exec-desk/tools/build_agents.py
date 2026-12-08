@@ -23,8 +23,9 @@ CONNECTORS = ("\n\nConnectors: you have the session's connector (MCP) tools, to 
                 "The same hook refuses any connector tool whose name does not read as a read (list, get, search, fetch, query and "
                 "the like), so nothing is created, sent, changed or deleted through them; cite each figure with the tool it came "
                 "from. The desk's own state is in the `exec-desk` tools (`desk_status`, `decisions_list`, `memory_list` and the "
-                "rest). Tools that neither read nor run a read-only command (fetching a web page, a skill, a message to another "
-                "session, a schedule) are refused to you as well.")
+                "rest). A connector tool handed a SQL statement is refused unless the operator allowed it by name. Of the "
+                "session's other tools you keep only those that read; a built-in tool that fetches a web page, runs a skill, "
+                "messages another session or schedules work is refused.")
 SHELL.update({
     "staff": ("Your shell is limited by a hook to these scripts, to read-only commands such as `ls`, `cat`, `grep`, `find` and "
               "`git log`, and to the worktree commands in your playbook, one line at a time, without redirection, without a variable "
