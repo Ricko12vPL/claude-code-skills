@@ -94,8 +94,9 @@ def log_rows(desk):
 
 
 # Windows cannot open a folder as a descriptor, so there the briefs are listed and read by path, each one checked with
-# lstat first: a link or other reparse point is never listed or read. A brief swapped for a link between that check and
-# the read is the one gap left there; elsewhere every read goes through the folder's descriptor.
+# lstat first: a link or other reparse point is never listed or read. A brief or its folder swapped for a link between
+# that check and the read is caught after opening: the file opened must be the very file that was checked (the same
+# device and file index), or nothing is read. Elsewhere every read goes through the folder's descriptor.
 DIR_FD = os.open in os.supports_dir_fd and os.stat in os.supports_dir_fd and os.name != "nt"
 REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
@@ -216,11 +217,19 @@ def brief_read(desk, args):
         raise Refused("No brief has been written yet.")
     if name not in names:   # only a file listed in the briefs folder: no path, no `..`, nothing else under .exec/
         raise Refused("No brief named %r; briefs_list gives the names." % name)
-    if not DIR_FD:   # listed just now, so a regular file that is not a link; open it by path
+    if not DIR_FD:   # by path; then the file opened must be the one checked
+        path = os.path.join(desk, "briefs", name)
         try:
-            fd = os.open(os.path.join(desk, "briefs", name), os.O_RDONLY | NOFOLLOW)
+            checked = os.lstat(path)
+            if not plain(checked) or not stat.S_ISREG(checked.st_mode) or not plain(os.lstat(os.path.dirname(path))):
+                raise Refused("The brief %r is not a regular file in the briefs folder." % name)
+            fd = os.open(path, os.O_RDONLY | NOFOLLOW)
         except OSError as error:
             raise Refused("The brief %r cannot be read: %s" % (name, error.strerror))
+        opened = os.fstat(fd)
+        if (opened.st_dev, opened.st_ino) != (checked.st_dev, checked.st_ino):
+            os.close(fd)
+            raise Refused("The brief %r changed while it was being opened; nothing was read." % name)
         return read_brief(fd, name)
     folder = briefs_folder(desk)
     if folder is None:

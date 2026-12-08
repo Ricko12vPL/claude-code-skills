@@ -44,7 +44,7 @@ _WORD_UNIT = (r'(?:\\\\\\.|\\\\[^\\]|\\[^"\\n]|' + _HEREDOC + '|' + _PLAIN_LT + 
 START = (r'"command":\s*"(?:' + _UNIT + r'*?(?:[;&|(`]|\\n|' + HEREDOC_LINE + r'[;&|]))?' + WS + r'*'
          r'((then|do|else|elif|!|\{)' + WS + r'+)*')   # a new command
 NOJOIN = r'(?:(?!\\\\\\n)\S)'   # a character of a word that does not start a line join
-COMMAND = START + (r'((env|command|nohup|exec|builtin|time|sudo|nice|stdbuf|xargs)(' + WS + r'+-' + NOJOIN + r'+(' + WS + r'+[^\s-]' + NOJOIN + r'*)?)*' + WS + '+'
+COMMAND = START + (r'((env|command|nohup|exec|builtin|time|sudo|nice|stdbuf|xargs)(' + WS + r'+-' + NOJOIN + r'+(' + WS + r'+(?!\\\\\\n)[^\s-]' + NOJOIN + r'*)?)*' + WS + '+'
                    r'|timeout(' + WS + r'+(-s|--signal|-k|--kill-after)' + WS + r'+' + NOJOIN + r'+|' + WS + r'+-' + NOJOIN + r'+)*' + WS + r'+' + NOJOIN + r'+' + WS + '+|uv' + WS + '+run' + WS + '+'
                    r'|[A-Za-z_]\w*=[^\s;&|]*' + WS + '+)*')
 REST = r'(?:[^"\\]|\\.)*?'        # the rest of the command, quoted text included (code given to -c)

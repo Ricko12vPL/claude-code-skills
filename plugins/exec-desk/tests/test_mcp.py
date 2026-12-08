@@ -181,6 +181,14 @@ class DeskServer(unittest.TestCase):
             os.symlink(os.path.join(self.dir, "secret.txt"), os.path.join(self.dir, ".exec", "inbox.jsonl"))
             self.assertIn("Deploy v2", fh.read())
 
+    def test_briefs_are_listed_and_read_on_this_platform(self):
+        # runs natively in the Windows CI job, where folders cannot be opened as descriptors and the path mode is used
+        with open(os.path.join(self.dir, ".exec", "briefs", "2099-12-31-morning-brief.md"), "w") as fh:
+            fh.write("Latest.")
+        listed = self.data(self.server.call("briefs_list"))
+        self.assertEqual(listed[0]["name"], "2099-12-31-morning-brief.md")
+        self.assertEqual(self.data(self.server.call("brief_read"))["text"], "Latest.")
+
     def test_briefs_are_listed_and_read_by_path_where_folders_cannot_be_opened(self):
         import desk_mcp
         with open(os.path.join(self.dir, ".exec", "briefs", "2026-12-08-morning-brief.md"), "w") as fh:
@@ -196,6 +204,21 @@ class DeskServer(unittest.TestCase):
             self.assertEqual(desk_mcp.brief_read(desk, {})["text"], "Morning.")
             with self.assertRaises(desk_mcp.Refused):
                 desk_mcp.brief_read(desk, {"name": "2099-01-01-morning-brief.md"})
+            # the brief swapped for a link between the check and the open: the file opened is not the one checked
+            real_open = os.open
+            brief = os.path.join(desk, "briefs", "2026-12-08-morning-brief.md")
+
+            def swap_then_open(path, *a, **k):
+                if path == brief:
+                    os.remove(brief)
+                    os.symlink(os.path.join(self.dir, "secret.txt"), brief)
+                return real_open(path, *a, **k) if path != brief else real_open(os.path.realpath(path), *a, **k)
+            desk_mcp.os.open = swap_then_open
+            try:
+                with self.assertRaises(desk_mcp.Refused):
+                    desk_mcp.brief_read(desk, {"name": "2026-12-08-morning-brief.md"})
+            finally:
+                desk_mcp.os.open = real_open
         finally:
             desk_mcp.DIR_FD = saved
 
