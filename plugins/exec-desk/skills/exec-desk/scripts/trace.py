@@ -47,7 +47,10 @@ def read_small(path, limit=1 << 20, follow=True):
 
 
 def open_to_append(path, create=True):
-    """A regular file opened for appending, never through a link and never blocking on a pipe."""
+    """A regular file opened for appending, never through a link (the file's own or a linked `.exec/` folder) and
+    never blocking on a pipe."""
+    if os.path.islink(os.path.dirname(os.path.abspath(path))):
+        raise OSError("linked folder: %s" % os.path.dirname(path))
     flags = os.O_WRONLY | os.O_APPEND | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     fd = os.open(path, flags | (os.O_CREAT if create else 0), 0o644)
     if not stat.S_ISREG(os.fstat(fd).st_mode) or os.path.islink(path):
