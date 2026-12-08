@@ -16,7 +16,10 @@
 #     decide   the same session continued: the operator's decision recorded with each role's position and the verdict
 #   4 routine  the review-due routine as a scheduled run would start it, marked unattended
 #   5 evals    the plugin's eval cases, with and without the plugin, one run each
-# The last step takes longest; EXEC_DESK_LIVE_SKIP_EVALS=1 leaves it out.
+# The last step takes longest; EXEC_DESK_LIVE_SKIP_EVALS=1 leaves it out, EXEC_DESK_LIVE_ONLY_EVALS=1 runs only it.
+# Comparing models: EXEC_DESK_LIVE_MODELS="claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5" EXEC_DESK_LIVE_RUNS=3
+# runs the eval step once per model with three runs of each case, keeps results/evals-<model>.json for each, and writes
+# results/evals-models.md: per model the mean with and without the plugin and how far it moves between runs.
 set -u
 main() {   # the whole script is read before any of it runs: under `curl | bash` a command reading stdin would eat the rest
 BASE="${EXEC_DESK_LIVE_DIR:-$HOME/exec-desk-live}"
@@ -24,6 +27,9 @@ mkdir -p "$BASE" && BASE="$(cd "$BASE" && pwd)" || { echo "cannot use $BASE"; ex
 REPO="${EXEC_DESK_LIVE_REPO:-https://github.com/Ricko12vPL/claude-code-skills.git}"
 REF="${EXEC_DESK_LIVE_REF:-main}"
 MODEL="${EXEC_DESK_LIVE_MODEL:-claude-opus-5-5}"
+MODELS="${EXEC_DESK_LIVE_MODELS:-$MODEL}"
+RUNS="${EXEC_DESK_LIVE_RUNS:-1}"
+case "$RUNS" in ''|*[!0-9]*|0) echo "EXEC_DESK_LIVE_RUNS must be a whole number above 0"; exit 1 ;; esac
 OUT="$BASE/results"
 PROJECT="$BASE/project"
 PLUGIN="$BASE/plugin/plugins/exec-desk"
@@ -75,6 +81,7 @@ run() {
   [ "$status" -eq 0 ] || FAILED="$FAILED $name"
 }
 
+if [ "${EXEC_DESK_LIVE_ONLY_EVALS:-0}" != "1" ]; then
 RUN_OPTS="--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep Skill" run 1-init \
 "Run /exec-desk:init for this project. Nobody will answer questions, so use these as the operator's answers: project type saas-product, stage growth, description 'invoicing for freelance designers', customer 'freelance designers', the one metric 'net revenue retention', no hard constraints, shared desk. Then stop."
 
@@ -99,13 +106,23 @@ EXEC_DESK_UNATTENDED=1 RUN_OPTS="--permission-mode acceptEdits --allowedTools Ba
 
 rm -rf "$OUT/desk-state"
 cp -R .exec "$OUT/desk-state" 2>/dev/null
+fi
 
 if [ "${EXEC_DESK_LIVE_SKIP_EVALS:-0}" != "1" ]; then
   say "5-evals"
-  rm -f "$OUT/evals.json" "$OUT/evals.html"   # a result left by an earlier run must not pass for this one
-  ( cd "$PLUGIN" && claude plugin eval . --scaffold --allow-tools Bash Write Edit --trust-plugin --runs 1 -j 4 \
-      --model "$MODEL" --no-publish --json "$OUT/evals.json" --report "$OUT/evals.html" ) < /dev/null >> "$OUT/run.log" 2>&1
-  echo "5-evals: exit $?" | tee -a "$OUT/run.log"   # can be non-zero when a case fails a grader: a result, not a failure
+  rm -f "$OUT"/evals*.json "$OUT"/evals*.html "$OUT"/evals*.md   # a result left by an earlier run must not pass for this one
+  NAMED=""
+  for M in $MODELS; do
+    ( cd "$PLUGIN" && claude plugin eval . --scaffold --allow-tools Bash Write Edit --trust-plugin --runs "$RUNS" -j 4 \
+        --model "$M" --no-publish --json "$OUT/evals-$M.json" --report "$OUT/evals-$M.html" ) < /dev/null >> "$OUT/run.log" 2>&1
+    echo "5-evals $M: exit $?" | tee -a "$OUT/run.log"   # can be non-zero when a case fails a grader: a result, not a failure
+    [ -f "$OUT/evals-$M.json" ] && NAMED="$NAMED $M=$OUT/evals-$M.json" || FAILED="$FAILED 5-evals-$M"
+  done
+  FIRST="${MODELS%% *}"   # the gate, the table and the snapshot follow the first model listed
+  [ -f "$OUT/evals-$FIRST.json" ] && cp "$OUT/evals-$FIRST.json" "$OUT/evals.json" && cp "$OUT/evals-$FIRST.html" "$OUT/evals.html" 2>/dev/null
+  if [ -n "$NAMED" ]; then
+    python3 "$PLUGIN/tools/evals_report.py" models $NAMED > "$OUT/evals-models.md" 2>> "$OUT/run.log" && cat "$OUT/evals-models.md"
+  fi
   if [ -f "$OUT/evals.json" ]; then
     python3 "$PLUGIN/tools/evals_report.py" table "$OUT/evals.json" > "$OUT/evals.md" 2>> "$OUT/run.log"
     python3 "$PLUGIN/tools/evals_report.py" snapshot "$OUT/evals.json" --out "$OUT/evals-snapshot.json" 2>> "$OUT/run.log"

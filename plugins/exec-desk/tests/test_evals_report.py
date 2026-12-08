@@ -134,5 +134,47 @@ class Gate(unittest.TestCase):
             self.assertIn("| Case |", ok.stdout)
 
 
+def synthetic(scores_with, scores_without, cost=1.0, seconds=10):
+    """A run of two cases; scores_with[k] are the with-plugin scores of run k for both cases."""
+    cases = []
+    for c in range(2):
+        cases.append({"name": "case-%d" % c, "arms": {
+            "with": [{"score": runs[c], "passed": runs[c] == 1.0, "costUsd": cost, "durationSeconds": seconds} for runs in scores_with],
+            "without": [{"score": runs[c], "costUsd": cost, "durationSeconds": seconds} for runs in scores_without]}})
+    return {"cases": cases, "costUsd": cost * 4 * len(scores_with), "durationSeconds": seconds * 3}
+
+
+class Models(unittest.TestCase):
+    """One row per model: the suite mean with and without the plugin, how much it moves between runs, and the cost."""
+
+    def test_spread_is_taken_between_whole_runs(self):
+        run = synthetic([(1.0, 0.5), (0.5, 0.5), (1.0, 1.0)], [(0.0, 0.5), (0.5, 0.5), (0.0, 0.0)])
+        row = evals_report.model_row("claude-opus-5-5", run)
+        self.assertEqual(row["runs"], 3)
+        self.assertAlmostEqual(row["with"], (0.75 + 0.5 + 1.0) / 3)
+        self.assertAlmostEqual(row["with_sd"], evals_report.statistics.stdev([0.75, 0.5, 1.0]))
+        self.assertAlmostEqual(row["without"], (0.25 + 0.5 + 0.0) / 3)
+        self.assertAlmostEqual(row["delta"], row["with"] - row["without"])
+        self.assertEqual(row["cases"], 2)
+
+    def test_the_table_names_every_model_and_says_how_many_runs(self):
+        text = evals_report.models_markdown([("opus", synthetic([(1.0, 1.0)] * 3, [(0.0, 0.0)] * 3)),
+                                             ("haiku", synthetic([(0.5, 1.0)] * 3, [(0.5, 0.0)] * 3))])
+        self.assertIn("| Model |", text)
+        self.assertIn("| `opus` | 1.00 ± 0.00 | 0.00 ± 0.00 | +1.00 | 3 |", text)
+        self.assertIn("`haiku`", text)
+        self.assertIn("between whole runs", text)
+
+    def test_the_command_line_takes_name_equals_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "opus.json")
+            with open(path, "w") as fh:
+                json.dump(synthetic([(1.0, 1.0)] * 2, [(0.0, 0.0)] * 2), fh)
+            done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "evals_report.py"), "models", "opus=" + path],
+                                  capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("`opus`", done.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

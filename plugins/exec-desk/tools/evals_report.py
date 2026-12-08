@@ -7,6 +7,9 @@
                                                                   the scores, cost and time to keep in the repository
   python3 tools/evals_report.py gate <run.json> --floor evals/floor.json
                                                                   exit 1 when a case or the mean falls below its floor
+  python3 tools/evals_report.py models opus=<run.json> sonnet=<run.json> ...
+                                                                  one row per model: the suite mean with and without the
+                                                                  plugin, its spread between whole runs, cost and time
 
 <run.json> is what `claude plugin eval --json` writes (tools/live_check.sh keeps it as results/evals.json). With more than
 one run per case the table shows the mean and the standard deviation. The floor file holds the lowest score each case
@@ -81,6 +84,37 @@ def markdown(run):
     return "\n".join(lines) + "\n"
 
 
+def model_row(name, run):
+    """The suite mean of each whole run (run k of every case), then their mean and standard deviation: how much the
+    result moves from one run of the suite to the next, which is what a reader comparing models needs to know."""
+    def per_run(arm):
+        scores = [[r.get("score", 0.0) for r in c.get("arms", {}).get(arm, [])] for c in run.get("cases", [])]
+        runs = min((len(s) for s in scores), default=0)
+        return [_mean([s[k] for s in scores]) for k in range(runs)]
+    with_runs, without_runs = per_run("with"), per_run("without")
+    total = summary(run)
+    return {"model": name, "cases": total["cases"], "runs": len(with_runs),
+            "with": _mean(with_runs), "with_sd": _sd(with_runs),
+            "without": _mean(without_runs) if without_runs else None, "without_sd": _sd(without_runs),
+            "delta": _mean(with_runs) - _mean(without_runs) if without_runs else None,
+            "passed": total["passed"], "cost": total["cost"], "seconds": total["seconds"], "partial": total["partial"]}
+
+
+def models_markdown(named_runs):
+    lines = ["| Model | With | Without | Difference | Runs | Cases passed every run | Cost | Time |",
+             "|---|---|---|---|---|---|---|---|"]
+    for name, run in named_runs:
+        r = model_row(name, run)
+        without = "%.2f ± %.2f" % (r["without"], r["without_sd"]) if r["without"] is not None else "-"
+        delta = "%+.2f" % r["delta"] if r["delta"] is not None else "-"
+        lines.append("| `%s` | %.2f ± %.2f | %s | %s | %d | %d of %d | %.2f USD | %s s%s |" % (
+            r["model"], r["with"], r["with_sd"], without, delta, r["runs"], r["passed"], r["cases"], r["cost"],
+            r["seconds"], ", cut short" if r["partial"] else ""))
+    lines += ["", "± is the standard deviation of the suite mean between whole runs of the suite, so it shows how far "
+              "one run can move the result; with fewer than two runs it is 0."]
+    return "\n".join(lines) + "\n"
+
+
 def snapshot(run):
     """What is kept in the repository from a run: scores, cost and time; no prompts, transcripts or local paths."""
     keep_run = ("schemaVersion", "claudeVersion", "startedAt", "durationSeconds", "costUsd", "partial", "aggregates")
@@ -127,7 +161,19 @@ def main(argv=None):
     g = sub.add_parser("gate", allow_abbrev=False)
     g.add_argument("run")
     g.add_argument("--floor", required=True)
+    m = sub.add_parser("models", allow_abbrev=False)
+    m.add_argument("runs", nargs="+", metavar="NAME=RUN.json")
     args = ap.parse_args(argv)
+    if args.command == "models":
+        named = []
+        for item in args.runs:
+            name, sep, path = item.partition("=")
+            if not sep or not name or not path:
+                ap.error("give each run as NAME=RUN.json, not %r" % item)
+            with open(path, encoding="utf-8") as fh:
+                named.append((name, json.load(fh)))
+        sys.stdout.write(models_markdown(named))
+        return 0
     with open(args.run, encoding="utf-8") as fh:
         run = json.load(fh)
     if args.command == "table":
