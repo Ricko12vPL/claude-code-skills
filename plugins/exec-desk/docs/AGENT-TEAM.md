@@ -62,53 +62,30 @@ What the runs found is recorded as plainly as what they confirmed: a board comma
 
 ## Use it on a Mac
 
-You need Claude Code (`claude --version`), `python3` and `git`. Python 3 comes with Apple's Command Line Tools (`xcode-select --install`) or Homebrew (`brew install python`).
+You need Claude Code, signed in. `python3` and `git` come with Apple's Command Line Tools (`xcode-select --install`).
 
-**1. Install the plugin into one project.** In Terminal, from the project's folder:
+**1. Install, from your project's folder.**
 
     cd ~/path/to/your-project
-    claude plugin marketplace add Ricko12vPL/claude-code-skills
-    claude plugin install exec-desk@ricko12vpl-skills --scope local
+    curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/install.sh | sh
 
-**2. Set the desk up once.** Start Claude Code in the same folder and run these two, one at a time. `init` profiles the project and asks you to confirm it; `setup` installs the short command `exd`.
+The script installs the plugin for this project only, profiles the project, writes the desk's default settings to `.exec/`, installs the short command `exd`, adds `~/.local/bin` to your PATH if it is missing, and opens the desk. On the first start the desk asks a few questions about the project in one message. Running the script again is safe, and brings the plugin up to date.
 
-    claude
-    /exec-desk:init
-    /exec-desk:setup
-
-If `/exec-desk:setup` says `~/.local/bin` is not on your PATH, add it once:
-
-    echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
-
-**3. Ask a question.** Open a second Terminal window in the project and talk to the desk:
+**2. Ask.** From then on, in that folder:
 
     exd "Should we raise the team plan from 29 to 49 USD for new customers from January?"
 
-The desk frames the decision, runs the roles and the board, and ends with a decision memo and a question: what do you decide?
+The desk frames the decision, runs the roles and the board, and ends with a decision memo and a question: what do you decide? Answer in the same window, and it records your decision with an owner, an expected outcome and a review date.
 
-**4. Record what you decide.** Answer the desk in the same window, so each role's position and the board's verdict go into the log with your decision; the desk asks for anything still missing, such as the expected outcome, before it writes:
-
-    /exec-desk:decide Raise to 49 USD for new customers from 4 January; owner Ana; review on 1 April
-
-**5. See what is waiting.** `status` shows the inbox, decisions due for review, authorisations, scores and routines; `inbox` takes you through what the desk left for you.
-
-    /exec-desk:status
-    /exec-desk:inbox
-
-**6. Let it work while you are away (optional).** `routines` shows the routines and schedules them; `embed` copies the desk into the repository, so a cloud run finds it.
-
-    /exec-desk:routines
-    /exec-desk:embed
-
-To get a routine's message in Slack, name yourself under `notify` in `.exec/config.json`:
+Everything else is optional and available in the desk or in any Claude Code session in the project: `/exec-desk:status` shows what is waiting, `/exec-desk:inbox` goes through it, `/exec-desk:routines` schedules what the desk does while you are away, and `/exec-desk:embed` copies the desk into the repository so a cloud run finds it. To get a routine's message in Slack, name yourself under `notify` in `.exec/config.json`:
 
     "notify": {"tool": "mcp__Slack__slack_send_message", "field": "channel_id", "to": "<your Slack user ID>"}
 
-**7. Try it without touching a project.** One command runs `init`, the guard, a board decision, `decide`, a routine and the evals in a throwaway folder under `~/exec-desk-live`, loading the plugin from a fresh clone, and keeps the results:
+To try the whole thing without touching a project, `tools/live_check.sh` runs `init`, the guard, a board decision, `decide`, a routine and the evals in a throwaway folder under `~/exec-desk-live`, and keeps the results:
 
     curl -fsSL https://raw.githubusercontent.com/Ricko12vPL/claude-code-skills/main/plugins/exec-desk/tools/live_check.sh | bash
 
-The sessions take five to ten minutes and use your Claude Code subscription; the eval step at the end takes another ten to twenty.
+The sessions take five to ten minutes on your Claude Code subscription; the evals at the end take another ten to twenty.
 
 ## What it will not do
 
