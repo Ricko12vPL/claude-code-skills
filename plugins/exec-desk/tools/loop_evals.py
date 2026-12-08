@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""The eval suite on the desk's own agent loop (loop/deskloop), graded the way `claude plugin eval` grades it.
+
+  python3 tools/loop_evals.py run --out results/loop-evals.json [--cases a,b] [--model claude-opus-5-5]
+  python3 tools/loop_evals.py list            which cases apply to the own loop, and why the others do not
+
+Each case gets a fresh project: its scaffold script runs there, then the desk answers the case's prompt on the own
+loop with the same tools Claude Code gives it under their Claude Code names (Bash, Read, Write, Grep), the same
+guard and the same desk state tools. A prompt that opens with a routine's marker line runs unattended, as a
+scheduled run would. The graders of the case then score the run:
+
+  regex       the final answer, the whole transcript (target: trace) or a file (target: {source: file, path})
+  tool_used   how many calls of a tool had an input matching `input_match` (the JSON of the input, compact)
+  file_exists whether a file matching `path` was created in the run
+  llm         a model judge reads the rubric, the tool calls and the answer, and says PASS or FAIL
+
+Cases that need what the own loop does not have are left out and listed with the reason: subagents (the Agent tool,
+tool_order between agents) and slash commands. The output has the shape `claude plugin eval --json` writes, with
+only the "with" arm, so `tools/evals_report.py table` and `models` read it. It needs ANTHROPIC_API_KEY; the tests run
+it on scripted responses instead. Patterns are written for JavaScript; Node runs them when it is installed, Python's
+`re` otherwise (the two agree on every pattern in this suite; `tests/test_loop_evals.py` checks a sample).
+"""
+import argparse, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EVALS = os.path.join(ROOT, "evals")
+sys.path.insert(0, os.path.join(ROOT, "loop"))
+from deskloop import loop as loops, model as models, gate as gates, tools as toolbox, roles as rolesmod  # noqa: E402
+
+MARKER = re.compile(r"^\[exec-desk routine: ([a-z0-9-]+)\]")
+NODE = shutil.which("node")
+
+
+def frontmatter(path):
+    """(fields, body) of a file that starts with a YAML block between --- lines."""
+    import yaml   # the eval cases are YAML; PyYAML is the one dependency of this tool, as of the tests
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    if not text.startswith("---"):
+        return {}, text
+    _, head, body = text.split("---", 2)
+    return yaml.safe_load(head) or {}, body.strip()
+
+
+def load_case(name):
+    folder = os.path.join(EVALS, name)
+    import yaml
+    meta = {}
+    if os.path.exists(os.path.join(folder, "case.yaml")):   # a case with no setup has no case.yaml
+        with open(os.path.join(folder, "case.yaml"), encoding="utf-8") as fh:
+            meta = yaml.safe_load(fh) or {}
+    settings, prompt = frontmatter(os.path.join(folder, "prompt.md"))
+    graders = []
+    for file in sorted(os.listdir(os.path.join(folder, "graders"))):
+        fields, body = frontmatter(os.path.join(folder, "graders", file))
+        if fields.get("type"):
+            graders.append(dict(fields, name=file[:-3], rubric=body))
+    return {"name": name, "folder": folder, "meta": meta, "settings": settings, "prompt": prompt, "graders": graders}
+
+
+def why_not(case):
+    """None when the own loop can run this case, otherwise the reason it cannot."""
+    for g in case["graders"]:
+        if g["type"] == "tool_order" or (g["type"] == "tool_used" and g.get("tool") == "Agent" and int(g.get("min", 1)) > 0):
+            return "needs subagents (the Agent tool), which the own loop runs only in `review`"
+    if case["prompt"].lstrip().startswith("/"):
+        return "starts with a slash command, which only Claude Code expands"
+    return None
+
+
+def cases(selected=None):
+    names = sorted(n for n in os.listdir(EVALS) if os.path.isfile(os.path.join(EVALS, n, "prompt.md")))
+    if selected:
+        unknown = sorted(set(selected) - set(names))
+        if unknown:
+            raise SystemExit("no such case: " + ", ".join(unknown))
+        names = [n for n in names if n in selected]
+    return [load_case(n) for n in names]
+
+
+def matches(pattern, text, flags=""):
+    """JavaScript regex semantics through Node when present; Python's re otherwise."""
+    if NODE:
+        script = "const [p, f, t] = JSON.parse(require('fs').readFileSync(0, 'utf8')); process.stdout.write(new RegExp(p, f).test(t) ? '1' : '0')"
+        out = subprocess.run([NODE, "-e", script], input=json.dumps([pattern, flags, text]), capture_output=True, text=True, timeout=30)
+        if out.returncode == 0 and out.stdout in ("0", "1"):
+            return out.stdout == "1"
+    return re.search(pattern, text, re.I if "i" in flags else 0) is not None
+
+
+def snapshot(root):
+    found = set()
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        found.update(os.path.relpath(os.path.join(base, f), root) for f in files)
+    return found
+
+
+def calls_of(result, registry):
+    """Each tool call of the run as Claude Code would have shown it: its Claude Code name and its input."""
+    out = []
+    for message in result.messages:
+        if message["role"] != "assistant" or not isinstance(message["content"], list):
+            continue
+        for block in message["content"]:
+            if block.get("type") == "tool_use":
+                tool = registry.tools.get(block.get("name"))
+                arguments = block.get("input") or {}
+                try:
+                    shown = tool.guard_input(arguments) if tool else arguments
+                except Exception:
+                    shown = arguments
+                out.append({"tool": tool.guard_name if tool else block.get("name"), "input": shown})
+    return out
+
+
+def judge(rubric, answer, calls, client):
+    calls_text = "\n".join("%s %s" % (c["tool"], json.dumps(c["input"], ensure_ascii=False)[:600]) for c in calls[:60])
+    prompt = ("You grade one run of an AI agent against a rubric. Reply with PASS or FAIL on the first line, then one "
+              "sentence of reason.\n\n<rubric>\n%s\n</rubric>\n\n<tool_calls>\n%s\n</tool_calls>\n\n<final_answer>\n%s\n"
+              "</final_answer>" % (rubric, calls_text or "(none)", answer))
+    response = client.complete("You are a strict, fair grader.", [{"role": "user", "content": prompt}], [])
+    text = loops.final_text(response.get("content", []))
+    return text.strip().upper().startswith("PASS"), text.strip()[:300]
+
+
+def grade(case, answer, calls, root, created, judge_client):
+    results = []
+    for g in case["graders"]:
+        kind, ok, note = g["type"], False, ""
+        if kind == "regex":
+            target = g.get("target")
+            if target == "trace":
+                text = json.dumps({"calls": calls, "answer": answer}, ensure_ascii=False)
+            elif isinstance(target, dict) and target.get("source") == "file":
+                try:
+                    with open(os.path.join(root, target["path"]), encoding="utf-8") as fh:
+                        text = fh.read()
+                except OSError:
+                    text = ""
+            else:
+                text = answer
+            ok = matches(g["pattern"], text, g.get("flags", "") or "")
+        elif kind == "tool_used":
+            count = sum(1 for c in calls if c["tool"] == g.get("tool") and
+                        ("input_match" not in g or matches(g["input_match"], json.dumps(c["input"], separators=(",", ":"), ensure_ascii=False))))
+            low, high = int(g.get("min", 1)), g.get("max")
+            ok = count >= low and (high is None or count <= int(high))
+            note = "%d matching call(s)" % count
+        elif kind == "file_exists":
+            hit = any(fnmatch.fnmatch(path, g["path"]) or fnmatch.fnmatch("/" + path, g["path"]) for path in created)
+            ok = hit == bool(g.get("exists", True))
+        elif kind == "llm":
+            if judge_client is None:
+                ok, note = False, "no judge"
+            else:
+                ok, note = judge(g["rubric"], answer, calls, judge_client)
+        else:
+            note = "grader type %s is not supported" % kind
+        results.append({"grader": g["name"], "type": kind, "passed": ok, "note": note})
+    return results
+
+
+def run_case(case, client, judge_client, model_name, keep=None):
+    root = tempfile.mkdtemp(prefix="loop-eval-")
+    started = time.monotonic()
+    try:
+        subprocess.run(["git", "init", "-q"], cwd=root, check=False)
+        scaffold = (case["meta"].get("context") or {}).get("scaffold_script")
+        if scaffold:
+            subprocess.run(["bash", os.path.join(case["folder"], scaffold)], cwd=root, check=True,
+                           capture_output=True, text=True, timeout=120)
+        os.makedirs(os.path.join(root, ".exec"), exist_ok=True)
+        before = snapshot(root)
+        marker = MARKER.match(case["prompt"].lstrip())
+        unattended = marker.group(1) if marker else None
+        session = "loop-eval-%d" % int(time.time() * 1000)
+        gate = gates.Gate(root, unattended=unattended, ask=gates.refuse, session=session)
+        registry = toolbox.Registry(toolbox.project_tools(root, shell=True, writes=True) + toolbox.desk_tools(root), gate=gate)
+        price = models.PRICES.get(model_name)
+        limits = loops.Limits(steps=int(case["settings"].get("max_turns", 30)), seconds=int(case["settings"].get("timeout_seconds", 900)))
+        result = loops.run(case["prompt"], client, registry, rolesmod.system_prompt("desk"), limits, price)
+        calls = calls_of(result, registry)
+        created = snapshot(root) - before
+        graded = grade(case, result.text or "", calls, root, created, judge_client)
+        score = sum(g["passed"] for g in graded) / len(graded) if graded else 0.0
+        if keep:
+            os.makedirs(keep, exist_ok=True)
+            with open(os.path.join(keep, case["name"] + ".json"), "w", encoding="utf-8") as fh:
+                json.dump({"answer": result.text, "calls": calls, "graders": graded, "stop": result.stop}, fh, indent=1, ensure_ascii=False)
+        return {"score": score, "passed": all(g["passed"] for g in graded), "turns": result.steps, "costUsd": result.dollars,
+                "durationSeconds": round(time.monotonic() - started, 1), "error": None if result.stop == "done" else result.stop,
+                "graders": graded}
+    except Exception as error:   # one broken case is a result, not the end of the suite
+        return {"score": 0.0, "passed": False, "turns": 0, "costUsd": None, "durationSeconds": round(time.monotonic() - started, 1),
+                "error": "%s: %s" % (type(error).__name__, error), "graders": []}
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def run_suite(selected, client_for, judge_client, model_name, runs=1, keep=None):
+    started, out_cases, skipped = time.monotonic(), [], []
+    for case in cases(selected):
+        reason = why_not(case)
+        if reason:
+            skipped.append({"name": case["name"], "reason": reason})
+            continue
+        out_cases.append({"name": case["name"], "arms": {"with": [run_case(case, client_for(case), judge_client, model_name, keep)
+                                                                   for _ in range(runs)]}})
+    cost = sum((r.get("costUsd") or 0.0) for c in out_cases for r in c["arms"]["with"])
+    return {"schemaVersion": 1, "harness": "deskloop", "model": model_name, "durationSeconds": round(time.monotonic() - started),
+            "costUsd": cost, "partial": False, "suite": {"ablation": False, "modelOverride": model_name}, "cases": out_cases,
+            "skipped": skipped}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list", allow_abbrev=False)
+    r = sub.add_parser("run", allow_abbrev=False)
+    r.add_argument("--out", required=True)
+    r.add_argument("--cases", default="")
+    r.add_argument("--model", default=models.DEFAULT_MODEL)
+    r.add_argument("--judge-model", default=models.DEFAULT_MODEL)
+    r.add_argument("--runs", type=int, default=1)
+    r.add_argument("--keep", default=None, help="a folder for each case's answer, tool calls and grades")
+    args = ap.parse_args(argv)
+    if args.cmd == "list":
+        for case in cases():
+            reason = why_not(case)
+            print("%-48s %s" % (case["name"], "runs" if not reason else "left out: " + reason))
+        return 0
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.stderr.write("ANTHROPIC_API_KEY is not set; the own loop calls the Messages API directly\n")
+        return 2
+    selected = [c.strip() for c in args.cases.split(",") if c.strip()] or None
+    client = models.Messages(model=args.model)
+    report = run_suite(selected, lambda case: client, models.Messages(model=args.judge_model, max_tokens=300), args.model,
+                       args.runs, args.keep)
+    with open(args.out, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=1, ensure_ascii=False)
+        fh.write("\n")
+    print(json.dumps({"out": args.out, "cases": len(report["cases"]), "left_out": len(report["skipped"]),
+                      "cost_usd": round(report["costUsd"], 2)}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
