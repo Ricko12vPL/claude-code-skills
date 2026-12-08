@@ -86,7 +86,7 @@ MARKER_HOURS = 12
 OUTWARD = re.compile(r"\bgh\s+pr\s+(ready|comment|review)\b|\bgh\s+issue\s+(create|comment)\b"
                      r"|\bgh\s+pr\s+create\b(?![^\n;|&]*\s(?:--draft|-d)\b)")
 # A connector tool counts as a read when its name says so and nothing in it says otherwise. A heuristic, erring towards refusal.
-READ_WORDS = {"get", "list", "search", "read", "fetch", "find", "query", "describe", "view", "show", "whoami", "count", "status",
+READ_WORDS = {"get", "list", "search", "read", "fetch", "find", "query", "describe", "view", "show", "whoami", "count",
               "retrieve", "download", "lookup", "aggregate", "analytics"}
 WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete", "trash", "untrash", "write", "publish", "deploy",
                "redeploy", "merge", "invite", "comment", "schedule", "upload", "apply", "execute", "run", "set", "add", "remove",
@@ -920,8 +920,16 @@ def unattended(payload, project_dir, env=None):
     return "unattended" if env.get("EXEC_DESK_UNATTENDED") == "1" else None
 
 
+# The desk's own MCP server, as the plugin registers it, and its tools. All of them read; none of them writes.
+DESK_MCP = "mcp__plugin_exec-desk_exec-desk__"
+DESK_MCP_TOOLS = ("desk_status", "inbox_list", "decisions_list", "decision_get", "memory_list", "briefs_list", "brief_read")
+
+
 def connector_reads(tool, allowed=()):
-    """May an unattended run call this connector tool? Reads by name, plus what the operator listed under unattended_tools."""
+    """May an unattended run call this connector tool? The desk's own read-only server by its exact names, reads by
+    name, and what the operator listed under unattended_tools."""
+    if tool.startswith(DESK_MCP) and tool[len(DESK_MCP):] in DESK_MCP_TOOLS:
+        return True
     for pattern in allowed or ():
         try:
             if isinstance(pattern, str) and re.search(pattern, tool):
@@ -970,8 +978,8 @@ def decide(payload, project_dir, today, env=None):
         if tool == "Bash":
             if RESOLVES.search(command):
                 if role == "desk" and not routine:
-                    return _decision("ask", "exec-desk guard: the desk is about to resolve an inbox item. "
-                                            "Confirm only if this is your answer to it.")
+                    return _decision("ask", "exec-desk guard: the desk is about to resolve an inbox item or settle a "
+                                            "conflict in the desk's memory. Confirm only if this is your answer.")
                 return _decision("deny", "Only the operator resolves inbox items and settles conflicts in the desk's memory. "
                                          "Leave it open and say what you recommend.")
             allowed = [c for key in (("agent_commands", "staff_commands") if staff else ("agent_commands",))

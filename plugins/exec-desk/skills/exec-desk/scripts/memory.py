@@ -10,9 +10,10 @@ flagged as a conflict; nothing is overwritten. Only the operator settles a confl
   python3 memory.py list [--conflicts] [--due] [--key-prefix price.]
   python3 memory.py settle --key price.list --keep M-0002 --note "the pricing page is current"
 """
-import argparse, datetime, json, os, sys
+import argparse, datetime, json, os, re, sys
 
 REVIEW_DAYS = 90
+ID = re.compile(r"M-(\d{4,})")
 ROLES = ("operator", "desk", "ceo", "coo", "cfo", "cto", "board", "staff", "routine")
 
 
@@ -21,6 +22,15 @@ def parse_date(text):
         return datetime.date.fromisoformat(text).isoformat()
     except (TypeError, ValueError):
         sys.exit("not a date (YYYY-MM-DD): %r" % text)
+
+
+def well_formed(event):
+    """Has this event every field the memory reads, each of the right kind? One that has not is skipped whole."""
+    if not isinstance(event, dict) or not isinstance(event.get("key"), str):
+        return False
+    if event.get("type") == "fact":
+        return all(isinstance(event.get(f), str) for f in ("id", "value", "source", "date", "review")) and ID.fullmatch(event["id"])
+    return event.get("type") == "settle" and isinstance(event.get("keep"), str)
 
 
 def load(path):
@@ -33,7 +43,7 @@ def load(path):
                     event = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(event, dict) and event.get("type") in ("fact", "settle") and isinstance(event.get("key"), str):
+                if well_formed(event):
                     events.append(event)
     except FileNotFoundError:
         pass
@@ -78,7 +88,7 @@ def main(argv=None):
     a.add_argument("--key", required=True, help="a short dotted name, such as price.list or customers.paying")
     a.add_argument("--value", required=True)
     a.add_argument("--source", required=True, help="where it came from: a file, a link, a person, a decision id")
-    a.add_argument("--by", choices=ROLES, default="operator")
+    a.add_argument("--by", choices=ROLES, default="desk", help="who recorded it; the source says where it came from")
     a.add_argument("--date", default=datetime.date.today().isoformat(), help="when it was learnt")
     a.add_argument("--review", default=None, help="when to check it again; %d days after --date if left out" % REVIEW_DAYS)
     g = sub.add_parser("get", allow_abbrev=False)
@@ -103,7 +113,7 @@ def main(argv=None):
         review = parse_date(args.review) if args.review else (datetime.date.fromisoformat(date) + datetime.timedelta(days=REVIEW_DAYS)).isoformat()
         if not args.key.strip() or not args.value.strip() or not args.source.strip():
             sys.exit("a fact needs a key, a value and a source")
-        number = 1 + sum(1 for e in events if e["type"] == "fact")
+        number = 1 + max([int(ID.fullmatch(e["id"]).group(1)) for e in events if e["type"] == "fact"] or [0])
         conflicts = [f["id"] for f in held.get(args.key, []) if f["value"] != args.value]
         event = {"type": "fact", "id": "M-%04d" % number, "key": args.key, "value": args.value, "source": args.source,
                  "by": args.by, "date": date, "review": review, "conflicts_with": conflicts}

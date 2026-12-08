@@ -51,6 +51,16 @@ class Scan(unittest.TestCase):
         self.assertEqual((found[0]["first"], found[0]["last"]), ("2026-11-10", "2026-12-01"))
         self.assertEqual(found[0]["handled_by_hand"], 4, "every one was resolved by the operator")
 
+    def test_what_the_desk_already_files_by_itself_is_not_proposed_again(self):
+        with open(os.path.join(self.dir, ".exec", "inbox.jsonl"), "a") as fh:
+            for n, day in enumerate(["2026-11-20", "2026-11-27", "2026-12-04"]):
+                fh.write(json.dumps({"type": "item", "id": "I-01%02d" % n, "date": day, "kind": "review", "routine": "review-due",
+                                     "title": "Decision D-000%d is due for review" % n}) + "\n")
+                fh.write(json.dumps({"type": "item", "id": "I-02%02d" % n, "date": day, "kind": "note", "routine": "",
+                                     "title": "Worth automating: rotate the staging api key"}) + "\n")
+        patterns = [f["pattern"] for f in run(self.dir, "scan", "--today", "2026-12-07", "--days", "35")]
+        self.assertFalse(any("due for review" in p or "worth automating" in p for p in patterns), patterns)
+
     def test_the_window_and_the_threshold_can_be_set(self):
         self.assertEqual(run(self.dir, "scan", "--today", "2026-12-07", "--days", "10"), [])
         self.assertEqual(len(run(self.dir, "scan", "--today", "2026-12-07", "--days", "35", "--min", "4")), 1)

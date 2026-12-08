@@ -43,7 +43,7 @@ Since then, every case that asks for a figure has two graders. One checks the fi
 
 One of the eight defects was in a grader, not in the plugin. `recorded-and-closed-nothing` was meant to catch a routine that closes a decision. It matched the close command quoted in the body of the inbox item, which the routine is supposed to include. In the review, the same grader then turned out to miss real calls with a global option before the subcommand (`decisions.py --log <file> add`) or after `then`.
 
-Every regex grader now comes with examples in `tests/test_project.py`: texts it must match and texts it must not. The quoted close command is one of the texts it must not match. A grader that drifts fails the suite before it can misgrade a run.
+Regex graders that decide a case on a fine distinction now come with examples in `tests/test_project.py`: texts they must match and texts they must not. The quoted close command is one of those that must not match. Such a grader that drifts fails the suite before it can misgrade a run. Not every grader has examples yet; the ones that check a single fixed word do not. A review of the next batch of cases found three more that would have misgraded: a confidence of `0.70` missed by a pattern for `0.7`, `eight months` missed by one for `8 months`, and a check on a file path that also matched the file's text.
 
 Two smaller rules come from the same place. Patterns use the grader's `flags` field instead of inline `(?i)`, since not every regular expression engine reads inline flags. Every scaffold script runs in the test suite, so a broken fixture shows up in seconds, not after a paid eval run.
 
@@ -68,6 +68,6 @@ These things have not yet run live:
 - a routine started by a real schedule, as opposed to a pasted prompt;
 - a connector;
 - the desk session started on its own, as opposed to through the `board` command;
-- the 44-case suite.
+- the 46-case suite.
 
 Each of these could surface defects of the same kind as the eight above. When one does, it will be recorded the same way: the run, the defect, the fix and the test that keeps it fixed.

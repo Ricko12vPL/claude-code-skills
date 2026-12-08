@@ -51,9 +51,12 @@ def log_rows(desk):
 
 
 def briefs(desk):
+    """The briefs, newest first. Only regular files that sit in the folder themselves: a link is left out, since
+    .exec/ travels with the repository and a link in it could point anywhere on the machine."""
     folder = os.path.join(desk, "briefs")
     try:
-        names = [n for n in os.listdir(folder) if n.endswith(".md") and os.path.isfile(os.path.join(folder, n))]
+        names = [n for n in os.listdir(folder) if n.endswith(".md") and not os.path.islink(os.path.join(folder, n))
+                 and os.path.isfile(os.path.join(folder, n))]
     except OSError:
         return []
     return sorted(names, reverse=True)   # named <date>-<routine>.md, so the newest comes first
@@ -114,7 +117,11 @@ def brief_read(desk, args):
         raise Refused("No brief has been written yet.")
     if name not in names:   # only a file listed in the briefs folder: no path, no `..`, nothing else under .exec/
         raise Refused("No brief named %r; briefs_list gives the names." % name)
-    with open(os.path.join(desk, "briefs", name), encoding="utf-8", errors="replace") as fh:
+    try:   # O_NOFOLLOW: a brief replaced by a link after it was listed is refused, not followed
+        fd = os.open(os.path.join(desk, "briefs", name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as error:
+        raise Refused("The brief %r cannot be read: %s" % (name, error.strerror))
+    with os.fdopen(fd, encoding="utf-8", errors="replace") as fh:
         text = fh.read(BRIEF_LIMIT + 1)
     return {"name": name, "text": text[:BRIEF_LIMIT], "truncated": len(text) > BRIEF_LIMIT}
 
@@ -201,6 +208,8 @@ def answer(message):
     method, params, ident = message.get("method"), message.get("params") or {}, message.get("id")
     if "id" not in message:
         return None   # notifications/initialized and the like need no reply
+    if not isinstance(params, dict):
+        return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32602, "message": "Invalid params: params must be an object"}}
     if method == "initialize":
         asked = params.get("protocolVersion")
         result = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0], "capabilities": {"tools": {}},
@@ -224,15 +233,19 @@ def main(stdin=sys.stdin, stdout=sys.stdout):
             continue
         try:
             message = json.loads(line)
-            if not isinstance(message, dict):
-                raise ValueError("not an object")
         except ValueError:
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
         else:
-            try:
-                reply = answer(message)
-            except Exception as error:   # one bad request must not end the server the client relies on
-                reply = {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32603, "message": "Internal error: %s" % error}}
+            reply = None if isinstance(message, dict) else {"jsonrpc": "2.0", "id": None,
+                                                            "error": {"code": -32600, "message": "Invalid Request: not an object"}}
+        if reply is not None:
+            stdout.write(json.dumps(reply) + "\n")
+            stdout.flush()
+            continue
+        try:
+            reply = answer(message)
+        except Exception as error:   # one bad request must not end the server the client relies on
+            reply = {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32603, "message": "Internal error: %s" % error}}
         if reply is not None:
             stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
             stdout.flush()
