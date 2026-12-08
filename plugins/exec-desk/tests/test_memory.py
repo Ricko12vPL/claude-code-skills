@@ -83,6 +83,42 @@ class Memory(unittest.TestCase):
         self.assertEqual([r["key"] for r in self.run_memory("list")], ["a", "b"])
         self.assertEqual(self.add("d", "4", "s")["id"], "M-0008", "the next id follows the highest, not the count")
 
+    def test_facts_added_at_the_same_time_get_different_ids(self):
+        script = os.path.join(SCRIPTS, "memory.py")
+        procs = [subprocess.Popen([sys.executable, script, "add", "--key", "price.list", "--value", "%d USD" % n, "--source", "s"],
+                                  cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for n in range(12)]
+        for p in procs:
+            p.communicate()
+        ids = [json.loads(line)["id"] for line in open(os.path.join(self.dir, ".exec", "memory.jsonl"))]
+        self.assertEqual(len(ids), 12)
+        self.assertEqual(len(set(ids)), 12, ids)
+
+    def test_without_flock_the_lock_falls_back_to_msvcrt(self):
+        import decisions
+        calls = []
+
+        class FakeMsvcrt:
+            LK_LOCK, LK_UNLCK = 1, 0
+
+            def locking(self, fd, mode, size):
+                calls.append((mode, size))
+
+        saved = decisions.fcntl, getattr(decisions, "msvcrt", None)
+        decisions.fcntl, decisions.msvcrt = None, FakeMsvcrt()
+        try:
+            with decisions.locked(os.path.join(self.dir, "x.jsonl")):
+                calls.append("inside")
+        finally:
+            decisions.fcntl, decisions.msvcrt = saved
+        self.assertEqual(calls, [(1, 1), "inside", (0, 1)])
+        decisions.fcntl, decisions.msvcrt = None, None
+        try:
+            with self.assertRaises(SystemExit):
+                with decisions.locked(os.path.join(self.dir, "x.jsonl")):
+                    pass
+        finally:
+            decisions.fcntl, decisions.msvcrt = saved
+
     def test_a_fact_is_the_desk_s_unless_someone_else_is_named(self):
         self.assertEqual(self.add("a", "1", "s")["by"], "desk")
         self.assertEqual(self.add("b", "1", "s", by="operator")["by"], "operator")

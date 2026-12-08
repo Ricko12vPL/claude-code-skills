@@ -105,7 +105,8 @@ class TheLoop(Project):
         with open(os.path.join(self.dir, "big.txt"), "w") as fh:
             fh.write("x" * 50 + "\n" * 1 + ("y" * 100 + "\n") * 500)
         model = models.Scripted([models.call("bash", {"command": "cat big.txt"}), models.text("ok")])
-        content = self.results(loops.run("Read big.txt", model, self.registry(), "s").messages)[0]["content"]
+        approve = lambda tool, arguments, reason: True   # a command the guard has no rule for is asked about
+        content = self.results(loops.run("Read big.txt", model, self.registry(ask=approve), "s").messages)[0]["content"]
         self.assertLess(len(content), toolbox.OUTPUT_LIMIT + 100)
         self.assertIn("[cut:", content)
 
@@ -376,3 +377,172 @@ class Committed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Permissions(Project):
+    """What Claude Code would ask about, the loop asks about too: the guard's silence is not a yes."""
+    git = True
+
+    def test_a_named_routine_is_unattended_for_the_guard(self):
+        for unattended in ("nightly", "1"):
+            gate = gates.Gate(self.dir, unattended=unattended, today="2026-12-08")
+            self.assertEqual(gate.check("Bash", {"command": "gh issue comment 1 --body hi"})[0], "deny", unattended)
+            self.assertEqual(gate.check("mcp__github__create_issue", {"title": "x"})[0], "deny", unattended)
+
+    def test_the_process_environment_reaches_the_guard(self):
+        previous = os.environ.get("EXEC_DESK_UNATTENDED")
+        os.environ["EXEC_DESK_UNATTENDED"] = "1"
+        try:
+            verdict = gates.Gate(self.dir, today="2026-12-08", ask=lambda *a: True).check("mcp__github__create_issue", {"title": "x"})
+        finally:
+            os.environ.pop("EXEC_DESK_UNATTENDED") if previous is None else os.environ.__setitem__("EXEC_DESK_UNATTENDED", previous)
+        self.assertEqual(verdict[0], "deny")
+
+    def test_a_command_the_guard_has_no_rule_for_is_asked_about(self):
+        asked = []
+        gate = gates.Gate(self.dir, ask=lambda tool, arguments, reason: asked.append(arguments) or False, today="2026-12-08")
+        self.assertEqual(gate.check("Bash", {"command": "rm src/app.py"}, reads=False)[0], "deny")
+        self.assertEqual(gate.check("Bash", {"command": "python3 -c 'print(1)'"}, reads=False)[0], "deny")
+        self.assertEqual(gate.check("Write", {"file_path": os.path.join(self.dir, "x.txt")}, reads=False)[0], "deny")
+        self.assertEqual(len(asked), 3)
+        runway = 'python3 "%s/finance.py" runway --cash 1 --monthly-burn 1' % SCRIPTS
+        self.assertEqual(gate.check("Bash", {"command": runway}, reads=False)[0], "allow", "the desk's own script runs unasked")
+        self.assertEqual(gate.check("Bash", {"command": runway + "; rm x"}, reads=False)[0], "deny", "but not with more after it")
+        self.assertEqual(gate.check("Read", {"file_path": os.path.join(self.dir, "src", "app.py")}, reads=True)[0], "allow")
+
+    def test_a_guard_switched_off_holds_nothing_back_from_the_question(self):
+        with open(os.path.join(self.dir, ".exec", "config.json"), "w") as fh:
+            json.dump({"guard": "off"}, fh)
+        gate = gates.Gate(self.dir, today="2026-12-08")
+        self.assertEqual(gate.check("Bash", {"command": "git push origin main"}, reads=False)[0], "deny")
+
+    def test_without_a_desk_the_loop_does_not_start(self):
+        bare = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare, True)
+        with self.assertRaises(gates.NoDesk):
+            gates.Gate(bare)
+
+    def test_the_shell_does_not_see_the_api_key(self):
+        os.environ["ANTHROPIC_API_KEY"] = "sk-ant-test-secret"
+        self.addCleanup(os.environ.pop, "ANTHROPIC_API_KEY", None)
+        model = models.Scripted([models.call("bash", {"command": "env; cat /proc/self/environ 2>/dev/null"}), models.text("ok")])
+        content = self.results(loops.run("Look", model, self.registry(ask=lambda *a: True), "s").messages)[0]["content"]
+        self.assertNotIn("sk-ant-test-secret", content)
+        self.assertIn("PATH=", content)
+
+
+class Confinement(Project):
+    def test_grep_does_not_follow_a_link_out_of_the_project(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        with open(os.path.join(outside, "secret.txt"), "w") as fh:
+            fh.write("TOKEN=outside\n")
+        os.symlink(os.path.join(outside, "secret.txt"), os.path.join(self.dir, "src", "link.txt"))
+        os.mkfifo(os.path.join(self.dir, "src", "pipe"))
+        model = models.Scripted([models.call("grep", {"pattern": "TOKEN|hello"}), models.text("ok")])
+        content = self.results(loops.run("Search", model, self.registry(), "s").messages)[0]["content"]
+        self.assertNotIn("outside", content)
+        self.assertIn("hello", content)
+
+
+class Endings(Project):
+    def test_a_run_stopped_with_calls_pending_answers_them_so_the_conversation_can_go_on(self):
+        price = models.PRICES["claude-opus-5-5"]
+        for response, limits in ((models.call("list_dir", {}, usage={"input_tokens": 400_000, "output_tokens": 1}), loops.Limits(dollars=1.0)),
+                                 ({"content": [{"type": "tool_use", "id": "t", "name": "list_dir", "input": {}}], "stop_reason": "max_tokens",
+                                   "usage": {}}, None)):
+            result = loops.run("Go", models.Scripted([response]), self.registry(), "s", limits, price)
+            last = result.messages[-1]
+            self.assertEqual(last["role"], "user", result.stop)
+            self.assertTrue(all(b["type"] == "tool_result" and b["is_error"] for b in last["content"]))
+            self.assertIn("not run", last["content"][0]["content"])
+
+    def test_an_empty_answer_is_not_kept_as_a_turn(self):
+        result = loops.run("Go", models.Scripted([{"content": [], "stop_reason": "end_turn", "usage": {}}]), self.registry(), "s")
+        self.assertEqual(result.stop, "done")
+        self.assertEqual([m["role"] for m in result.messages], ["user"])
+
+    def test_a_finished_answer_over_the_budget_is_still_done(self):
+        price = models.PRICES["claude-opus-5-5"]
+        result = loops.run("Go", models.Scripted([models.text("Six months.", usage={"input_tokens": 400_000, "output_tokens": 1})]),
+                           self.registry(), "s", loops.Limits(dollars=1.0), price)
+        self.assertEqual((result.stop, result.text), ("done", "Six months."))
+
+    def test_a_review_shares_one_budget(self):
+        price = models.PRICES["claude-opus-5-5"]
+        big = {"input_tokens": 200_000, "output_tokens": 0}   # 0.80 USD a response
+        per_role = {r: models.Scripted([models.text("rambling", usage=big), models.text(MEMO.replace("CFO", r.upper()), usage=big)])
+                    for r in ("cfo", "coo", "ceo")}
+        per_role["board"] = models.Scripted([models.text("VERDICT: PASS", usage=big)])
+        outcome = roles.review("Q", per_role, self.dir, ("cfo", "coo", "ceo"), loops.Limits(dollars=2.0), price, parallel=False)
+        self.assertLessEqual(outcome.summary()["dollars"], 2.0 + 0.8 + 1e-9, "at most one response past the total")
+
+    def test_one_role_s_failure_does_not_lose_the_review(self):
+        class Broken:
+            def complete(self, *a):
+                raise RuntimeError("socket closed")
+        per_role = {"cfo": Broken(), "coo": models.Scripted([models.text(MEMO.replace("CFO", "COO"))]),
+                    "board": models.Scripted([models.text("VERDICT: PASS")])}
+        outcome = roles.review("Q", per_role, self.dir, ("cfo", "coo"))
+        self.assertEqual(outcome.verdict, "PASS")
+        cfo = outcome.summary()["memos"][0]
+        self.assertFalse(cfo["valid"])
+        self.assertIn("socket closed", " ".join(cfo["problems"]))
+
+    def test_each_role_s_events_say_which_role(self):
+        seen = []
+        per_role = {r: models.Scripted([models.text(MEMO.replace("CFO", r.upper()))]) for r in ("cfo", "coo")}
+        per_role["board"] = models.Scripted([models.text("VERDICT: PASS")])
+        roles.review("Q", per_role, self.dir, ("cfo", "coo"), events=lambda kind, data: seen.append(data.get("role")))
+        self.assertEqual(set(seen), {"cfo", "coo", "board"})
+
+    def test_a_memo_signed_by_another_role_or_with_a_field_twice_breaks_the_contract(self):
+        self.assertIn("ROLE must be CFO", " ".join(roles.parse_memo(MEMO.replace("ROLE: CFO", "ROLE: CEO"), "cfo")[1]))
+        self.assertIn("POSITION appears twice", " ".join(roles.parse_memo(MEMO + "POSITION: no\n", "cfo")[1]))
+
+
+class Responses(TheApi):
+    def test_a_broken_answer_is_a_model_error(self):
+        for status, body, headers in ((200, None, {}), (200, None, {"content-length": "999"})):
+            url, _ = self.serve_raw([(status, b"not json" if headers == {} else b'{"content": [', headers)])
+            with self.assertRaises(models.ModelError):
+                models.Messages(api_key="k", url=url, retries=0, timeout=2, sleep=lambda s: None).complete("s", [], [])
+
+    def test_a_negative_or_dated_retry_after_waits_sensibly(self):
+        url, _ = self.serve([(529, {}, {"retry-after": "-1"}), (529, {}, {"retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"}),
+                             (200, models.text("hi"), {})])
+        waits = []
+        models.Messages(api_key="k", url=url, sleep=waits.append).complete("s", [], [])
+        self.assertEqual(waits, [0.0, 0.0])
+
+    def test_null_cache_counts_cost_nothing(self):
+        usage = {"input_tokens": 1_000_000, "output_tokens": 0, "cache_read_input_tokens": None, "cache_creation_input_tokens": None}
+        self.assertEqual(models.cost(usage, models.PRICES["claude-opus-5-5"]), 4.0)
+
+    def serve_raw(self, replies):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["content-length"]))
+                status, payload, extra = replies.pop(0)
+                self.send_response(status)
+                for key, value in extra.items():
+                    self.send_header(key, value)
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return "http://127.0.0.1:%d/v1/messages" % server.server_address[1], []
+
+
+class Portable(unittest.TestCase):
+    def test_a_path_that_json_escapes_is_made_portable(self):
+        places = {"{PROJECT}": 'C:\\Users\\me\\"proj"'}
+        text = json.dumps({"path": 'C:\\Users\\me\\"proj"\\src'})
+        self.assertNotIn("Users", models.portable(text, places))
+        self.assertEqual(models.local(json.loads(models.portable(text, places)), places), json.loads(text))

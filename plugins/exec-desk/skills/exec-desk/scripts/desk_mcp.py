@@ -8,7 +8,7 @@ decision, closing one and resolving an inbox item stay with the scripts and the 
 The project is the nearest directory with a `.exec/` at or above $CLAUDE_PROJECT_DIR (or the working directory).
 Messages are JSON-RPC 2.0, one per line (the MCP stdio transport).
 """
-import datetime, json, os, stat, sys
+import contextlib, datetime, errno, io, json, os, stat, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import decisions, inbox, memory  # noqa: E402
@@ -26,8 +26,8 @@ class Refused(Exception):
     """A tool call that cannot be answered; its message goes back to the model as a tool error."""
 
 
-def desk_dir():
-    start = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+def desk_dir(project=None):
+    start = os.path.realpath(project or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     here = start
     while True:
         desk = os.path.join(here, ".exec")
@@ -35,6 +35,8 @@ def desk_dir():
             raise Refused("%s is a link. The desk reads only a real .exec/ folder in the project." % desk)
         if os.path.isdir(desk):
             return desk
+        if os.path.lexists(desk):   # the project has a .exec that is not a folder: never fall through to a parent's desk
+            raise Refused("%s is not a folder. The desk reads only a real .exec/ folder in the project." % desk)
         parent = os.path.dirname(here)
         if parent == here:
             raise Refused("No Exec Desk in %s or above it. Run /exec-desk:init in the project first." % start)
@@ -48,18 +50,44 @@ def today():
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 
+@contextlib.contextmanager
 def own(desk, name):
-    """The path of one of the desk's files, refused when it is a link: a link committed in .exec/ could point at any
-    file on the machine, and this server would then read it out to whoever asks."""
+    """One of the desk's own files, open for reading, and nothing else.
+
+    The file is opened once without following a link (a link committed in .exec/ could point at any file on the
+    machine, and this server would read it out to whoever asks) and without blocking (a FIFO would hang the server),
+    then checked to be a regular file. The loaders read that open file, never the name again, so the name cannot be
+    swapped for a link between the check and the read. A file that does not exist reads as empty."""
     path = os.path.join(desk, name)
-    if os.path.islink(path):
-        raise Refused(".exec/%s is a link. The desk reads only its own files." % name)
-    return path
+    try:
+        fd = os.open(path, os.O_RDONLY | NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        yield io.StringIO("")
+        return
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.EMLINK) or os.path.islink(path):
+            raise Refused(".exec/%s is a link. The desk reads only its own files." % name)
+        raise Refused(".exec/%s cannot be read: %s" % (name, error.strerror))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Refused(".exec/%s is not a regular file. The desk reads only its own files." % name)
+        handle = os.fdopen(fd, encoding="utf-8", errors="replace")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
+        yield handle
+
+
+def read(desk, name, loader):
+    with own(desk, name) as fh:
+        return loader(fh)
 
 
 def log_rows(desk):
     try:
-        events = decisions.load(own(desk, "decisions.jsonl"))
+        with own(desk, "decisions.jsonl") as fh:
+            events = decisions.load(fh)
     except (OSError, ValueError) as error:
         raise Refused("The decision log cannot be read: %s" % error)
     return events, decisions.state(events)
@@ -99,7 +127,7 @@ def briefs(desk, sizes=False):
 
 def desk_status(desk, args):
     try:
-        with open(own(desk, "profile.json"), encoding="utf-8") as fh:
+        with own(desk, "profile.json") as fh:
             human = json.load(fh).get("human") or {}
         profile = {"project_type": human.get("project_type"), "stage": human.get("stage"), "confirmed": bool(human.get("confirmed"))}
     except (OSError, ValueError, AttributeError):
@@ -110,14 +138,14 @@ def desk_status(desk, args):
     return {"profile": profile,
             "decisions": {"open": sum(r["status"] == "open" for r in rows), "closed": sum(r["status"] == "closed" for r in rows),
                           "due_for_review": due, "log_ok": decisions.verify(events) is None},
-            "inbox": inbox.count(inbox.load(own(desk, "inbox.jsonl"))),
+            "inbox": inbox.count(read(desk, "inbox.jsonl", inbox.load)),
             "latest_briefs": briefs(desk)[:5],
             "memory": {"keys": len(facts), "conflicts": [r["key"] for r in facts if r["status"] == "conflict"],
                        "due_for_review": [r["key"] for r in facts if r["due"]]}}
 
 
 def inbox_list(desk, args):
-    items = inbox.load(own(desk, "inbox.jsonl"))
+    items = read(desk, "inbox.jsonl", inbox.load)
     status = args.get("status", "open")
     return [i for i in items if status == "all" or (i["status"] == "open") == (status == "open")]
 
@@ -169,7 +197,7 @@ def brief_read(desk, args):
 
 
 def memory_list(desk, args):
-    held = memory.state(memory.load(own(desk, "memory.jsonl")))
+    held = memory.state(read(desk, "memory.jsonl", memory.load))
     rows = [memory.row(key, facts, today()) for key, facts in sorted(held.items()) if key.startswith(args.get("key_prefix", ""))]
     kind = args.get("filter", "all")
     return [r for r in rows if kind == "all" or (kind == "conflicts" and r["status"] == "conflict") or (kind == "due" and r["due"])]
@@ -223,14 +251,14 @@ def check(arguments, spec):
             raise Refused("%s is not in the expected form" % key)
 
 
-def call(params):
+def call(params, project=None):
     name = params.get("name")
     if name not in TOOLS:
         raise Refused("No tool named %r." % name)
     run, _, spec = TOOLS[name]
     arguments = params.get("arguments") or {}
     check(arguments, spec)
-    return run(desk_dir(), arguments)
+    return run(desk_dir(project), arguments)
 
 
 def tool_result(params):

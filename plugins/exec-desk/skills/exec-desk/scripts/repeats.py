@@ -39,8 +39,9 @@ def inbox_entries(project):
     for item in inbox.load(os.path.join(project, ".exec", "inbox.jsonl")):
         if item.get("routine") or str(item.get("title", "")).startswith("Worth automating:"):
             continue   # filed by a routine, or a proposal of the scout's own: already automated, or already proposed
-        if isinstance(item.get("title"), str) and isinstance(item.get("date"), str):
-            yield {"source": "inbox", "text": item["title"], "date": item["date"][:10], "by_hand": item["status"] != "open"}
+        when = item.get("ts") or item.get("date")   # inbox.py writes ts, an ISO timestamp
+        if isinstance(item.get("title"), str) and isinstance(when, str) and len(when) >= 10:
+            yield {"source": "inbox", "text": item["title"], "date": when[:10], "by_hand": item["status"] != "open"}
 
 
 def git_entries(project, since):

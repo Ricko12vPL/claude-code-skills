@@ -13,7 +13,7 @@ Kinds: approval (an action only the operator may take), review (a decision is du
 draft (a branch, pull request or document is ready to look at), brief (a brief was written), note.
 Append-only: resolving adds a line. Standard library only.
 """
-import argparse, json, os, sys
+import argparse, contextlib, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -26,8 +26,8 @@ RESOLVED = ("approved", "rejected", "done")
 def load(path):
     """Items in the order they were added. A line that does not parse is skipped, not fatal."""
     items = {}
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as fh:
+    if hasattr(path, "read") or os.path.exists(path):
+        with (contextlib.nullcontext(path) if hasattr(path, "read") else open(path, encoding="utf-8")) as fh:
             for line in fh:
                 try:
                     event = json.loads(line)

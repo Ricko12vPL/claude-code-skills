@@ -10,7 +10,10 @@ flagged as a conflict; nothing is overwritten. Only the operator settles a confl
   python3 memory.py list [--conflicts] [--due] [--key-prefix price.]
   python3 memory.py settle --key price.list --keep M-0002 --note "the pricing page is current"
 """
-import argparse, datetime, json, os, re, sys
+import argparse, contextlib, datetime, json, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import decisions  # noqa: E402
 
 REVIEW_DAYS = 90
 ID = re.compile(r"M-(\d{4,})")
@@ -37,7 +40,7 @@ def load(path):
     """The events in order. A line that does not parse is skipped: one bad line must not hide the rest."""
     events = []
     try:
-        with open(path, encoding="utf-8") as fh:
+        with (contextlib.nullcontext(path) if hasattr(path, "read") else open(path, encoding="utf-8")) as fh:
             for line in fh:
                 try:
                     event = json.loads(line)
@@ -105,7 +108,15 @@ def main(argv=None):
     s.add_argument("--note", default="")
     s.add_argument("--date", default=datetime.date.today().isoformat())
     args = ap.parse_args(argv)
+    if args.cmd in ("add", "settle"):
+        # one writer at a time across reading, numbering and appending, as decisions.py and inbox.py do
+        os.makedirs(os.path.dirname(args.file) or ".", exist_ok=True)
+        with decisions.locked(args.file):
+            return command(args)
+    return command(args)
 
+
+def command(args):
     events = load(args.file)
     held = state(events)
     if args.cmd == "add":

@@ -1,6 +1,6 @@
 # The desk on its own loop
 
-`loop/deskloop` runs Exec Desk without Claude Code. It uses the same roles, guard, scripts and decision log, but the agent loop is about 800 lines of standard-library Python written here. Claude Code remains the main way to use the desk. The own loop exists for two reasons:
+`loop/deskloop` runs Exec Desk without Claude Code. It uses the same roles, guard, scripts and decision log, but the agent loop is about 950 lines of standard-library Python written here. Claude Code remains the main way to use the desk. The own loop exists for two reasons:
 
 - It shows what the harness does when nothing does it for you.
 - It gives the desk a runtime that can be embedded, tested offline, and measured call by call.
@@ -53,20 +53,26 @@ The loop does not reimplement any rule. `Gate.check` builds the payload a Claude
 
 - **deny**: the model is told why.
 - **ask**: the gate passes the question to a callback. A person at a terminal answers it. A run with `--unattended`, or one whose input is not a terminal, refuses it.
-- **no objection**: the call runs.
+- **no rule**: in Claude Code the call would go on to Claude Code's own permission prompt. The loop has no such prompt behind the guard, so it plays that part itself: a call that only reads runs, and so does a plain call to one of the desk's scripts by its full path, which the guard has rules for. Anything else, from `rm` to `python3 -c`, is asked about like a held call. A guard set to `off` or `note` therefore leaves these calls to that question instead of letting them through.
 
-So everything the guard enforces in Claude Code holds here as well, and is tested here:
+The loop does not start in a project without `.exec/`, where the guard has no rules. `--unattended` reaches the guard as an unattended run whatever the routine is called, and the process's own environment (`EXEC_DESK_UNATTENDED`, `CLAUDE_CODE_REMOTE`) reaches it too.
+
+With that, what the guard enforces in Claude Code holds here as well, and is tested here:
 
 - pushes, deletions and deploys need a decision or an approval;
 - roles may write only under `.exec/`;
 - unattended runs never change the guard's own files;
 - only the operator settles inbox items and memory conflicts.
 
+The file tools are confined to the project: `read_file` refuses a path that leads outside it, by `..`, an absolute path or a link, and `grep` skips every file that is not a regular file inside it. The shell is not confined that way. A command runs as the person running the loop and can read what they can read, which is why a command the guard has no rule for is asked about first. The shell also starts from a clean environment: the API key and any other credential exported in the loop's environment are not passed to it.
+
 The bash tool's description gives the desk's scripts by their full path rather than through a variable. The guard therefore reads exactly the text the shell runs. The guard's review showed why this matters: a variable the guard resolves one way and the shell another is how a planted script gets taken for the desk's.
 
 ## Roles as subagents
 
-`roles.review` runs each role in its own loop with its own messages, and the roles run in parallel threads. A role receives the role's agent file as its system prompt and the question as its only message. That system prompt is the body of `agents/<role>.md`, the same text Claude Code gives the agent. A role never sees another role's memo. It reads the project and runs the desk's scripts through the guard as `exec-desk:<role>`, and it has no tool that writes.
+`roles.review` runs each role in its own loop with its own messages, and the roles run in parallel threads. A role receives the role's agent file as its system prompt and the question as its only message. That system prompt is the body of `agents/<role>.md`, the same text Claude Code gives the agent. A role never sees another role's memo. It reads the project and runs the desk's scripts through the guard as `exec-desk:<role>`. It has no tool that writes a file; a desk script it runs may add to `.exec/` (an inbox note, a remembered fact) where the guard allows a role that. Its events carry the role's name, so the parallel roles can be told apart in the trace. If a role's model fails, that role's memo is marked invalid with the error and the review goes on.
+
+The token and dollar limits of a review are for the whole review: every role, every memo sent back and the board spend from one shared budget. A loop that stops with tool calls pending answers each of them with an error result, and an empty answer is not kept as a turn, so the conversation a run returns can always be continued. A finished answer that crosses the budget still counts as done.
 
 A memo must follow the fixed format in `references/roles/_shared.md`:
 

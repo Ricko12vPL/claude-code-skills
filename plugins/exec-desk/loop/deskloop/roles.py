@@ -28,25 +28,31 @@ def system_prompt(role):
     return re.sub(r"<!--.*?-->\s*", "", text, count=1, flags=re.S).strip()
 
 
-def parse_memo(text):
-    """The memo's fields and the problems with them. The memo may sit in a code fence or after a short preamble."""
+def parse_memo(text, role=None):
+    """The memo's fields and the problems with them. The memo may sit in a code fence or after a short preamble.
+    With `role`, the memo must be signed by that role."""
     body = text
     fence = re.search(r"```[a-z]*\n(.*?)```", text, re.S)
     if fence and "ROLE:" in fence.group(1):
         body = fence.group(1)
     start = body.find("ROLE:")
     body = body[start:] if start >= 0 else body
-    fields, current = {}, None
+    fields, current, twice = {}, None, []
     for line in body.splitlines():
         head = re.match(r"^([A-Z][A-Z ]+):\s*(.*)$", line)
         if head and head.group(1) in FIELDS:
             current = head.group(1)
+            if current in fields:
+                twice.append(current)
             fields[current] = [] if current in LISTS else head.group(2).strip()
             if current in LISTS and head.group(2).strip():
                 fields[current].append(head.group(2).strip())
         elif current in LISTS and line.strip().startswith("-"):
             fields[current].append(line.strip()[1:].strip())
     problems = ["%s is missing" % name for name in FIELDS if name not in fields]
+    problems += ["%s appears twice" % name for name in dict.fromkeys(twice)]
+    if role and "ROLE" in fields and fields["ROLE"].strip().upper() != role.upper():
+        problems.append("ROLE must be %s, the role this memo was asked of, not %r" % (role.upper(), fields["ROLE"]))
     if "CONFIDENCE" in fields:
         try:
             if not 0.0 <= float(fields["CONFIDENCE"]) <= 1.0:
@@ -88,21 +94,36 @@ class Memo:
                 "dollars": None if None in dollars else round(sum(dollars), 4), "detail": self.runs[-1].detail}
 
 
-def consult(role, brief, model, project, limits=None, price=None, events=None, unattended=None):
+def labelled(events, role):
+    """The events of one role's loop, each saying which role it came from, so parallel roles can be told apart."""
+    events = events or (lambda kind, data: None)
+    return lambda kind, data: events(kind, dict(data, role=role))
+
+
+def consult(role, brief, model, project, limits=None, price=None, events=None, unattended=None, budget=None):
     """One role's memo on a framed question, in a context of its own. The role reads the project and runs the desk's
-    scripts through the guard as exec-desk:<role>; it cannot write outside .exec/."""
+    scripts through the guard as exec-desk:<role>; it has no tool that writes a file, and its commands are the
+    guard's to allow or hold. A role whose model fails is a memo marked invalid, not a lost review."""
+    try:
+        return _consult(role, brief, model, project, limits, price, labelled(events, role), unattended, budget)
+    except Exception as error:   # one role's failure must not take the other memos and their cost with it
+        failed = loops.Result("error", "", [], 0, {}, 0.0 if price else None, "%s: %s" % (type(error).__name__, error))
+        return Memo(role, "", {}, ["the run failed: %s: %s" % (type(error).__name__, error)], [failed])
+
+
+def _consult(role, brief, model, project, limits, price, events, unattended, budget):
     gate = gates.Gate(project, agent="exec-desk:" + role, unattended=unattended)
     registry = toolbox.Registry(toolbox.project_tools(project, shell=True, writes=False), gate=gate, events=events)
     system = system_prompt(role)
-    first = loops.run(brief, model, registry, system, limits, price, events)
-    fields, problems = parse_memo(first.text)
+    first = loops.run(brief, model, registry, system, limits, price, events, budget=budget)
+    fields, problems = parse_memo(first.text, role)
     if not problems or first.stop != "done":
         return Memo(role, first.text, fields, problems if first.stop == "done" else problems + ["the run stopped: " + first.stop],
                     [first])
     again = ("Your memo does not follow the fixed format: %s. Send the whole memo again in the format from your "
              "instructions, and nothing else." % "; ".join(problems))
-    second = loops.run(again, model, registry, system, limits, price, events, messages=first.messages)
-    fields, problems = parse_memo(second.text)
+    second = loops.run(again, model, registry, system, limits, price, events, messages=first.messages, budget=budget)
+    fields, problems = parse_memo(second.text, role)
     if second.stop != "done":
         problems = problems + ["the run stopped: " + second.stop]
     return Memo(role, second.text, fields, problems, [first, second])
@@ -134,9 +155,13 @@ class Review:
 
 def review(question, models, project, roles=ROLES, limits=None, price=None, events=None, unattended=None, parallel=True):
     """The roles' memos in parallel, each from its own model client (`models` maps a role, and "board", to one), then
-    the board's verdict on the memos that fit the contract."""
+    the board's verdict on the memos that fit the contract. The token and dollar limits are for the whole review:
+    every role, every memo sent back and the board spend from one budget."""
+    limits = limits or loops.Limits()
+    budget = loops.Budget(limits.tokens, limits.dollars)
+
     def one(role):
-        return consult(role, question, models[role], project, limits, price, events, unattended)
+        return consult(role, question, models[role], project, limits, price, events, unattended, budget)
 
     if parallel:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(roles)) as pool:
@@ -146,7 +171,10 @@ def review(question, models, project, roles=ROLES, limits=None, price=None, even
     if not any(m.valid for m in memos):
         return Review(question, memos, None, None)
     gate = gates.Gate(project, agent="exec-desk:board", unattended=unattended)
-    registry = toolbox.Registry(toolbox.project_tools(project, shell=False), gate=gate, events=events)
-    board = loops.run(board_brief(question, memos), models["board"], registry, system_prompt("board"), limits, price, events)
+    registry = toolbox.Registry(toolbox.project_tools(project, shell=False), gate=gate, events=labelled(events, "board"))
+    if budget.over():
+        return Review(question, memos, None, None)
+    board = loops.run(board_brief(question, memos), models["board"], registry, system_prompt("board"), limits, price,
+                      labelled(events, "board"), budget=budget)
     found = VERDICT.search(board.text)
     return Review(question, memos, board, found.group(1) if found else None)

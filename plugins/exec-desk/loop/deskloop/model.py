@@ -11,7 +11,7 @@ A cassette entry holds a digest of the request next to the response. Replay comp
 system prompt, the tool schemas or the order of messages shows up as a test failure naming the step, not as a
 quietly different conversation.
 """
-import hashlib, json, os, time, urllib.error, urllib.request
+import email.utils, hashlib, http.client, json, os, time, urllib.error, urllib.request
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"
@@ -35,15 +35,17 @@ def cost(usage, price):
     """USD for one response's usage at a price table, or None when no price is known."""
     if not price:
         return None
-    return (usage.get("input_tokens", 0) * price["input"] + usage.get("output_tokens", 0) * price["output"]
-            + usage.get("cache_read_input_tokens", 0) * price.get("cache_read", price["input"])
-            + usage.get("cache_creation_input_tokens", 0) * price.get("cache_write", price["input"])) / 1_000_000
+    count = lambda key: usage.get(key) or 0   # the API sends null for a cache count it has nothing for
+    return (count("input_tokens") * price["input"] + count("output_tokens") * price["output"]
+            + count("cache_read_input_tokens") * price.get("cache_read", price["input"])
+            + count("cache_creation_input_tokens") * price.get("cache_write", price["input"])) / 1_000_000
 
 
 def portable(text, places):
     """Text with machine-specific paths replaced by their names, longest first, so a cassette recorded in one
     checkout replays in another: {"{PROJECT}": "/tmp/x", "{SCRIPTS}": "/home/me/..."}."""
     for name, path in sorted((places or {}).items(), key=lambda item: -len(item[1])):
+        text = text.replace(json.dumps(path)[1:-1], name)   # as the path is written inside JSON text
         text = text.replace(path, name)
     return text
 
@@ -82,22 +84,39 @@ class Messages:
             request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as reply:
-                    return json.loads(reply.read())
+                    raw = reply.read()
+                try:
+                    answer = json.loads(raw)
+                except ValueError:
+                    raise ModelError("the API answered with something that is not JSON: %r" % raw[:200])
+                if not isinstance(answer, dict):
+                    raise ModelError("the API answered with JSON that is not a response object")
+                return answer
             except urllib.error.HTTPError as error:
                 text = error.read().decode("utf-8", "replace")[:500]
                 if error.code not in RETRY_STATUS or attempt == self.retries:
                     raise ModelError("the API answered %d: %s" % (error.code, text))
                 wait = error.headers.get("retry-after")
-            except (urllib.error.URLError, TimeoutError, OSError) as error:
+            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as error:
                 if attempt == self.retries:
                     raise ModelError("the API could not be reached: %s" % error)
                 wait = None
-            try:
-                delay = min(60.0, float(wait)) if wait else min(60.0, 2.0 ** attempt)
-            except ValueError:
-                delay = min(60.0, 2.0 ** attempt)
-            self.sleep(delay)
+            self.sleep(retry_delay(wait, attempt))
         raise ModelError("unreachable")   # the loop above always returns or raises
+
+
+def retry_delay(wait, attempt, now=time.time):
+    """Seconds to wait before retrying: the server's retry-after, in seconds or as an HTTP date, kept between 0 and 60,
+    or a doubling wait when it gives none that can be read."""
+    if wait:
+        try:
+            return max(0.0, min(60.0, float(wait)))
+        except ValueError:
+            try:
+                return max(0.0, min(60.0, email.utils.parsedate_to_datetime(wait).timestamp() - now()))
+            except (TypeError, ValueError):
+                pass
+    return min(60.0, 2.0 ** attempt)
 
 
 class Recorder:
