@@ -105,9 +105,9 @@ WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete",
 NOUN_VERBS = {"commit", "charge", "call", "record", "run", "link", "request", "lock", "archive", "close", "label", "comment",
               "schedule", "stage", "transfer", "set", "import", "mark", "share", "copy", "start", "stop", "fire", "claim"}
 # Tool names that run a statement given in their input. A statement can write through a plain SELECT (SELECT ... INTO,
-# a function with side effects), so a connector given SQL never counts as a read; the operator allows such a tool by
+# a function with side effects), so a connector given SQL where given_sql looks for it does not count as a read; the operator allows such a tool by
 # name under agent_tools or unattended_tools.
-STATEMENT_WORDS = {"query", "sql", "statement", "statements"}
+STATEMENT_WORDS = {"query", "queries", "sql", "statement", "statements"}
 # A string counts as SQL when, past leading space, semicolons, parentheses and comments, its first word starts a
 # statement in some dialect. The list is broad on purpose: a plain-text query that happens to start with "update" or
 # "show" is refused too, which errs towards asking; the operator allows such a tool under agent_tools.
@@ -979,12 +979,13 @@ def name_words(name):
 
 
 def strings(value, key=""):
-    """Every string in a tool's input with the key it sits under; a list's items keep their list's key."""
+    """Every string in a tool's input with the path of keys it sits under (`sql.text`), so a key that names SQL covers
+    everything below it; a list's items keep their list's path."""
     if isinstance(value, str):
         yield key, value
     elif isinstance(value, dict):
         for k, v in value.items():
-            yield from strings(v, str(k))
+            yield from strings(v, key + "." + str(k) if key else str(k))
     elif isinstance(value, list):
         for v in value:
             yield from strings(v, key)
@@ -992,7 +993,7 @@ def strings(value, key=""):
 
 def given_sql(words, tool_input):
     """Does the input hand this tool a SQL statement? Any string that reads as one, for a tool named for running
-    statements; a string under a sql or statement key, for any other tool."""
+    statements; a string at or below a key containing sql or statement, for any other tool."""
     named = any(w in STATEMENT_WORDS for w in words)
     return any(looks_like_sql(text) for key, text in strings(tool_input)
                if named or re.search(r"(?i)sql|statement", key))

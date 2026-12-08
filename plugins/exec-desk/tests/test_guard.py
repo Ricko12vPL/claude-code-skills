@@ -514,7 +514,7 @@ class RoleConnectors(DeskCase):
             self.assertIsNone(self.call("WebFetch", role=role, tool_input={"url": "https://example.com"}), role)
 
     def test_a_connector_given_sql_is_not_a_read_unless_the_operator_allows_it(self):
-        # SQL can write through a SELECT (INTO, a function with side effects), so no statement counts as a read
+        # SQL can write through a SELECT (INTO, a function with side effects), so no statement counts as a read where the guard looks
         for sql in ("SELECT count(*) FROM users", "DROP TABLE users", "SELECT * INTO backup_t FROM t",
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity", "SELECT purge_inactive_users()",
                     "  -- note\n  select 1", "/* x */ WITH x AS (DELETE FROM users RETURNING *) SELECT * FROM x"):
@@ -534,6 +534,14 @@ class RoleConnectors(DeskCase):
             self.assertEqual(self.call("mcp__Cloudflare__d1_database_query", tool_input=shape), "deny", shape)
         self.assertIsNone(self.call("mcp__warehouse__query", config={"guard": "ask", "agent_tools": ["^mcp__warehouse__query$"]},
                                     tool_input={"sql": "SELECT 1"}))
+
+    def test_sql_nested_below_a_sql_key_is_found_on_any_connector(self):
+        for shape in ({"sql": {"text": "DELETE FROM t"}}, {"statement": {"body": "DROP TABLE t"}},
+                      {"request": {"mysql_text": "UPDATE t SET a = 1"}}, {"sql": [{"text": "DELETE FROM t"}]}):
+            self.assertEqual(self.call("mcp__x__get_rows", tool_input=shape), "deny", shape)
+        self.assertEqual(self.call("mcp__x__list_saved_queries", tool_input={"q": "DELETE FROM t"}), "deny")
+        self.assertIsNone(self.call("mcp__Slack__slack_search_public", tool_input={"query": "update on Q3"}))
+        self.assertIsNone(self.call("mcp__x__get_rows", tool_input={"filter": {"status": "stop"}}))
 
     def test_a_query_in_words_is_a_read(self):
         for tool, given in (("mcp__Notion__notion-query-sessions", {"query": "pricing review"}),
