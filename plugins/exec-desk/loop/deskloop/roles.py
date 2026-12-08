@@ -1,0 +1,134 @@
+"""The board loop on the own harness: roles as subagents with isolated context, a memo contract, and the board.
+
+Each role runs its own loop, with its own messages, and sees only what the desk gives it: the framed question and
+the operator's facts. It never sees another role's memo. Its system prompt is the body of the role's agent file
+(agents/<role>.md), the same text Claude Code gives that agent, so both harnesses run the same roles.
+
+A memo must follow the fixed format in references/roles/_shared.md. One that does not is sent back once, in the
+same conversation, with the problems named. If the second answer still does not fit, the memo is kept, marked
+invalid and reported; the review goes on with the memos that do fit, and the board is told which role failed.
+"""
+import concurrent.futures, os, re
+from . import loop as loops, gate as gates, tools as toolbox
+
+PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROLES = ("ceo", "coo", "cfo", "cto")
+FIELDS = ("ROLE", "POSITION", "CONFIDENCE", "EXPECTED OUTCOME", "REVERSIBLE", "REASONS", "RISKS", "DATA MISSING",
+          "WHAT WOULD CHANGE MY MIND")
+LISTS = {"REASONS": 5, "RISKS": 3, "DATA MISSING": None, "WHAT WOULD CHANGE MY MIND": None}
+VERDICT = re.compile(r"^VERDICT:\s*(PASS WITH CONDITIONS|PASS|BLOCK)\b", re.M)
+
+
+def system_prompt(role):
+    """The body of agents/<role>.md, without its frontmatter and the generated-file note."""
+    with open(os.path.join(PLUGIN, "agents", role + ".md"), encoding="utf-8") as fh:
+        text = fh.read()
+    if text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[1]
+    return re.sub(r"<!--.*?-->\s*", "", text, count=1, flags=re.S).strip()
+
+
+def parse_memo(text):
+    """The memo's fields and the problems with them. The memo may sit in a code fence or after a short preamble."""
+    body = text
+    fence = re.search(r"```[a-z]*\n(.*?)```", text, re.S)
+    if fence and "ROLE:" in fence.group(1):
+        body = fence.group(1)
+    start = body.find("ROLE:")
+    body = body[start:] if start >= 0 else body
+    fields, current = {}, None
+    for line in body.splitlines():
+        head = re.match(r"^([A-Z][A-Z ]+):\s*(.*)$", line)
+        if head and head.group(1) in FIELDS:
+            current = head.group(1)
+            fields[current] = [] if current in LISTS else head.group(2).strip()
+            if current in LISTS and head.group(2).strip():
+                fields[current].append(head.group(2).strip())
+        elif current in LISTS and line.strip().startswith("-"):
+            fields[current].append(line.strip()[1:].strip())
+    problems = ["%s is missing" % name for name in FIELDS if name not in fields]
+    if "CONFIDENCE" in fields:
+        try:
+            if not 0.0 <= float(fields["CONFIDENCE"]) <= 1.0:
+                problems.append("CONFIDENCE must be between 0.00 and 1.00")
+        except ValueError:
+            problems.append("CONFIDENCE must be a number between 0.00 and 1.00, not %r" % fields["CONFIDENCE"])
+    if "REVERSIBLE" in fields and not re.match(r"(?i)(yes|no)\b", fields["REVERSIBLE"]):
+        problems.append("REVERSIBLE must start with yes or no")
+    for name, most in LISTS.items():
+        if most is not None and len(fields.get(name, [])) > most:
+            problems.append("%s has %d items; at most %d" % (name, len(fields[name]), most))
+    if fields.get("POSITION", "").lower() == "none" and not fields.get("DATA MISSING"):
+        problems.append("POSITION none needs DATA MISSING filled")
+    elif fields.get("POSITION", "").lower() != "none" and "POSITION" in fields and not fields.get("REASONS"):
+        problems.append("a position needs at least one reason")
+    return fields, problems
+
+
+class Memo:
+    def __init__(self, role, text, fields, problems, result, resent):
+        self.role, self.text, self.fields, self.problems, self.result, self.resent = role, text, fields, problems, result, resent
+
+    @property
+    def valid(self):
+        return not self.problems
+
+
+def consult(role, brief, model, project, limits=None, price=None, events=None, unattended=None):
+    """One role's memo on a framed question, in a context of its own. The role reads the project and runs the desk's
+    scripts through the guard as exec-desk:<role>; it cannot write outside .exec/."""
+    gate = gates.Gate(project, agent="exec-desk:" + role, unattended=unattended)
+    registry = toolbox.Registry(toolbox.project_tools(project, shell=True, writes=False), gate=gate, events=events)
+    system = system_prompt(role)
+    first = loops.run(brief, model, registry, system, limits, price, events)
+    fields, problems = parse_memo(first.text)
+    if not problems or first.stop != "done":
+        return Memo(role, first.text, fields, problems if first.stop == "done" else problems + ["the run stopped: " + first.stop],
+                    first, False)
+    again = ("Your memo does not follow the fixed format: %s. Send the whole memo again in the format from your "
+             "instructions, and nothing else." % "; ".join(problems))
+    second = loops.run(again, model, registry, system, limits, price, events, messages=first.messages)
+    fields, problems = parse_memo(second.text)
+    return Memo(role, second.text, fields, problems, second, True)
+
+
+def board_brief(question, memos):
+    parts = ["The decision: " + question, ""]
+    for memo in memos:
+        if memo.valid:
+            parts += ["Memo from the %s:" % memo.role.upper(), memo.text.strip(), ""]
+        else:
+            parts += ["The %s's memo did not follow the format and is left out: %s." % (memo.role.upper(), "; ".join(memo.problems)), ""]
+    return "\n".join(parts)
+
+
+class Review:
+    def __init__(self, question, memos, board, verdict):
+        self.question, self.memos, self.board, self.verdict = question, memos, board, verdict
+
+    def summary(self):
+        return {"question": self.question, "verdict": self.verdict,
+                "memos": [{"role": m.role, "valid": m.valid, "problems": m.problems, "resent": m.resent,
+                           "position": m.fields.get("POSITION"), "confidence": m.fields.get("CONFIDENCE"),
+                           **m.result.summary()} for m in self.memos],
+                "board": self.board.summary() if self.board else None}
+
+
+def review(question, models, project, roles=ROLES, limits=None, price=None, events=None, unattended=None, parallel=True):
+    """The roles' memos in parallel, each from its own model client (`models` maps a role, and "board", to one), then
+    the board's verdict on the memos that fit the contract."""
+    def one(role):
+        return consult(role, question, models[role], project, limits, price, events, unattended)
+
+    if parallel:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(roles)) as pool:
+            memos = list(pool.map(one, roles))
+    else:
+        memos = [one(role) for role in roles]
+    if not any(m.valid for m in memos):
+        return Review(question, memos, None, None)
+    gate = gates.Gate(project, agent="exec-desk:board", unattended=unattended)
+    registry = toolbox.Registry(toolbox.project_tools(project, shell=False), gate=gate, events=events)
+    board = loops.run(board_brief(question, memos), models["board"], registry, system_prompt("board"), limits, price, events)
+    found = VERDICT.search(board.text)
+    return Review(question, memos, board, found.group(1) if found else None)
