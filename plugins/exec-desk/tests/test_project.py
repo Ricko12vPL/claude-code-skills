@@ -722,6 +722,7 @@ class Demo(unittest.TestCase):
             self.assertIn(demo.PROMPTS[name], script, name)
         self.assertIn("routines.py\" prompt --id review-due", script)
 
+
 if __name__ == "__main__":
     unittest.main()
 

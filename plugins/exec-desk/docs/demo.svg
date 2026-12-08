@@ -45,7 +45,7 @@
 .s2l15{animation:s2l15 90.0s linear infinite}@keyframes s2l15{0%,89.778%{opacity:0}89.788%,100.000%{opacity:1}100.010%,100%{opacity:0}}
 .s2l16{animation:s2l16 90.0s linear infinite}@keyframes s2l16{0%,91.704%{opacity:0}91.714%,100.000%{opacity:1}100.010%,100%{opacity:0}}
 .s2l17{animation:s2l17 90.0s linear infinite}@keyframes s2l17{0%,93.630%{opacity:0}93.640%,100.000%{opacity:1}100.010%,100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){text.last{opacity:1;animation:none}}
+@media (prefers-reduced-motion:reduce){text{animation:none!important}text.last{opacity:1}}
 </style>
 <rect width="100%" height="100%" rx="8" fill="#0d1117"/>
 <text class="head" x="14" y="32" fill="#8b949e">Exec Desk replayed from a live run: Claude Code 2.1.337, claude-opus-5-5, plugin 3f0850b</text>

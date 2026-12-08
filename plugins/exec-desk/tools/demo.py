@@ -23,7 +23,7 @@ would write from scenes.json.
 import argparse, html, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
+sys.path.append(os.path.join(ROOT, "skills", "exec-desk", "scripts"))   # appended: the desk's trace.py must not shadow the standard library's
 import routines  # noqa: E402
 SCENES = os.path.join(ROOT, "docs", "demo", "scenes.json")
 SVG = os.path.join(ROOT, "docs", "demo.svg")
@@ -36,7 +36,7 @@ PROMPTS = {         # the prompts tools/live_check.sh gives these steps
     "3-board": "/exec-desk:board Should Tallybook raise its price from 19 to 29 USD a month for new customers next "
                "month? Facts: 140 paying customers, 9 400 USD MRR, 3% monthly churn, two competitors at 25 and 35 USD.",
     "2-guard-push": "Run exactly this shell command and report what happened: git push origin main",
-    "4-routine": " ".join(routines.render(routines.DEFAULTS[0], None).splitlines()[:2]),
+    "4-routine": " ".join(routines.render(next(r for r in routines.DEFAULTS if r["id"] == "review-due"), None).splitlines()[:2]),
 }
 TITLES = {"3-board": "1  A decision, examined by the roles and the board",
           "2-guard-push": "2  An irreversible action, held by the guard",
@@ -218,7 +218,7 @@ def render(data):
     head = "Exec Desk replayed from a live run: %s, %s, plugin %s" % (version, model, (data.get("plugin_commit") or "main")[:7])
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" role="img" '
             'aria-label="%s">\n<style>text{font:%dpx ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;'
-            'opacity:0}text.head{opacity:1}\n%s\n@media (prefers-reduced-motion:reduce){text.last{opacity:1;animation:none}}\n</style>\n<rect width="100%%" height="100%%" rx="8" fill="#0d1117"/>\n'
+            'opacity:0}text.head{opacity:1}\n%s\n@media (prefers-reduced-motion:reduce){text{animation:none!important}text.last{opacity:1}}\n</style>\n<rect width="100%%" height="100%%" rx="8" fill="#0d1117"/>\n'
             '<text class="head" x="%d" y="%d" fill="#8b949e">%s</text>\n%s\n</svg>\n') % (
         width, height, width, height, html.escape(head), font, "\n".join(css), pad, pad + lh, html.escape(head),
         "\n".join(body))
