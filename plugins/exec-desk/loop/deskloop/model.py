@@ -93,7 +93,10 @@ class Messages:
                     raise ModelError("the API answered with JSON that is not a response object")
                 return answer
             except urllib.error.HTTPError as error:
-                text = error.read().decode("utf-8", "replace")[:500]
+                try:
+                    text = error.read().decode("utf-8", "replace")[:500]
+                except (OSError, http.client.HTTPException):   # a cut-off or broken error body
+                    text = "(the error body could not be read)"
                 if error.code not in RETRY_STATUS or attempt == self.retries:
                     raise ModelError("the API answered %d: %s" % (error.code, text))
                 wait = error.headers.get("retry-after")

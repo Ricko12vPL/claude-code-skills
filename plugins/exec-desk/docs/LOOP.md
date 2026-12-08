@@ -16,9 +16,9 @@ python3 loop/deskloop review "Raise the price to 29 USD?" --replay runs/pricing
 
 | Part | File | What it does |
 |---|---|---|
-| Model client | `model.py` | Calls the Messages API over plain HTTPS. It retries 408, 429, 5xx and 529, waits as long as `retry-after` says, and gives up after four retries. A request the API rejects is not retried. |
+| Model client | `model.py` | Calls the Messages API over plain HTTPS. It retries 408, 429, 500, 502, 503, 504 and 529, waits as long as `retry-after` says (in seconds or as a date) up to 60 seconds, and gives up after four retries. A request the API rejects is not retried. |
 | Recording | `model.py` | `Recorder` appends each exchange to a cassette. `Replay` answers from one and raises on the first request that differs from the recording. |
-| Tools | `tools.py` | A registry of tools, each with a JSON schema. The built-in tools are confined to the project, and the desk's state is read through the MCP server's own functions. |
+| Tools | `tools.py` | A registry of tools, each with a JSON schema. The file tools are confined to the project; the shell is not (see below). The desk's state is read through the MCP server's own functions. |
 | Guard | `gate.py` | Calls `guard.decide`, the function behind the Claude Code hook, with the same payload. |
 | Loop | `loop.py` | Calls the model, runs the tools it asks for and returns their results, until the run stops for a named reason. |
 | Roles | `roles.py` | Subagents with isolated context, the memo contract, and the board. |
@@ -52,8 +52,8 @@ A result longer than 30 000 characters is cut, with a note saying how much was l
 The loop does not reimplement any rule. `Gate.check` builds the payload a Claude Code hook would receive: the tool name (`Bash`, `Write`, `Read`, or the desk server's MCP name), its input, the working folder, and `agent_type` for a role. It then calls `guard.decide`. The guard can answer in three ways:
 
 - **deny**: the model is told why.
-- **ask**: the gate passes the question to a callback. A person at a terminal answers it. A run with `--unattended`, or one whose input is not a terminal, refuses it.
-- **no rule**: in Claude Code the call would go on to Claude Code's own permission prompt. The loop has no such prompt behind the guard, so it plays that part itself: a call that only reads runs, and so does a plain call to one of the desk's scripts by its full path, which the guard has rules for. Anything else, from `rm` to `python3 -c`, is asked about like a held call. A guard set to `off` or `note` therefore leaves these calls to that question instead of letting them through.
+- **ask**: the gate passes the question to a callback. In `ask`, a person at a terminal answers it; a run with `--unattended`, or one whose input is not a terminal, refuses it. In `review` the roles run in parallel and nobody can answer several questions at once, so a role's held calls are refused and the role says in its memo what it would have needed.
+- **no rule**: in Claude Code the call would go on to Claude Code's own permission prompt. The loop has no such prompt behind the guard, so it plays that part itself. A call that only reads runs. So does a plain call, by its full path, to a desk script that reads or computes (`finance.py`, `decisions.py list`, `memory.py get` and the like) or that adds a note to the desk's own inbox or memory (`inbox.py add`, `memory.py add`), with the script's default files. Everything else is asked about like a held call: `rm`, `python3 -c`, recording or closing a decision, resolving an inbox item, settling memory, changing routines (a cron schedule with `*` always asks), and any desk script pointed at another file with `--log`, `--inbox`, `--file`, `--root` or `--dir`. A guard set to `off` or `note` therefore leaves these calls to that question instead of letting them through. If the guard itself fails, the call is refused and the run goes on.
 
 The loop does not start in a project without `.exec/`, where the guard has no rules. `--unattended` reaches the guard as an unattended run whatever the routine is called, and the process's own environment (`EXEC_DESK_UNATTENDED`, `CLAUDE_CODE_REMOTE`) reaches it too.
 

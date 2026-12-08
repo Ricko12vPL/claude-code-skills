@@ -29,9 +29,13 @@ def _desk_trace():
 desk_trace = _desk_trace()
 
 
-def events_for(project, quiet):
+def new_session():
+    """One id per run, for the trace and for the guard, so a marker one run leaves never covers the next."""
+    return "deskloop-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+
+
+def events_for(project, quiet, session):
     path = os.path.join(project, ".exec", "trace.jsonl")
-    session = "deskloop-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
 
     def events(kind, data):
         if os.path.isdir(os.path.join(project, ".exec")):
@@ -94,12 +98,13 @@ def main(argv=None):
     if args.dollars is not None and not price:
         ap.error("--dollars needs a price: %s is not in the table, so give --price-in and --price-out" % args.model)
     limits = loops.Limits(args.steps, args.tokens, args.dollars, args.seconds)
-    events = events_for(project, args.quiet)
+    session = new_session()
+    events = events_for(project, args.quiet, session)
 
     if args.cmd == "ask":
         agent = None if args.role == "desk" else "exec-desk:" + args.role
-        ask = gates.refuse if args.unattended or not sys.stdin.isatty() else gates.terminal
-        gate = gates.Gate(project, agent=agent, unattended=args.unattended, ask=ask)
+        ask = gates.refuse if args.unattended is not None or not sys.stdin.isatty() else gates.terminal
+        gate = gates.Gate(project, agent=agent, unattended=args.unattended, ask=ask, session=session)
         registry = toolbox.Registry(toolbox.project_tools(project, shell=True, writes=args.role == "desk")
                                     + toolbox.desk_tools(project), gate=gate, events=events)
         result = loops.run(args.question, client(args, args.role, project), registry, rolesmod.system_prompt(args.role),
@@ -114,7 +119,7 @@ def main(argv=None):
     if unknown or not roles:
         ap.error("roles are %s" % ", ".join(rolesmod.ROLES))
     clients = {name: client(args, name, project) for name in roles + ("board",)}
-    outcome = rolesmod.review(args.question, clients, project, roles, limits, price, events, args.unattended)
+    outcome = rolesmod.review(args.question, clients, project, roles, limits, price, events, args.unattended, session=session)
     if args.json:
         print(json.dumps(outcome.summary(), indent=1, ensure_ascii=False))
     else:

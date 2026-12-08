@@ -100,19 +100,21 @@ def labelled(events, role):
     return lambda kind, data: events(kind, dict(data, role=role))
 
 
-def consult(role, brief, model, project, limits=None, price=None, events=None, unattended=None, budget=None):
+def consult(role, brief, model, project, limits=None, price=None, events=None, unattended=None, budget=None, session="deskloop"):
     """One role's memo on a framed question, in a context of its own. The role reads the project and runs the desk's
     scripts through the guard as exec-desk:<role>; it has no tool that writes a file, and its commands are the
     guard's to allow or hold. A role whose model fails is a memo marked invalid, not a lost review."""
     try:
-        return _consult(role, brief, model, project, limits, price, labelled(events, role), unattended, budget)
+        return _consult(role, brief, model, project, limits, price, labelled(events, role), unattended, budget, session)
     except Exception as error:   # one role's failure must not take the other memos and their cost with it
         failed = loops.Result("error", "", [], 0, {}, 0.0 if price else None, "%s: %s" % (type(error).__name__, error))
         return Memo(role, "", {}, ["the run failed: %s: %s" % (type(error).__name__, error)], [failed])
 
 
-def _consult(role, brief, model, project, limits, price, events, unattended, budget):
-    gate = gates.Gate(project, agent="exec-desk:" + role, unattended=unattended)
+def _consult(role, brief, model, project, limits, price, events, unattended, budget, session):
+    # A role's held calls are refused, attended or not: the roles run in parallel, and nobody can answer several
+    # questions at once. A role says in its memo what it would have needed.
+    gate = gates.Gate(project, agent="exec-desk:" + role, unattended=unattended, session=session)
     registry = toolbox.Registry(toolbox.project_tools(project, shell=True, writes=False), gate=gate, events=events)
     system = system_prompt(role)
     first = loops.run(brief, model, registry, system, limits, price, events, budget=budget)
@@ -140,20 +142,25 @@ def board_brief(question, memos):
 
 
 class Review:
-    def __init__(self, question, memos, board, verdict):
-        self.question, self.memos, self.board, self.verdict = question, memos, board, verdict
+    def __init__(self, question, memos, board, verdict, budget=None):
+        self.question, self.memos, self.board, self.verdict, self.budget = question, memos, board, verdict, budget
 
     def summary(self):
+        # The shared budget counts every response, a role's that failed after spending included; the runs' own
+        # sums are the fallback when no budget was kept.
         spent = [m.summary()["dollars"] for m in self.memos] + ([self.board.dollars] if self.board else [])
-        return {"question": self.question, "verdict": self.verdict,
-                "dollars": None if None in spent else round(sum(spent), 4),
+        dollars = None if None in spent else round(sum(spent), 4)
+        if self.budget is not None and dollars is not None:
+            dollars = round(max(dollars, self.budget.spent_dollars), 4)
+        return {"question": self.question, "verdict": self.verdict, "dollars": dollars,
                 "memos": [{"role": m.role, "valid": m.valid, "problems": m.problems, "resent": m.resent,
                            "position": m.fields.get("POSITION"), "confidence": m.fields.get("CONFIDENCE"),
                            **m.summary()} for m in self.memos],
                 "board": self.board.summary() if self.board else None}
 
 
-def review(question, models, project, roles=ROLES, limits=None, price=None, events=None, unattended=None, parallel=True):
+def review(question, models, project, roles=ROLES, limits=None, price=None, events=None, unattended=None, parallel=True,
+           session="deskloop"):
     """The roles' memos in parallel, each from its own model client (`models` maps a role, and "board", to one), then
     the board's verdict on the memos that fit the contract. The token and dollar limits are for the whole review:
     every role, every memo sent back and the board spend from one budget."""
@@ -161,7 +168,7 @@ def review(question, models, project, roles=ROLES, limits=None, price=None, even
     budget = loops.Budget(limits.tokens, limits.dollars)
 
     def one(role):
-        return consult(role, question, models[role], project, limits, price, events, unattended, budget)
+        return consult(role, question, models[role], project, limits, price, events, unattended, budget, session)
 
     if parallel:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(roles)) as pool:
@@ -169,12 +176,12 @@ def review(question, models, project, roles=ROLES, limits=None, price=None, even
     else:
         memos = [one(role) for role in roles]
     if not any(m.valid for m in memos):
-        return Review(question, memos, None, None)
-    gate = gates.Gate(project, agent="exec-desk:board", unattended=unattended)
+        return Review(question, memos, None, None, budget)
+    gate = gates.Gate(project, agent="exec-desk:board", unattended=unattended, session=session)
     registry = toolbox.Registry(toolbox.project_tools(project, shell=False), gate=gate, events=labelled(events, "board"))
     if budget.over():
-        return Review(question, memos, None, None)
+        return Review(question, memos, None, None, budget)
     board = loops.run(board_brief(question, memos), models["board"], registry, system_prompt("board"), limits, price,
                       labelled(events, "board"), budget=budget)
     found = VERDICT.search(board.text)
-    return Review(question, memos, board, found.group(1) if found else None)
+    return Review(question, memos, board, found.group(1) if found else None, budget)
