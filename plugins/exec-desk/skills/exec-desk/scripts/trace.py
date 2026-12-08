@@ -23,6 +23,20 @@ def now_iso():
 IGNORED = ("trace.jsonl", "*.lock", "work/", ".runs/")   # what /exec-desk:init puts in .exec/.gitignore
 
 
+def ignores_trace(text):
+    """Does this .gitignore, read the way git reads it, leave trace.jsonl ignored? Comments do not count, and a
+    later `!trace.jsonl` undoes an earlier rule, so the last rule that names the file decides."""
+    ignored = False
+    for line in text.splitlines():
+        rule = line.strip()
+        if not rule or rule.startswith("#"):
+            continue
+        negated = rule.startswith("!")
+        if rule.lstrip("!").lstrip("/") in ("trace.jsonl", "*.jsonl", "*"):
+            ignored = not negated
+    return ignored
+
+
 def keep_out_of_git(directory):
     """The trace names decisions, so it stays local even before init: in a .exec/ directory, make sure .gitignore
     lists trace.jsonl. A missing file gets init's lines; an existing one keeps its own and gains this one."""
@@ -39,7 +53,7 @@ def keep_out_of_git(directory):
     if text is None:
         with open(ignore, "w", encoding="utf-8") as fh:
             fh.write("\n".join(IGNORED) + "\n")
-    elif "trace.jsonl" not in text.split():
+    elif not ignores_trace(text):
         with open(ignore, "a", encoding="utf-8") as fh:
             fh.write(("" if not text or text.endswith("\n") else "\n") + "trace.jsonl\n")
 
