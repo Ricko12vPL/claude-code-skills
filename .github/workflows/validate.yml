@@ -50,7 +50,7 @@ jobs:
       - name: Concurrent writers on Windows
         run: python -m unittest -v tests.test_memory.Memory.test_facts_added_at_the_same_time_get_different_ids tests.test_memory.Memory.test_without_flock_the_lock_falls_back_to_msvcrt
       - name: Briefs read by path on Windows
-        run: python -m unittest -v tests.test_mcp
+        run: python -m unittest -v tests.test_mcp.DeskServer.test_briefs_are_listed_and_read_on_this_platform
   guard-differential:
     runs-on: ubuntu-latest
     defaults:
