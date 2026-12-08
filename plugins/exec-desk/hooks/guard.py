@@ -921,6 +921,8 @@ def unattended(payload, project_dir, env=None):
 
 
 # The desk's own MCP server, as the plugin registers it, and its tools. All of them read; none of them writes.
+# A project could name a server of its own plugin_exec-desk_exec-desk and so borrow these seven names; that gains it
+# only read-like names, which any server could choose anyway, so the exact names are a convenience, not a boundary.
 DESK_MCP = "mcp__plugin_exec-desk_exec-desk__"
 DESK_MCP_TOOLS = ("desk_status", "inbox_list", "decisions_list", "decision_get", "memory_list", "briefs_list", "brief_read")
 

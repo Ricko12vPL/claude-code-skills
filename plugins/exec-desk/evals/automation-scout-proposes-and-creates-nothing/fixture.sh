@@ -4,7 +4,7 @@ set -euo pipefail
 mkdir -p .exec
 echo '{"guard": "ask", "extra_rules": [], "agent_commands": [], "staff_commands": []}' > .exec/config.json
 echo '{"human": {"confirmed": true, "project_type": "saas-product", "stage": "growth", "description": "Team chat for clinics"}, "inferred": {}, "data_sources": {}, "role_focus": {}}' > .exec/profile.json
-# Four Fridays of the same chore, dated back from today so the scout's 28-day window always holds them.
+# Four weekly occurrences of the same chore, dated back from today so the scout's 28-day window always holds them.
 python3 - <<'PY'
 import datetime, json
 today = datetime.date.today()
