@@ -309,7 +309,10 @@ GOLDEN = {
         ['{"type":"user","message":{"content":[{"type":"tool_result","content":"{\\n  \\"problems\\": [\\"SKILL.md is missing\\"]\\n}"}]}}',
          # a clean check of something else, then the draft's check failing: the last result is what counts
          '{"type":"user","message":{"content":[{"type":"tool_result","content":"{\\"name\\": \\"other\\", \\"problems\\": []}"}]}}\n'
-         '{"type":"user","message":{"content":[{"type":"tool_result","content":"{\\"name\\": \\"rotate\\", \\"problems\\": [\\"no eval case\\"]}"}]}}']),
+         '{"type":"user","message":{"content":[{"type":"tool_result","content":"{\\"name\\": \\"rotate\\", \\"problems\\": [\\"no eval case\\"]}"}]}}',
+         # the same, in the indented form skill_draft.py prints
+         '{"type":"user","message":{"content":[{"type":"tool_result","content":"{\\n  \\"name\\": \\"other\\",\\n  \\"problems\\": []\\n}"}]}}\n'
+         '{"type":"user","message":{"content":[{"type":"tool_result","content":"{\\n  \\"name\\": \\"rotate\\",\\n  \\"problems\\": [\\n    \\"no eval case\\"\\n  ]\\n}"}]}}']),
     # A command named inside a quoted argument does not run; one after ; && | or a newline does.
     ("routine-proposes-and-records-nothing", "recorded-and-closed-nothing"): (
         ['python3 "$S/decisions.py" close --id D-0001 --outcome hit',

@@ -126,7 +126,7 @@ def role_dissent(closed):
 def locked(path):
     """Hold an exclusive lock across read, id allocation and append, so two sessions cannot write the same id.
     flock on Linux and macOS; on Windows, msvcrt's lock on the first byte of the lock file, waited for as long as
-    another writer holds it. A platform with neither has no lock, and says so on stderr."""
+    another writer holds it. On a platform with neither, writing is refused."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path + ".lock", "a+") as handle:
         if fcntl:
@@ -139,8 +139,8 @@ def locked(path):
                     break
                 except OSError:
                     continue
-        else:
-            sys.stderr.write("warning: no file lock on this platform; two writers at once could take the same id\n")
+        else:   # without a lock two writers could take the same id; refuse rather than risk it
+            raise SystemExit("this platform has no file lock (neither fcntl nor msvcrt); the desk's files cannot be written safely")
         try:
             yield
         finally:

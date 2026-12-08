@@ -111,6 +111,13 @@ class Memory(unittest.TestCase):
         finally:
             decisions.fcntl, decisions.msvcrt = saved
         self.assertEqual(calls, [(1, 1), "inside", (0, 1)])
+        decisions.fcntl, decisions.msvcrt = None, None
+        try:
+            with self.assertRaises(SystemExit):
+                with decisions.locked(os.path.join(self.dir, "x.jsonl")):
+                    pass
+        finally:
+            decisions.fcntl, decisions.msvcrt = saved
 
     def test_a_fact_is_the_desk_s_unless_someone_else_is_named(self):
         self.assertEqual(self.add("a", "1", "s")["by"], "desk")
