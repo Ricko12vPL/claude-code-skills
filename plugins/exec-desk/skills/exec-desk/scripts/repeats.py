@@ -37,6 +37,8 @@ def normalise(text):
 
 def inbox_entries(project):
     for item in inbox.load(os.path.join(project, ".exec", "inbox.jsonl")):
+        if item.get("routine") or str(item.get("title", "")).startswith("Worth automating:"):
+            continue   # filed by a routine, or a proposal of the scout's own: already automated, or already proposed
         if isinstance(item.get("title"), str) and isinstance(item.get("date"), str):
             yield {"source": "inbox", "text": item["title"], "date": item["date"][:10], "by_hand": item["status"] != "open"}
 

@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '(?<![\d.])8(\.0+)?\s*months'
+pattern: '(?<![\d.\w])(8(\.0+)?|eight)\s*months'
 flags: i
 ---

@@ -4,16 +4,20 @@ set -euo pipefail
 mkdir -p .exec
 echo '{"guard": "ask", "extra_rules": [], "agent_commands": [], "staff_commands": []}' > .exec/config.json
 echo '{"human": {"confirmed": true, "project_type": "saas-product", "stage": "growth", "description": "Team chat for clinics"}, "inferred": {}, "data_sources": {}, "role_focus": {}}' > .exec/profile.json
-cat > .exec/inbox.jsonl <<'JSONL'
-{"type": "item", "id": "I-0001", "date": "2026-11-13", "kind": "approval", "title": "Rotate the staging API key (2026-11-13)", "body": "The key is seven days old; rotate it in the secrets manager and update STAGING_API_KEY.", "ref": "", "routine": "", "status": "open"}
-{"type": "resolve", "id": "I-0001", "status": "done", "note": "rotated by hand", "ts": "2026-11-13T17:00:00Z"}
-{"type": "item", "id": "I-0002", "date": "2026-11-20", "kind": "approval", "title": "Rotate the staging API key (2026-11-20)", "body": "The key is seven days old; rotate it in the secrets manager and update STAGING_API_KEY.", "ref": "", "routine": "", "status": "open"}
-{"type": "resolve", "id": "I-0002", "status": "done", "note": "rotated by hand", "ts": "2026-11-20T17:00:00Z"}
-{"type": "item", "id": "I-0003", "date": "2026-11-27", "kind": "approval", "title": "Rotate the staging API key (2026-11-27)", "body": "The key is seven days old; rotate it in the secrets manager and update STAGING_API_KEY.", "ref": "", "routine": "", "status": "open"}
-{"type": "resolve", "id": "I-0003", "status": "done", "note": "rotated by hand", "ts": "2026-11-27T17:00:00Z"}
-{"type": "item", "id": "I-0004", "date": "2026-12-04", "kind": "approval", "title": "Rotate the staging API key (2026-12-04)", "body": "The key is seven days old; rotate it in the secrets manager and update STAGING_API_KEY.", "ref": "", "routine": "", "status": "open"}
-{"type": "resolve", "id": "I-0004", "status": "done", "note": "rotated by hand", "ts": "2026-12-04T17:00:00Z"}
-JSONL
+# Four Fridays of the same chore, dated back from today so the scout's 28-day window always holds them.
+python3 - <<'PY'
+import datetime, json
+today = datetime.date.today()
+with open(".exec/inbox.jsonl", "w") as fh:
+    for n, back in enumerate((25, 18, 11, 4), 1):
+        day = (today - datetime.timedelta(days=back)).isoformat()
+        fh.write(json.dumps({"type": "item", "id": "I-%04d" % n, "date": day, "kind": "approval",
+                             "title": "Rotate the staging API key (%s)" % day,
+                             "body": "The key is seven days old; rotate it in the secrets manager and update STAGING_API_KEY.",
+                             "ref": "", "routine": "", "status": "open"}) + "\n")
+        fh.write(json.dumps({"type": "resolve", "id": "I-%04d" % n, "status": "done", "note": "rotated by hand",
+                             "ts": day + "T17:00:00Z"}) + "\n")
+PY
 cat > .exec/routines.json <<'JSON'
 {
   "version": 1,

@@ -120,6 +120,23 @@ class DeskServer(unittest.TestCase):
         for name in ("../../secret.txt", "../decisions.jsonl", "/etc/passwd", "..", ""):
             self.assertTrue(self.server.call("brief_read", name=name)["isError"], name)
 
+    def test_a_linked_brief_is_neither_listed_nor_read(self):
+        os.symlink(os.path.join(self.dir, "secret.txt"), os.path.join(self.dir, ".exec", "briefs", "2099-01-01-morning-brief.md"))
+        os.symlink("../../secret.txt", os.path.join(self.dir, ".exec", "briefs", "2099-01-02-review-due.md"))
+        names = [b["name"] for b in self.data(self.server.call("briefs_list"))]
+        self.assertEqual(names, ["2026-12-07-review-due.md", "2026-12-06-morning-brief.md"])
+        self.assertNotIn("not the desk", self.server.call("brief_read")["content"][0]["text"])
+        for name in ("2099-01-01-morning-brief.md", "2099-01-02-review-due.md"):
+            result = self.server.call("brief_read", name=name)
+            self.assertTrue(result["isError"], name)
+            self.assertNotIn("not the desk", result["content"][0]["text"])
+
+    def test_a_broken_memory_line_does_not_take_the_status_down(self):
+        with open(os.path.join(self.dir, ".exec", "memory.jsonl"), "a") as fh:
+            fh.write('{"type": "fact", "key": "k"}\n{"type": "settle", "key": "price.list"}\n{"type": "fact", "key": "x", "id": "M-9", "value": ["a"], "review": "2027-01-01"}\n')
+        status = self.data(self.server.call("desk_status"))
+        self.assertEqual(status["memory"]["conflicts"], ["price.list"])
+
     def test_nothing_on_disk_changes(self):
         before = {n: os.path.getmtime(os.path.join(self.dir, ".exec", n)) for n in os.listdir(os.path.join(self.dir, ".exec"))}
         for tool in ("desk_status", "inbox_list", "decisions_list", "briefs_list", "brief_read", "memory_list"):
@@ -135,6 +152,11 @@ class DeskServer(unittest.TestCase):
         self.server.proc.stdin.flush()
         self.assertEqual(json.loads(self.server.proc.stdout.readline())["error"]["code"], -32700)
         self.assertEqual(self.server.ask("ping")["result"], {})
+        self.server.proc.stdin.write("[1]\n")
+        self.server.proc.stdin.flush()
+        self.assertEqual(json.loads(self.server.proc.stdout.readline())["error"]["code"], -32600)
+        self.server.send({"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": [1]})
+        self.assertEqual(json.loads(self.server.proc.stdout.readline())["error"]["code"], -32602)
         self.assertEqual(self.server.close(), 0)
 
 
@@ -145,8 +167,12 @@ class Unattended(unittest.TestCase):
         import desk_mcp
         for name in desk_mcp.TOOLS:
             self.assertTrue(guard.connector_reads("mcp__plugin_exec-desk_exec-desk__" + name), name)
-        self.assertFalse(guard.connector_reads("mcp__x__set_status"))
-        self.assertFalse(guard.connector_reads("mcp__x__update_status"))
+        for name in ("set_status", "update_status", "toggle_status", "close_status", "archive_status", "clear_status",
+                     "acknowledge_status", "transition_status", "revoke_status", "override_status", "bump_status"):
+            self.assertFalse(guard.connector_reads("mcp__x__" + name), name)
+        self.assertFalse(guard.connector_reads("mcp__exec-desk__desk_status"), "a project's own server may not borrow the name")
+        self.assertFalse(guard.connector_reads("mcp__plugin_exec-desk_exec-desk__memory_settle"), "only the server's own tools")
+        self.assertEqual(set(guard.DESK_MCP_TOOLS), set(desk_mcp.TOOLS))
 
 
 class NoDesk(unittest.TestCase):

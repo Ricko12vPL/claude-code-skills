@@ -68,6 +68,25 @@ class Memory(unittest.TestCase):
         self.assertEqual([r["key"] for r in self.run_memory("list", "--due", "--today", "2026-12-07")], ["price.list"])
         self.assertEqual([r["key"] for r in self.run_memory("list")], ["customers.paying", "price.list"])
 
+    def test_the_same_value_again_refreshes_one_side_of_an_open_conflict(self):
+        self.add("price.list", "19 USD", "a")
+        self.add("price.list", "29 USD", "b")
+        self.add("price.list", "19 USD", "c", date="2026-12-07")
+        held = self.run_memory("get", "--key", "price.list")
+        self.assertEqual((held["status"], [f["id"] for f in held["facts"]]), ("conflict", ["M-0002", "M-0003"]))
+
+    def test_a_line_missing_its_fields_is_skipped_and_ids_never_repeat(self):
+        self.add("a", "1", "s")
+        with open(os.path.join(self.dir, ".exec", "memory.jsonl"), "a") as fh:
+            fh.write('{"type": "fact", "key": "k"}\n{"type": "fact", "id": "M-0007", "key": "b", "value": "2", "source": "s", "review": "2027-01-01", "date": "2026-12-01"}\n'
+                     '{"type": "settle", "key": "a"}\n{"type": "fact", "id": "M-0008", "key": "c", "value": ["x"], "source": "s", "review": "2027-01-01", "date": "2026-12-01"}\n')
+        self.assertEqual([r["key"] for r in self.run_memory("list")], ["a", "b"])
+        self.assertEqual(self.add("d", "4", "s")["id"], "M-0008", "the next id follows the highest, not the count")
+
+    def test_a_fact_is_the_desk_s_unless_someone_else_is_named(self):
+        self.assertEqual(self.add("a", "1", "s")["by"], "desk")
+        self.assertEqual(self.add("b", "1", "s", by="operator")["by"], "operator")
+
     def test_a_line_that_does_not_parse_is_skipped(self):
         self.add("price.list", "19 USD a month", "src/pricing.ts")
         with open(os.path.join(self.dir, ".exec", "memory.jsonl"), "a") as fh:
@@ -104,6 +123,9 @@ class Guarded(unittest.TestCase):
     def test_only_the_operator_settles_a_conflict(self):
         settle = 'python3 "%s" settle --key price.list --keep M-0002' % os.path.join(SCRIPTS, "memory.py")
         self.assertIsNone(self.decide(settle))
+        payload = {"tool_name": "Bash", "tool_input": {"command": settle}, "cwd": self.dir, "session_id": "s", "agent_type": "exec-desk:desk"}
+        reason = guard.decide(payload, self.dir, "2026-12-07", env={})["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("settle a conflict in the desk's memory", reason)
         self.assertEqual(self.decide(settle, unattended=True), "deny")
         self.assertEqual(self.decide(settle, agent="exec-desk:cfo"), "deny")
         self.assertIsNone(self.decide('python3 "%s" add --key k --value v --source s' % os.path.join(SCRIPTS, "memory.py"),
