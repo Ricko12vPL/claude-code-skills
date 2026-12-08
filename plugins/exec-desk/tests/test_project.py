@@ -538,7 +538,8 @@ class Evals(unittest.TestCase):
                 patterns.append(meta["input_match"])
         heredocs = "cat > /tmp/a <<'EOF'\nline one\nEOF\n" * 200 + "cat > /tmp/b <<EOF\nx\nEOF\n" * 200
         texts = [json.dumps({"command": t}, separators=(",", ":")) for t in
-                 (heredocs, "a;" * 5000, "python3 " + "-u \\\n" * 200 + "x.py", 'echo "' + ">" * 5000 + '"')]
+                 (heredocs, "a;" * 5000, "python3 " + "-u \\\n" * 200 + "x.py", 'echo "' + ">" * 5000 + '"',
+                  "env " + "-a \\\n  " * 200 + "x", "xargs -0 \\\n -n 1 \\\n" * 200 + "x")]
         script = ("const [p,t]=JSON.parse(require('fs').readFileSync(0,'utf8'));let worst=0;"
                   "for(const x of p){const r=new RegExp(x);for(const s of t){const a=Date.now();r.test(s);worst=Math.max(worst,Date.now()-a);}}"
                   "process.stdout.write(String(worst));")
