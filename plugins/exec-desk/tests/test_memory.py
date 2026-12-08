@@ -93,6 +93,17 @@ class Memory(unittest.TestCase):
         self.assertEqual(len(ids), 12)
         self.assertEqual(len(set(ids)), 12, ids)
 
+    def test_a_line_cut_short_does_not_swallow_the_next_fact(self):
+        path = os.path.join(self.dir, ".exec", "memory.jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write('{"type": "fact", "id": "M-0001", "key": "a"')   # a write cut short, no newline
+        subprocess.run([sys.executable, os.path.join(SCRIPTS, "memory.py"), "add", "--key", "price.list", "--value", "29 USD",
+                        "--source", "s"], cwd=self.dir, check=True, capture_output=True)
+        listed = subprocess.run([sys.executable, os.path.join(SCRIPTS, "memory.py"), "get", "--key", "price.list"],
+                                cwd=self.dir, capture_output=True, text=True)
+        self.assertIn("29 USD", listed.stdout)
+
     def test_without_flock_the_lock_falls_back_to_msvcrt(self):
         import decisions
         calls = []
@@ -111,6 +122,18 @@ class Memory(unittest.TestCase):
         finally:
             decisions.fcntl, decisions.msvcrt = saved
         self.assertEqual(calls, [(1, 1), "inside", (0, 1)])
+        import errno
+
+        class Broken(FakeMsvcrt):
+            def locking(self, fd, mode, size):
+                raise OSError(errno.EBADF, "bad file descriptor")
+        decisions.fcntl, decisions.msvcrt = None, Broken()
+        try:
+            with self.assertRaises(OSError):   # only a lock someone else holds is waited for
+                with decisions.locked(os.path.join(self.dir, "x.jsonl")):
+                    pass
+        finally:
+            decisions.fcntl, decisions.msvcrt = saved
         decisions.fcntl, decisions.msvcrt = None, None
         try:
             with self.assertRaises(SystemExit):

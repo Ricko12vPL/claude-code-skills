@@ -78,8 +78,15 @@ def row(key, facts, today):
 
 def append(path, event):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+    with open(path, "a+b") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell():   # a write cut short leaves no newline; end that line first, so the new event stands alone
+            fh.seek(-1, os.SEEK_END)
+            ended = fh.read(1) == b"\n"
+            fh.seek(0, os.SEEK_END)
+            if not ended:
+                fh.write(b"\n")
+        fh.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
     return event
 
 

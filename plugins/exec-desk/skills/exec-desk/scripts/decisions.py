@@ -4,7 +4,7 @@
 Every decision names an owner, what is expected to happen and when to check.
 Outcomes are appended later, so the log can be scored for calibration.
 """
-import argparse, contextlib, datetime, hashlib, json, os, sys
+import argparse, contextlib, datetime, errno, hashlib, json, os, sys
 
 try:
     import fcntl
@@ -137,8 +137,9 @@ def locked(path):
                 try:
                     msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)   # LK_LOCK itself retries for about 10 s
                     break
-                except OSError:
-                    continue
+                except OSError as error:   # still held by another writer: wait again; anything else is a real error
+                    if error.errno not in (errno.EDEADLK, errno.EACCES):
+                        raise
         else:   # without a lock two writers could take the same id; refuse rather than risk it
             raise SystemExit("this platform has no file lock (neither fcntl nor msvcrt); the desk's files cannot be written safely")
         try:
