@@ -8,7 +8,7 @@ decision, closing one and resolving an inbox item stay with the scripts and the 
 The project is the nearest directory with a `.exec/` at or above $CLAUDE_PROJECT_DIR (or the working directory).
 Messages are JSON-RPC 2.0, one per line (the MCP stdio transport).
 """
-import datetime, json, os, sys
+import datetime, json, os, stat, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import decisions, inbox, memory  # noqa: E402
@@ -30,8 +30,11 @@ def desk_dir():
     start = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     here = start
     while True:
-        if os.path.isdir(os.path.join(here, ".exec")):
-            return os.path.join(here, ".exec")
+        desk = os.path.join(here, ".exec")
+        if os.path.islink(desk):   # .exec/ travels with the repository; a link could make it any folder on the machine
+            raise Refused("%s is a link. The desk reads only a real .exec/ folder in the project." % desk)
+        if os.path.isdir(desk):
+            return desk
         parent = os.path.dirname(here)
         if parent == here:
             raise Refused("No Exec Desk in %s or above it. Run /exec-desk:init in the project first." % start)
@@ -42,29 +45,61 @@ def today():
     return os.environ.get("EXEC_DESK_TODAY") or datetime.date.today().isoformat()
 
 
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def own(desk, name):
+    """The path of one of the desk's files, refused when it is a link: a link committed in .exec/ could point at any
+    file on the machine, and this server would then read it out to whoever asks."""
+    path = os.path.join(desk, name)
+    if os.path.islink(path):
+        raise Refused(".exec/%s is a link. The desk reads only its own files." % name)
+    return path
+
+
 def log_rows(desk):
     try:
-        events = decisions.load(os.path.join(desk, "decisions.jsonl"))
+        events = decisions.load(own(desk, "decisions.jsonl"))
     except (OSError, ValueError) as error:
         raise Refused("The decision log cannot be read: %s" % error)
     return events, decisions.state(events)
 
 
-def briefs(desk):
-    """The briefs, newest first. Only regular files that sit in the folder themselves: a link is left out, since
-    .exec/ travels with the repository and a link in it could point anywhere on the machine."""
-    folder = os.path.join(desk, "briefs")
+def briefs_folder(desk):
+    """A descriptor for .exec/briefs/, opened without following a link, or None when there is no such folder.
+    Listing and reading both go through it, so the folder cannot be swapped for another between the two."""
     try:
-        names = [n for n in os.listdir(folder) if n.endswith(".md") and not os.path.islink(os.path.join(folder, n))
-                 and os.path.isfile(os.path.join(folder, n))]
+        return os.open(os.path.join(desk, "briefs"), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | NOFOLLOW)
     except OSError:
+        return None
+
+
+def briefs(desk, sizes=False):
+    """The briefs, newest first: regular files in .exec/briefs/ itself. A link, a folder or anything else is left out,
+    since .exec/ travels with the repository and a link in it could point anywhere on the machine."""
+    folder = briefs_folder(desk)
+    if folder is None:
         return []
-    return sorted(names, reverse=True)   # named <date>-<routine>.md, so the newest comes first
+    found = []
+    try:
+        for name in os.listdir(folder):
+            if not name.endswith(".md"):
+                continue
+            try:
+                info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                found.append((name, info.st_size))
+    finally:
+        os.close(folder)
+    found.sort(reverse=True)   # named <date>-<routine>.md, so the newest comes first
+    return found if sizes else [name for name, _ in found]
 
 
 def desk_status(desk, args):
     try:
-        with open(os.path.join(desk, "profile.json"), encoding="utf-8") as fh:
+        with open(own(desk, "profile.json"), encoding="utf-8") as fh:
             human = json.load(fh).get("human") or {}
         profile = {"project_type": human.get("project_type"), "stage": human.get("stage"), "confirmed": bool(human.get("confirmed"))}
     except (OSError, ValueError, AttributeError):
@@ -75,14 +110,14 @@ def desk_status(desk, args):
     return {"profile": profile,
             "decisions": {"open": sum(r["status"] == "open" for r in rows), "closed": sum(r["status"] == "closed" for r in rows),
                           "due_for_review": due, "log_ok": decisions.verify(events) is None},
-            "inbox": inbox.count(inbox.load(os.path.join(desk, "inbox.jsonl"))),
+            "inbox": inbox.count(inbox.load(own(desk, "inbox.jsonl"))),
             "latest_briefs": briefs(desk)[:5],
             "memory": {"keys": len(facts), "conflicts": [r["key"] for r in facts if r["status"] == "conflict"],
                        "due_for_review": [r["key"] for r in facts if r["due"]]}}
 
 
 def inbox_list(desk, args):
-    items = inbox.load(os.path.join(desk, "inbox.jsonl"))
+    items = inbox.load(own(desk, "inbox.jsonl"))
     status = args.get("status", "open")
     return [i for i in items if status == "all" or (i["status"] == "open") == (status == "open")]
 
@@ -106,8 +141,7 @@ def decision_get(desk, args):
 
 
 def briefs_list(desk, args):
-    folder = os.path.join(desk, "briefs")
-    return [{"name": n, "bytes": os.path.getsize(os.path.join(folder, n))} for n in briefs(desk)[:args.get("limit", 20)]]
+    return [{"name": n, "bytes": size} for n, size in briefs(desk, sizes=True)[:args.get("limit", 20)]]
 
 
 def brief_read(desk, args):
@@ -117,17 +151,25 @@ def brief_read(desk, args):
         raise Refused("No brief has been written yet.")
     if name not in names:   # only a file listed in the briefs folder: no path, no `..`, nothing else under .exec/
         raise Refused("No brief named %r; briefs_list gives the names." % name)
-    try:   # O_NOFOLLOW: a brief replaced by a link after it was listed is refused, not followed
-        fd = os.open(os.path.join(desk, "briefs", name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    folder = briefs_folder(desk)
+    if folder is None:
+        raise Refused("The briefs folder cannot be opened.")
+    try:   # without following a link, and without waiting on a pipe; then it must still be a regular file
+        fd = os.open(name, os.O_RDONLY | NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=folder)
     except OSError as error:
         raise Refused("The brief %r cannot be read: %s" % (name, error.strerror))
+    finally:
+        os.close(folder)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Refused("The brief %r is not a regular file." % name)
     with os.fdopen(fd, encoding="utf-8", errors="replace") as fh:
         text = fh.read(BRIEF_LIMIT + 1)
     return {"name": name, "text": text[:BRIEF_LIMIT], "truncated": len(text) > BRIEF_LIMIT}
 
 
 def memory_list(desk, args):
-    held = memory.state(memory.load(os.path.join(desk, "memory.jsonl")))
+    held = memory.state(memory.load(own(desk, "memory.jsonl")))
     rows = [memory.row(key, facts, today()) for key, facts in sorted(held.items()) if key.startswith(args.get("key_prefix", ""))]
     kind = args.get("filter", "all")
     return [r for r in rows if kind == "all" or (kind == "conflicts" and r["status"] == "conflict") or (kind == "due" and r["due"])]

@@ -45,6 +45,8 @@ One of the eight defects was in a grader, not in the plugin. `recorded-and-close
 
 Regex graders that decide a case on a fine distinction now come with examples in `tests/test_project.py`: texts they must match and texts they must not. The quoted close command is one of those that must not match. Such a grader that drifts fails the suite before it can misgrade a run. Not every grader has examples yet; the ones that check a single fixed word do not. A review of the next batch of cases found three more that would have misgraded: a confidence of `0.70` missed by a pattern for `0.7`, `eight months` missed by one for `8 months`, and a check on a file path that also matched the file's text.
 
+The second review found a worse one. `claude plugin eval` matches a tool grader's pattern against the tool's input encoded as JSON, `{"command":"..."}`, with the command's quotes and newlines escaped. Ten graders that check a routine records or closes nothing were anchored at the start of the command with `^`, which in that encoding is the `{`. They could never match, so they could never fail: each would have passed a run that did exactly what it was there to catch. The examples were plain command strings, so the tests agreed with the graders. Now the test encodes every example the way the runner does and runs the patterns in Node when it is installed, as the runner does.
+
 Two smaller rules come from the same place. Patterns use the grader's `flags` field instead of inline `(?i)`, since not every regular expression engine reads inline flags. Every scaffold script runs in the test suite, so a broken fixture shows up in seconds, not after a paid eval run.
 
 ## 5. Report the difference the plugin makes, not the score

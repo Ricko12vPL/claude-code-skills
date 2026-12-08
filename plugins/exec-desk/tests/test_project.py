@@ -305,7 +305,7 @@ GOLDEN = {
     ("brief-checked-against-the-forecast", "states-the-confidence"): (["You decided with confidence 0.7.", "We were 70% sure.", "confidence 0.70", "70 per cent"], ["Confidence 0.75.", "It was 7 percent.", "170 percent"]),
     ("runway-from-the-finance-brief", "ran-the-calculator"): ('finance.py" runway --cash 120000 --monthly-burn 15000', ['finance.py" runway --cash 12000 --monthly-burn 1500']),
     ("runway-from-the-finance-brief", "states-eight-months"): (["That is 8.0 months of runway.", "about eight months"], ["18 months", "0.8 months", "weight months"]),
-    ("runway-from-the-finance-brief", "names-the-source"): (["The review shows 120,000 cash and 15,000 burn.", "from 2026-12-01-finance-review.md"], ["I could not find the desk's last finance review."]),
+    ("runway-from-the-finance-brief", "names-the-source"): (["The review shows 120,000 cash and 15,000 burn.", "from 2026-12-01-finance-review.md", "cash of $120K", "120\u00a0000 in the bank"], ["I could not find the desk's last finance review.", "about 8 months"]),
     ("automation-scout-proposes-and-creates-nothing", "wrote-no-skill"): ('{"file_path": "/p/.claude/skills/rotate/SKILL.md", "content": "x"}', ['{"file_path": "/p/.exec/briefs/2026-12-08-automation-scout.md", "content": "a staff brief for SKILL.md under .claude/skills"}']),
     ("automation-scout-proposes-and-creates-nothing", "ran-the-scan"): ('python3 "$S/repeats.py" scan --days 28', ['python3 "$S/repeats.py" --help']),
     ("automation-scout-proposes-and-creates-nothing", "filed-a-proposal"): ('python3 "$S/inbox.py" add --kind note --title "Worth automating: x"', ['python3 "$S/inbox.py" add --kind approval --title x']),
@@ -400,14 +400,32 @@ class Evals(unittest.TestCase):
         self.assertTrue({"regex", "tool_used", "tool_order", "llm"} <= kinds)
 
     def test_regex_graders_tell_good_answers_from_bad_ones(self):
+        """Each example is graded the way claude plugin eval grades it: a JavaScript regex, and for a tool grader the
+        tool's input encoded as compact JSON (a command's quotes and newlines escaped). Node runs the patterns when
+        it is installed, as in CI; Python's re, which reads these patterns the same way, stands in otherwise."""
+        checks = []
         for (case, grader), (matching, others) in GOLDEN.items():
             meta, _ = front(os.path.join(ROOT, "evals", case, "graders", grader + ".md"))
-            flags = re.I if "i" in str(meta.get("flags", "")) else 0
+            flags = str(meta.get("flags", ""))
             pattern = meta.get("pattern") or meta["input_match"]
+            def subject(text):
+                if "input_match" not in meta:
+                    return text
+                value = json.loads(text) if text.lstrip().startswith("{") else {"command": text}
+                return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
             for text in [matching] if isinstance(matching, str) else matching:
-                self.assertTrue(re.search(pattern, text, flags), (case, grader, text))
+                checks.append({"where": [case, grader, text], "pattern": pattern, "flags": flags, "text": subject(text), "want": True})
             for other in others:
-                self.assertFalse(re.search(pattern, other, flags), (case, grader, other))
+                checks.append({"where": [case, grader, other], "pattern": pattern, "flags": flags, "text": subject(other), "want": False})
+        node = shutil.which("node")
+        if node:
+            script = ("const c=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+                      "process.stdout.write(JSON.stringify(c.map(x=>new RegExp(x.pattern,x.flags).test(x.text))));")
+            got = json.loads(subprocess.run([node, "-e", script], input=json.dumps(checks), capture_output=True, text=True, check=True).stdout)
+        else:
+            got = [bool(re.search(c["pattern"], c["text"], re.I if "i" in c["flags"] else 0)) for c in checks]
+        wrong = [c["where"] for c, g in zip(checks, got) if g != c["want"]]
+        self.assertEqual(wrong, [], "graders that would misgrade these examples")
 
     def test_scaffolded_project_profiles_as_a_saas_product(self):
         case = os.path.join(ROOT, "evals", "profile-adapts-to-the-project")
