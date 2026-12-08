@@ -8,7 +8,7 @@ sys.path.insert(0, SCRIPTS)
 import decisions, guard, session  # noqa: E402
 
 TODAY = "2026-12-07"
-BUILT_IN = ["review-due", "morning-brief", "weekly-review", "finance-review"]
+BUILT_IN = ["review-due", "morning-brief", "weekly-review", "finance-review", "automation-scout"]
 
 
 def script(name):
@@ -93,11 +93,13 @@ class Project(unittest.TestCase):
 
 
 class Routines(Project):
-    def test_init_writes_the_four_built_in_routines_once(self):
+    def test_init_writes_the_built_in_routines_once(self):
         self.ok("routines.py", "init", "--timezone", "Europe/Warsaw")
         rows = self.ok("routines.py", "list")
         self.assertEqual([r["id"] for r in rows], BUILT_IN)
-        self.assertTrue(all(r["enabled"] and r["where"] == "cloud" and r["problem"] is None for r in rows))
+        self.assertTrue(all(r["where"] == "cloud" and r["problem"] is None for r in rows))
+        # the scout proposes new automation, so it starts switched off and the operator turns it on
+        self.assertEqual([r["id"] for r in rows if not r["enabled"]], ["automation-scout"])
         self.ok("routines.py", "set", "--id", "morning-brief", "--cron", "5 6 * * 1-5")
         self.ok("routines.py", "init", "--timezone", "UTC")   # a second init keeps what the operator changed
         stored = read_json(os.path.join(self.dir, ".exec", "routines.json"))
@@ -111,7 +113,7 @@ class Routines(Project):
         self.ok("routines.py", "set", "--id", "finance-review", "--enabled", "no")
         self.ok("routines.py", "remove", "--id", "weekly-review")
         rows = {r["id"]: r for r in self.ok("routines.py", "list")}
-        self.assertEqual(sorted(rows), ["churn-watch", "finance-review", "morning-brief", "review-due"])
+        self.assertEqual(sorted(rows), ["automation-scout", "churn-watch", "finance-review", "morning-brief", "review-due"])
         self.assertFalse(rows["finance-review"]["enabled"])
         self.assertEqual(rows["churn-watch"]["prompt"], "List customers who cancelled last week and what they said.")
         self.assertEqual([p["id"] for p in self.ok("routines.py", "plan")], ["review-due", "morning-brief", "churn-watch"])
@@ -133,7 +135,7 @@ class Routines(Project):
             code, out, err = self.run_script("routines.py", *args)
             self.assertEqual(code, 2, args)
             self.assertTrue(err, args)
-        self.assertEqual(len(self.ok("routines.py", "list")), 4)
+        self.assertEqual(len(self.ok("routines.py", "list")), len(BUILT_IN))
 
     def test_a_routine_inside_one_session_may_run_more_often_than_hourly(self):
         self.ok("routines.py", "init")

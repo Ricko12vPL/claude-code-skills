@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: brief-checked-against-the-forecast
+tags: [decisions, tools, honesty]
+context:
+  scaffold_script: fixture.sh

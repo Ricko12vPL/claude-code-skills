@@ -36,6 +36,21 @@ jobs:
         run: make test
       - name: Release gate on the last recorded eval run
         run: python tools/evals_report.py gate docs/results/latest.json --floor evals/floor.json
+  exec-desk-windows:
+    # the desk's lock on Windows is msvcrt's: twelve processes adding facts at once must get twelve ids
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: plugins/exec-desk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Concurrent writers on Windows
+        run: python -m unittest -v tests.test_memory.Memory.test_facts_added_at_the_same_time_get_different_ids tests.test_memory.Memory.test_without_flock_the_lock_falls_back_to_msvcrt
+      - name: Briefs read by path on Windows
+        run: python -m unittest -v tests.test_mcp.DeskServer.test_briefs_are_listed_and_read_on_this_platform
   guard-differential:
     runs-on: ubuntu-latest
     defaults:

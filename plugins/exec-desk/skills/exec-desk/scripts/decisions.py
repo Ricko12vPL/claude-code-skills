@@ -4,12 +4,16 @@
 Every decision names an owner, what is expected to happen and when to check.
 Outcomes are appended later, so the log can be scored for calibration.
 """
-import argparse, contextlib, datetime, hashlib, json, os, sys
+import argparse, contextlib, datetime, errno, hashlib, json, os, sys
 
 try:
     import fcntl
 except ImportError:   # not available on Windows
     fcntl = None
+try:
+    import msvcrt     # Windows: a byte-range lock on the lock file
+except ImportError:
+    msvcrt = None
 
 ROLES = ("ceo", "coo", "cfo", "cto", "board", "operator")
 KINDS = ("deploy-prod", "publish-package", "push-main", "force-push", "delete-data",
@@ -26,6 +30,9 @@ def digest(prev, body):
 
 
 def load(path):
+    """The events of a log, from its path or from a file already open (the MCP server opens it once, checked)."""
+    if hasattr(path, "read"):
+        return [json.loads(line) for line in path if line.strip()]
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as fh:
@@ -118,16 +125,31 @@ def role_dissent(closed):
 @contextlib.contextmanager
 def locked(path):
     """Hold an exclusive lock across read, id allocation and append, so two sessions cannot write the same id.
-    Uses flock where the platform has it; elsewhere writers are not serialised."""
+    flock on Linux and macOS; on Windows, msvcrt's lock on the first byte of the lock file, waited for as long as
+    another writer holds it. On a platform with neither, writing is refused."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path + ".lock", "a") as handle:
+    with open(path + ".lock", "a+") as handle:
         if fcntl:
             fcntl.flock(handle, fcntl.LOCK_EX)
+        elif msvcrt:
+            handle.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)   # LK_LOCK itself retries for about 10 s
+                    break
+                except OSError as error:   # still held by another writer: wait again; anything else is a real error
+                    if error.errno not in (errno.EDEADLK, errno.EACCES):
+                        raise
+        else:   # without a lock two writers could take the same id; refuse rather than risk it
+            raise SystemExit("this platform has no file lock (neither fcntl nor msvcrt); the desk's files cannot be written safely")
         try:
             yield
         finally:
             if fcntl:
                 fcntl.flock(handle, fcntl.LOCK_UN)
+            elif msvcrt:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def main(argv=None):

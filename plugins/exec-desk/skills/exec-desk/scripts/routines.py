@@ -5,7 +5,7 @@ A routine is a schedule plus a task. This script keeps the list and writes the p
 the schedule itself is run by Claude Code (a cloud scheduled task, a desktop scheduled task, or /loop
 inside one session). /exec-desk:routines creates and updates those from `plan`.
 
-  python3 routines.py init --timezone Europe/Warsaw      the four built-in routines, once
+  python3 routines.py init --timezone Europe/Warsaw      the built-in routines, once
   python3 routines.py list
   python3 routines.py add --id churn-watch --title "Churn watch" --cron "17 8 * * 1" --prompt "..."
   python3 routines.py set --id morning-brief --cron "5 6 * * 1-5" --enabled yes
@@ -37,6 +37,8 @@ DEFAULTS = [
     {"id": "morning-brief", "title": "Morning brief", "cron": "37 7 * * 1-5", "playbook": "morning-brief"},
     {"id": "weekly-review", "title": "Weekly operating review", "cron": "41 15 * * 5", "playbook": "weekly-review"},
     {"id": "finance-review", "title": "Monthly finance review", "cron": "13 9 1 * *", "playbook": "finance-review"},
+    # proposes new routines and skills, so the operator switches it on
+    {"id": "automation-scout", "title": "Work worth automating", "cron": "29 16 * * 5", "playbook": "automation-scout", "enabled": False},
 ]
 
 
@@ -300,7 +302,7 @@ def run(args):
             raise Refused("that does not look like a time zone name such as Europe/Warsaw")
         if not os.path.exists(args.file):
             data = {"version": 1, "timezone": args.timezone or "UTC",
-                    "routines": [dict(r, where="cloud", enabled=True) for r in DEFAULTS]}
+                    "routines": [dict(r, where="cloud", enabled=r.get("enabled", True)) for r in DEFAULTS]}
             save(args.file, data)
         return {"file": args.file, "timezone": data["timezone"], "routines": [r.get("id") for r in data["routines"]]}
     if args.cmd == "list":

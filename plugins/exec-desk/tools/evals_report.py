@@ -98,16 +98,21 @@ def gate(run, floor):
     problems, tolerance = [], float(floor.get("tolerance", 0.0))
     if run.get("partial"):
         problems.append("the run is partial: it stopped before every case ran")
-    scores = {r["case"]: r for r in rows(run)}
+    # Scores are compared unrounded, and a score counts as below its floor only by more than floating-point noise:
+    # 0.7 against a floor of 0.8 with a tolerance of 0.1 passes, though 0.8 - 0.1 is 0.7000000000000001.
+    below = lambda score, lowest: score < lowest - tolerance - 1e-9
+    raw = {c["name"]: [r.get("score", 0.0) for r in c.get("arms", {}).get("with", [])] for c in run.get("cases", [])}
     for case, lowest in sorted(floor.get("cases", {}).items()):
-        row = scores.get(case)
-        if row is None or row["runs"] == 0:
+        if not raw.get(case):
             problems.append("%s did not run" % case)
-        elif row["with"] < lowest - tolerance:
-            problems.append("%s scored %.2f, below its floor %.2f" % (case, row["with"], lowest))
-    total = summary(run)
-    if "mean" in floor and total["with"] < float(floor["mean"]) - tolerance:
-        problems.append("the mean scored %.2f, below its floor %.2f" % (total["with"], float(floor["mean"])))
+        elif below(_mean(raw[case]), lowest):
+            problems.append("%s scored %.2f, below its floor %.2f" % (case, _mean(raw[case]), lowest))
+    # The mean is taken over the cases that have a floor, so a new case, which has none until a run sets it, can
+    # neither fail the release nor hide a fall in the old ones.
+    held = [_mean(raw[case]) for case in floor.get("cases", {}) if raw.get(case)]
+    mean = _mean(held) if held else _mean([_mean(s) for s in raw.values() if s] or [0.0])
+    if "mean" in floor and below(mean, float(floor["mean"])):
+        problems.append("the mean of the cases with a floor scored %.2f, below its floor %.2f" % (mean, float(floor["mean"])))
     return problems
 
 
