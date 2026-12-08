@@ -95,7 +95,16 @@ WRITE_WORDS = {"create", "send", "post", "reply", "forward", "update", "delete",
                "submit", "install", "uninstall", "enable", "disable", "fork", "promote", "rollback", "purge", "import", "link",
                "unlink", "sign", "generate", "spawn", "convert", "duplicate", "complete", "claim", "react", "drop", "put",
                "patch", "stage", "kill", "extend", "record", "fire", "request", "transfer", "replace", "assign", "authorize",
-               "change", "manage", "save", "sync", "or"}
+               "change", "manage", "save", "sync", "or", "archive", "void", "close", "lock", "unlock", "invoke", "notify",
+               "commit", "insert", "upsert", "refund", "charge", "finalize", "grant", "revoke", "dismiss", "exec", "call"}
+# Tool names that run a statement given in their input: they read only when that statement does.
+STATEMENT_WORDS = {"query", "sql"}
+READ_STATEMENT = re.compile(r"(?is)^\s*(select|with|show|explain|describe|desc|values|table)\b")
+WRITE_STATEMENT = re.compile(r"(?i)\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|copy|call|exec|execute|"
+                             r"vacuum|replace|upsert|attach|detach|pragma|set|lock|refresh|reindex|comment|rename)\b")
+# What an adviser may use besides connector reads: tools that read, and the shell, which the guard limits to reads.
+ADVISER_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "Bash", "ToolSearch", "TodoWrite", "ListMcpResourcesTool",
+                 "ReadMcpResourceTool", "NotebookRead"}
 READ_ONLY = {"ls", "cat", "head", "tail", "wc", "grep", "egrep", "rg", "find", "date", "pwd", "echo", "sort", "uniq",
              "cut", "tr", "jq", "du", "stat", "file", "tree", "cd", "test", "true", "basename", "dirname", "realpath",
              "which", "nl", "column", "diff", "cmp", "comm"}
@@ -929,9 +938,33 @@ DESK_MCP = "mcp__plugin_exec-desk_exec-desk__"
 DESK_MCP_TOOLS = ("desk_status", "inbox_list", "decisions_list", "decision_get", "memory_list", "briefs_list", "brief_read")
 
 
-def connector_reads(tool, allowed=()):
-    """May an unattended run call this connector tool? The desk's own read-only server by its exact names, reads by
-    name, and what the operator listed under unattended_tools."""
+def name_words(name):
+    """The words of a tool's own name, snake_case, kebab-case and camelCase alike: getJiraIssue is get, jira, issue."""
+    return [w for w in re.split(r"[^a-z]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower()) if w]
+
+
+def statements(tool_input):
+    """The SQL-like strings in a tool's input: values under keys such as sql, query or statement."""
+    found = []
+    if isinstance(tool_input, dict):
+        for key, value in tool_input.items():
+            if isinstance(value, str) and re.search(r"(?i)sql|query|statement|command", str(key)):
+                found.append(value)
+            elif isinstance(value, (dict, list)):
+                found += statements(value if isinstance(value, dict) else {str(i): v for i, v in enumerate(value)})
+    return found
+
+
+def reads_statement(text):
+    """One statement that only reads: it starts as a read, has nothing after a semicolon, and names no write."""
+    body = text.strip().rstrip(";")
+    return bool(READ_STATEMENT.match(body)) and ";" not in body and not WRITE_STATEMENT.search(body)
+
+
+def connector_reads(tool, allowed=(), tool_input=None):
+    """May this connector tool run where only reads may (an unattended run, an adviser)? The desk's own read-only
+    server by its exact names, what the operator listed, and tools whose name reads as a read and says nothing else;
+    a tool that runs a statement given in its input (query, sql) reads only when that statement only reads."""
     if tool.startswith(DESK_MCP) and tool[len(DESK_MCP):] in DESK_MCP_TOOLS:
         return True
     for pattern in allowed or ():
@@ -940,8 +973,12 @@ def connector_reads(tool, allowed=()):
                 return True
         except re.error:
             continue
-    words = [w for w in re.split(r"[^a-z]+", tool.split("__")[-1].lower()) if w]
-    return any(w in READ_WORDS for w in words) and not any(w in WRITE_WORDS for w in words)
+    words = name_words(tool.split("__")[-1])
+    if not any(w in READ_WORDS for w in words) or any(w in WRITE_WORDS for w in words):
+        return False
+    if any(w in STATEMENT_WORDS for w in words):
+        return all(reads_statement(text) for text in statements(tool_input))
+    return True
 
 
 def decide(payload, project_dir, today, env=None):
@@ -979,9 +1016,12 @@ def decide(payload, project_dir, today, env=None):
         if kinds:
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
+        if role in ADVISERS and not str(tool).startswith("mcp__") and tool not in ADVISER_TOOLS:
+            return _decision("deny", "exec-desk advisers read and run read-only commands; %s is not one of their tools. "
+                                     "Say in your memo what you would need it for." % tool)
         if str(tool).startswith("mcp__") and role in ADVISERS:
             allowed = config.get("agent_tools") if isinstance(config.get("agent_tools"), list) else ()
-            if not connector_reads(str(tool), allowed):
+            if not connector_reads(str(tool), allowed, tool_input):
                 return _decision("deny", "exec-desk advisers read from connectors and never change anything through them: "
                                          "%s does not look like a read. Say what you would want done; the operator can do it, "
                                          "or allow this tool under agent_tools in .exec/config.json." % tool)
@@ -1018,7 +1058,7 @@ def decide(payload, project_dir, today, env=None):
             refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
         elif OUTWARD.search(command):
             refused = "a routine run sends nothing (no comments, reviews or issues) and opens pull requests only with --draft"
-        elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else ()):
+        elif str(tool).startswith("mcp__") and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else (), tool_input):
             refused = ("%s does not look like a read, and a routine run only reads from connectors (the operator can allow a tool "
                        "under unattended_tools in .exec/config.json)" % tool)
         if refused and config.get("unattended") == "ask":   # the operator chose a waiting prompt over a refusal
@@ -1058,15 +1098,18 @@ def decide(payload, project_dir, today, env=None):
 def on_error(payload, error):
     """What to answer when the guard itself failed: never let a risky call through unasked."""
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
-    if role_of(payload.get("agent_type")) and (tool == "Bash" or tool in WRITERS):
+    role = role_of(payload.get("agent_type"))
+    if role and (tool == "Bash" or tool in WRITERS):
         return _decision("deny", "exec-desk guard failed (%s); desk agents are refused until it works." % error)
+    if role in ADVISERS and (tool not in ADVISER_TOOLS if not str(tool).startswith("mcp__") else not connector_reads(str(tool), (), tool_input)):
+        return _decision("deny", "exec-desk guard failed (%s); an adviser may only read until it works." % error)
     try:
         risky = bool(classify(tool, tool_input)) or bool(control_reason(tool, tool_input, os.getcwd(), os.getcwd()))
     except Exception:
         risky = True
     if risky:
         return _decision("ask", "exec-desk guard failed (%s) on a call that looks irreversible; confirm it yourself." % error)
-    if str(tool).startswith("mcp__") and not connector_reads(str(tool)):
+    if str(tool).startswith("mcp__") and not connector_reads(str(tool), (), tool_input):
         return _decision("ask", "exec-desk guard failed (%s) on a connector tool that does not look like a read; confirm it yourself." % error)
     return None
 

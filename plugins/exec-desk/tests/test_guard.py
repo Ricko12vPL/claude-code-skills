@@ -475,10 +475,10 @@ class SecondReview(DeskCase):
 class RoleConnectors(DeskCase):
     """Advisers read the project's connectors; the guard refuses whatever would change something through them."""
 
-    def call(self, tool, role="exec-desk:cfo", config=None):
+    def call(self, tool, role="exec-desk:cfo", config=None, tool_input=None):
         if config:
             self.config(**config)
-        payload = {"tool_name": tool, "tool_input": {}, "cwd": self.dir, "session_id": "s", "agent_type": role}
+        payload = {"tool_name": tool, "tool_input": tool_input or {}, "cwd": self.dir, "session_id": "s", "agent_type": role}
         out = guard.decide(payload, self.dir, "2026-12-08", env={})
         return out and out["hookSpecificOutput"]["permissionDecision"]
 
@@ -499,6 +499,38 @@ class RoleConnectors(DeskCase):
 
     def test_the_desk_and_staff_are_not_advisers(self):
         self.assertNotEqual(self.call("mcp__slack__send_message", role="exec-desk:desk"), "deny")
+        self.assertNotEqual(self.call("mcp__slack__send_message", role="exec-desk:staff"), "deny")
+
+    def test_an_adviser_has_only_its_reading_tools(self):
+        # without a tools list an adviser inherits every tool; the guard sees them all and keeps the ones that read
+        for tool in ("PowerShell", "Skill", "SendMessage", "WebFetch", "WebSearch", "CronCreate", "RemoteTrigger", "Monitor",
+                     "REPL", "Artifact", "SendUserFile", "PushNotification", "EnterWorktree", "TaskStop", "SomeFutureTool"):
+            self.assertEqual(self.call(tool, tool_input={"command": "git push --force origin main"}), "deny", tool)
+        for tool in ("Read", "Grep", "Glob", "LSP", "ToolSearch", "TodoWrite", "ListMcpResourcesTool", "ReadMcpResourceTool"):
+            self.assertIsNone(self.call(tool, tool_input={"file_path": os.path.join(self.dir, "x")}), tool)
+
+    def test_other_sessions_keep_their_tools(self):
+        for role in (None, "exec-desk:desk", "exec-desk:staff"):
+            self.assertIsNone(self.call("WebFetch", role=role, tool_input={"url": "https://example.com"}), role)
+
+    def test_a_query_tool_reads_only_with_a_reading_statement(self):
+        self.assertIsNone(self.call("mcp__warehouse__query", tool_input={"sql": "SELECT count(*) FROM users"}))
+        self.assertIsNone(self.call("mcp__notion__query_data_sources", tool_input={"filter": {"status": "open"}}))
+        for sql in ("DROP TABLE users", "SELECT 1; DELETE FROM users", "WITH x AS (DELETE FROM users RETURNING *) SELECT * FROM x",
+                    "select * from t; update t set a = 1"):
+            self.assertEqual(self.call("mcp__Cloudflare__d1_database_query", tool_input={"sql": sql}), "deny", sql)
+
+    def test_a_read_word_beside_a_write_word_is_not_a_read(self):
+        for tool in ("mcp__x__search_and_void_invoices", "mcp__x__fetch_and_archive", "mcp__x__read_and_close_ticket",
+                     "mcp__x__get_and_lock", "mcp__x__show_and_invoke", "mcp__atlassian__createJiraIssue"):
+            self.assertEqual(self.call(tool), "deny", tool)
+        self.assertIsNone(self.call("mcp__atlassian__getJiraIssue"))
+
+    def test_a_guard_that_fails_refuses_an_adviser_s_unread_tools(self):
+        for tool in ("mcp__slack__send_message", "WebFetch", "PowerShell"):
+            out = guard.on_error({"tool_name": tool, "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom")
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", tool)
+        self.assertIsNone(guard.on_error({"tool_name": "Read", "tool_input": {}, "agent_type": "exec-desk:cfo"}, "boom"))
 
 
 if __name__ == "__main__":

@@ -76,6 +76,7 @@ At every level: no payments, no hiring or firing, no contracts, no messages to p
   "agent_commands": [],
   "staff_commands": [],
   "unattended_tools": [],
+  "agent_tools": [],
   "extra_rules": [
     {"kind": "deploy-prod", "tool": "^mcp__Vercel__(create_deployment|request_promote)$"},
     {"kind": "deploy-prod", "tool": "^mcp__Railway__(create-deployment|redeploy|accept-deploy)$"},
@@ -89,12 +90,13 @@ At every level: no payments, no hiring or firing, no contracts, no messages to p
 - `unattended`: what happens in a routine run when it reaches for something that is the operator's: `deny` (refuse it and let the run file an inbox item; the default) or `ask` (put a permission prompt in the run's session for each of those same things, an action a logged decision covers included, and leave it waiting until someone answers).
 - `agent_commands`: command prefixes the desk's agents may run besides the desk's scripts and read-only commands, for example `["gh pr list", "npm ls"]`. Leave it empty unless a role needs one.
 - `unattended_tools`: regular expressions on connector tool names that a routine run may call although they do not look like reads, for example `["^mcp__Supabase__execute_sql$"]`. Without an entry, an unattended run may only call connector tools whose names say they read (get, list, search, read, fetch, query and the like).
+- `agent_tools`: regular expressions on connector tool names that the advisers (CEO, COO, CFO, CTO and the board) may call although they do not look like reads, for example `["^mcp__warehouse__run_query$"]`. Without an entry, an adviser may only call connector tools whose names say they read; a tool that runs a statement given in its input (`query`, `sql`) counts as a read only when that statement is a single `SELECT`, `WITH`, `SHOW` or `EXPLAIN` that changes nothing. Besides connectors, an adviser may use only the tools that read (Read, Grep, Glob and the like) and the shell the guard limits to reads; anything else it inherits from the session is refused.
 - `staff_commands`: command prefixes the staff agent may also run while preparing work, for example `["npm test", "pytest"]`. They run with the operator's rights, so list only commands that are safe on a draft.
 - `extra_rules`: project-specific actions to treat as irreversible. `kind` is one of the action kinds the decision log knows; `tool` is a regular expression on the tool name; the optional `pattern` is a regular expression on the tool's input as JSON. The rules above are examples for deployment and database connectors; keep the ones the project uses.
 
 The built-in rules cover shell commands: pushing to main, force pushes, production deploys, publishing packages, applying infrastructure, database migrations and recursive deletion. An action passes without a prompt when an open decision lists its kind under `covers` and has not expired. Recording a decision that carries `covers`, creating or changing `.exec/config.json`, or touching the log directly asks the operator, in every session. Two exceptions: with `guard` set to `off` nothing asks, and the desk's own agents are refused outright rather than asked when they try to write those two files.
 
-Project rules reach only the tools the hook is registered for: Bash, the file-writing tools and connector (MCP) tools. A rule for any other tool never runs. If `.exec/config.json` exists but cannot be parsed, its mode and rules are unknown, so every connector call asks until the file is repaired.
+The hook sees every tool call. Project rules match the tool name, so a rule can name any tool; the built-in rules read Bash commands, the file-writing tools and connector (MCP) tools. PowerShell commands are not parsed: the desk's own agents never get PowerShell, and in the operator's session a PowerShell command passes without the desk's rules. If `.exec/config.json` exists but cannot be parsed, its mode and rules are unknown, so every connector call asks until the file is repaired.
 
 The desk's own agents are refused irreversible actions regardless. The advisers' file tools write only under `.exec/` and their memory directory, and their shell is an allowlist: the desk's scripts, read-only commands, and what `agent_commands` adds. For every desk agent a command is refused when a variable is set in front of it, when a desk script follows a `cd`, when git is given `-c`, and when a read-only command carries an option that writes a file or runs a program.
 

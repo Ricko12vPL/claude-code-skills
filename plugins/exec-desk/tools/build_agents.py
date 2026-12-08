@@ -17,16 +17,19 @@ WHERE = ("## Where things are\n\n"
 SHELL = {
     "adviser": ("Your shell is limited by a hook to these scripts and to read-only commands such as `ls`, `cat`, `grep`, `find` "
                 "and `git log`, one line at a time, without redirection, without a variable in front of a command, and with a desk script "
-                "never run after `cd`. Anything else is refused; say what you need instead.\n\n"
-                "Connectors: you have the session's connector (MCP) tools, to read the data the profile's `data_sources` names. "
+                "never run after `cd`. Anything else is refused; say what you need instead."),
+}
+CONNECTORS = ("\n\nConnectors: you have the session's connector (MCP) tools, to read the data the profile's `data_sources` names. "
                 "The same hook refuses any connector tool whose name does not read as a read (list, get, search, fetch, query and "
                 "the like), so nothing is created, sent, changed or deleted through them; cite each figure with the tool it came "
                 "from. The desk's own state is in the `exec-desk` tools (`desk_status`, `decisions_list`, `memory_list` and the "
-                "rest)."),
+                "rest). Tools that neither read nor run a read-only command (fetching a web page, a skill, a message to another "
+                "session, a schedule) are refused to you as well.")
+SHELL.update({
     "staff": ("Your shell is limited by a hook to these scripts, to read-only commands such as `ls`, `cat`, `grep`, `find` and "
               "`git log`, and to the worktree commands in your playbook, one line at a time, without redirection, without a variable "
               "in front of a command. After `cd` only read-only commands and the checks the operator allowed under `staff_commands` still run: to run an allowed check on your work, `cd` into the worktree first, and give git its worktree with `-C` instead. Anything else is refused; say what you needed instead."),
-}
+})
 OPTIONAL = ("maxTurns", "memory", "color")
 MODEL, EFFORT = "claude-opus-5-5", "high"   # every agent's default; the operator changes it in .exec/config.json (models.py)
 
@@ -44,7 +47,7 @@ def render(role, meta, shared):
     parts = ["\n".join(front + ["---"]), NOTE, read(os.path.join(ROLES, role + ".md"))]
     if meta.get("shared", True):
         parts.append(shared)
-    return "\n\n".join(parts + [WHERE + SHELL[meta.get("shell", "adviser")]]) + "\n"
+    return "\n\n".join(parts + [WHERE + SHELL[meta.get("shell", "adviser")] + (CONNECTORS if meta.get("connectors") else "")]) + "\n"
 
 
 def main(argv):

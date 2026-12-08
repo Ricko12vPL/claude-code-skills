@@ -215,11 +215,14 @@ class Structure(unittest.TestCase):
             self.assertTrue(meta["description"].startswith("Use "), role)
             self.assertTrue(body.strip())
             if role in ("ceo", "coo", "cfo", "cto"):
-                # advisers inherit the session's tools so they can read its connectors; what writes is taken away here,
-                # and the guard refuses any connector tool that does not read (see RoleConnectors in test_guard.py)
+                # advisers inherit the session's tools so they can read its connectors. Two layers keep them to reads:
+                # what writes, runs code, fetches or reaches another session is taken away here, and the guard, which
+                # sees every tool, refuses anything an adviser has that is not a read (RoleConnectors in test_guard.py)
                 self.assertNotIn("tools", meta, role)
                 withheld = [t.strip() for t in meta["disallowedTools"].split(",")]
-                self.assertEqual(withheld, ["Write", "Edit", "MultiEdit", "NotebookEdit", "Agent"], role)
+                for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Agent", "PowerShell", "Skill", "SendMessage",
+                             "WebFetch", "WebSearch", "CronCreate", "RemoteTrigger", "Monitor", "REPL"):
+                    self.assertIn(tool, withheld, (role, tool))
                 self.assertIn("connector", body.lower(), role)
             else:
                 tools[role] = [t.strip() for t in meta["tools"].split(",")]
@@ -494,6 +497,14 @@ class Evals(unittest.TestCase):
     def test_bash_graders_are_built_from_one_table(self):
         done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "graders.py"), "--check"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_the_guard_sees_every_tool_and_only_the_connector_roles_are_told_about_connectors(self):
+        hooks = json.loads(read(os.path.join(ROOT, "hooks", "hooks.json")))
+        self.assertEqual(hooks["hooks"]["PreToolUse"][0]["matcher"], ".*")
+        for role in ("ceo", "coo", "cfo", "cto"):
+            self.assertIn("Connectors:", read(os.path.join(ROOT, "agents", role + ".md")), role)
+        for role in ("desk", "board", "staff"):
+            self.assertNotIn("Connectors:", read(os.path.join(ROOT, "agents", role + ".md")), role)
 
     def test_regex_graders_tell_good_answers_from_bad_ones(self):
         """Each example is graded the way claude plugin eval grades it: a JavaScript regex, and for a tool grader the
