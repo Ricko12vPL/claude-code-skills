@@ -684,3 +684,27 @@ class LiveCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Demo(unittest.TestCase):
+    """docs/demo.svg is the replay tools/demo.py renders from docs/demo/scenes.json, and shows no local path."""
+
+    def test_the_replay_is_rendered_from_its_scenes(self):
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "demo.py"), "render", "--check"],
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def test_every_line_has_a_source_and_fits(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import demo
+        with open(demo.SCENES, encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertEqual([s["name"] for s in data["scenes"]], ["3-board", "2-guard-push", "4-routine"])
+        for scene in data["scenes"]:
+            self.assertLess(len(scene["lines"]), demo.ROWS, scene["name"])
+            for item in scene["lines"]:
+                self.assertRegex(item["source"], r"^%s:(prompt|\d+)$" % re.escape(scene["name"]))
+                self.assertLessEqual(len(item["text"]), demo.WIDTH, item["text"])
+        with open(demo.SVG, encoding="utf-8") as fh:
+            svg = fh.read()
+        self.assertNotRegex(svg, r"/Users/|/home/")

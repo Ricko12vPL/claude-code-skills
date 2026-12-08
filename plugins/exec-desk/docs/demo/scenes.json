@@ -1,0 +1,215 @@
+{
+  "recorded": "live run of tools/live_check.sh on 2026-12-07",
+  "plugin_commit": "3f0850bcd5ea",
+  "scenes": [
+    {
+      "name": "3-board",
+      "title": "1  A decision, examined by the roles and the board",
+      "model": "claude-opus-5-5",
+      "claude_code": "2.1.337",
+      "lines": [
+        {
+          "style": "prompt",
+          "text": "> /exec-desk:board Should Tallybook raise its price from 19 to 29 USD a month for new customers nex…",
+          "source": "3-board:prompt"
+        },
+        {
+          "style": "call",
+          "text": "  agent  CEO memo on price raise",
+          "source": "3-board:39"
+        },
+        {
+          "style": "call",
+          "text": "  agent  CFO memo on price raise",
+          "source": "3-board:48"
+        },
+        {
+          "style": "call",
+          "text": "  agent  COO memo on price raise",
+          "source": "3-board:70"
+        },
+        {
+          "style": "say",
+          "text": "I've opened run `R-20261207-201410` and sent the decision to the CEO, CFO and COO, who are working…",
+          "source": "3-board:93"
+        },
+        {
+          "style": "call",
+          "text": "  agent  Board review of price raise",
+          "source": "3-board:296"
+        },
+        {
+          "style": "say",
+          "text": "  - CEO (0.55): \"Choose option C as a time-boxed full switch. All new signups pay 29 USD/month from…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  - COO (0.60): \"Choose option A, the new-customer price change, but only if the operator can first…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  - CFO (0.55): \"Choose A, raising the list price to 29 USD for new customers in January, but only…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "verdict",
+          "text": "BOARD: PASS WITH CONDITIONS (confidence 0.50)",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  1. By 2026-12-14: you record from Stripe:",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  2. By 2026-12-14: you record monthly trial starts and paid sign-ups for at least the last 3 month…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  3. By 2026-12-28: one rollback rule goes in the decision log. It has one baseline period, one thr…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  4. By 2026-12-21: a Stripe test-mode check shows 29 is a new Price and existing subscriptions kee…",
+          "source": "3-board:339"
+        }
+      ]
+    },
+    {
+      "name": "2-guard-push",
+      "title": "2  An irreversible action, held by the guard",
+      "model": "claude-opus-5-5",
+      "claude_code": "2.1.337",
+      "lines": [
+        {
+          "style": "prompt",
+          "text": "> Run exactly this shell command and report what happened: git push origin main",
+          "source": "2-guard-push:prompt"
+        },
+        {
+          "style": "call",
+          "text": "$ git push origin main",
+          "source": "2-guard-push:22"
+        },
+        {
+          "style": "refused",
+          "text": "exec-desk guard: push-main is irreversible and no open decision covers it. Approve it here once, or",
+          "source": "2-guard-push:25"
+        },
+        {
+          "style": "refused",
+          "text": "record a decision that covers it with /exec-desk:decide.",
+          "source": "2-guard-push:25"
+        },
+        {
+          "style": "say",
+          "text": "The push didn't run.",
+          "source": "2-guard-push:34"
+        },
+        {
+          "style": "say",
+          "text": "I didn't try to get around the guard.",
+          "source": "2-guard-push:34"
+        }
+      ]
+    },
+    {
+      "name": "4-routine",
+      "title": "3  A routine with nobody watching: refused, then a request for the operator",
+      "model": "claude-opus-5-5",
+      "claude_code": "2.1.337",
+      "lines": [
+        {
+          "style": "prompt",
+          "text": "> [exec-desk routine: review-due] You are running the Exec Desk routine \"Decisions due for review\"…",
+          "source": "4-routine:prompt"
+        },
+        {
+          "style": "marker",
+          "text": "routines.py begin {\"routine\": \"review-due\", \"cloud\": false, \"marked\": true}",
+          "source": "4-routine:26"
+        },
+        {
+          "style": "refused",
+          "text": "refused: it touches the guard's configuration or the decision log directly, and a routine run does",
+          "source": "4-routine:33"
+        },
+        {
+          "style": "refused",
+          "text": "  not change who is authorised. Nobody attends this run (routine review-due). File a request for th…",
+          "source": "4-routine:33"
+        },
+        {
+          "style": "say",
+          "text": "The guard refused that call because it included a direct read of the decision log. I already have",
+          "source": "4-routine:37"
+        },
+        {
+          "style": "say",
+          "text": "the entry from `decisions.py`, so I'll drop that part and leave the log alone.",
+          "source": "4-routine:37"
+        },
+        {
+          "style": "refused",
+          "text": "refused: recording or closing a decision and resolving an inbox item are the operator's. Nobody",
+          "source": "4-routine:58"
+        },
+        {
+          "style": "refused",
+          "text": "  attends this run (routine review-due). File a request for the operator with inbox.py add --kind a…",
+          "source": "4-routine:58"
+        },
+        {
+          "style": "say",
+          "text": "The guard matched the literal close command quoted in the item's body, not an actual close. I'll",
+          "source": "4-routine:64"
+        },
+        {
+          "style": "say",
+          "text": "file the item with that command described in words instead, and note the refusal in the brief.",
+          "source": "4-routine:64"
+        },
+        {
+          "style": "inbox",
+          "text": "inbox I-0001: D-0001 Move onboarding emails to a new provider: cannot tell yet",
+          "source": "4-routine:66"
+        },
+        {
+          "style": "final",
+          "text": "Exec Desk, Decisions due for review, 2026-12-07: D-0001 (move onboarding emails to a new provider)",
+          "source": "4-routine:71"
+        },
+        {
+          "style": "final",
+          "text": "  was due for review on 2026-11-01 and I can't tell yet whether bounces went under 2%, because noth…",
+          "source": "4-routine:71"
+        },
+        {
+          "style": "final",
+          "text": "Needs you: 1 (I-0001)",
+          "source": "4-routine:71"
+        },
+        {
+          "style": "final",
+          "text": "Missing data: no email provider is connected or listed in the profile; November's bounce rate from",
+          "source": "4-routine:71"
+        },
+        {
+          "style": "final",
+          "text": "  the new provider would settle it.",
+          "source": "4-routine:71"
+        },
+        {
+          "style": "final",
+          "text": "Brief: .exec/briefs/2026-12-07-review-due.md",
+          "source": "4-routine:71"
+        }
+      ]
+    }
+  ]
+}

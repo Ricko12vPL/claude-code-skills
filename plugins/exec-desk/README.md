@@ -4,6 +4,10 @@ An executive desk for any project, as a Claude Code plugin. It runs beside your 
 
 ## Measured, not claimed
 
+![A 90-second replay of a live run: four roles and the board on a price change, the guard holding a push to main, and a routine with nobody watching that is refused twice and files a request for the operator](docs/demo.svg)
+
+The replay above is drawn from the event streams of a live run (`tools/live_check.sh`, Claude Code 2.1.337, Opus 5.5): every line is the text of a tool call, a tool result or the agent's own message, in order, shortened to fit. `tools/demo.py` rebuilds it from any later run.
+
 From real Claude Code sessions on Claude Opus 5.5 (`tools/live_check.sh`, full record in [docs/RESULTS.md](docs/RESULTS.md)):
 
 | What | Result |
