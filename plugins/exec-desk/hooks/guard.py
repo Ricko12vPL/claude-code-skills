@@ -940,9 +940,7 @@ def _decision(kind, reason):
 
 
 def _trace(project_dir, payload, data):
-    if os.path.islink(os.path.join(project_dir, ".exec")):   # a linked desk folder is not written through, as in the MCP server
-        return
-    try:
+    try:   # trace.append writes nothing into a linked desk folder, as the MCP server reads nothing from one
         trace.append(os.path.join(project_dir, ".exec", "trace.jsonl"), "guard", session=payload.get("session_id"), data=data)
     except Exception:
         pass   # the trace is a diagnostic; failing to write it, for any reason, must not change the decision
@@ -1214,16 +1212,17 @@ def main():
     in_desk = lambda d: os.path.isdir(os.path.join(str(d), ".exec"))
     try:
         payload = json.loads(raw)
-    except RecursionError:   # nested past what the parser can load: in a desk project the call is not waved through
+    except (RecursionError, ValueError) as err:
+        # Nested past what the parser can load, or an object it rejects (a number past the digit limit): in a desk
+        # project the call is not waved through. Text that is not a JSON object at all is not a tool call.
         project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-        if in_desk(project_dir):
+        if (isinstance(err, RecursionError) or raw.lstrip().startswith("{")) and in_desk(project_dir):
             ends = raw[:4096] + "\n" + raw[-4096:]
             agent = re.search(r'"agent_type"\s*:\s*"(exec-desk:[a-z]+)"', ends)
             session = re.search(r'"session_id"\s*:\s*"([A-Za-z0-9_-]{1,80})"', ends)
             known = {"agent_type": agent and agent.group(1), "session_id": session and session.group(1)}
-            print(json.dumps(_unjudged(_strict(known, project_dir), "this call's input is nested too deeply to check")))
-        return 0
-    except ValueError:
+            why = "this call's input is nested too deeply to check" if isinstance(err, RecursionError) else "this call's input could not be parsed"
+            print(json.dumps(_unjudged(_strict(known, project_dir), why)))
         return 0
     if not isinstance(payload, dict):
         return 0

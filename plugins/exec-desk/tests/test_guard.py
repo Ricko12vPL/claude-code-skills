@@ -684,6 +684,17 @@ class RoleConnectors(DeskCase):
         os.symlink(other, os.path.join(project, ".exec"))
         guard._trace(project, {"session_id": "s"}, {"decision": "deny"})
         self.assertEqual(os.listdir(other), [])
+        sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
+        import trace as desk_trace
+        with self.assertRaises(OSError):   # every writer of the trace, the other hooks and deskloop included
+            desk_trace.append(os.path.join(project, ".exec", "trace.jsonl"), "agent_start")
+        self.assertEqual(os.listdir(other), [])
+
+    def test_a_payload_that_cannot_be_parsed_is_not_let_through_in_a_desk(self):
+        body = '{"tool_name": "Bash", "agent_type": "exec-desk:cfo", "tool_input": {"command": "rm -rf /tmp/v", "n": %s}}' % ("9" * 5000)
+        self.assertEqual(self.run_hook(body), "deny")
+        self.assertEqual(self.run_hook(body.replace('"agent_type": "exec-desk:cfo", ', "")), "ask")
+        self.assertEqual(self.run_hook("not json"), "")
 
     def test_a_file_over_the_limit_is_refused_before_it_is_read(self):
         sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
