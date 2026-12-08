@@ -374,6 +374,8 @@ class Evals(unittest.TestCase):
                 for key in ("pattern", "input_match"):
                     if key in meta:
                         re.compile(meta[key])
+                        # an inline flag such as (?i) is Python's, not every engine's: the grader has a flags field
+                        self.assertIsNone(re.search(r"\(\?[a-z]+\)", meta[key]), path)
         self.assertTrue({"regex", "tool_used", "tool_order", "llm"} <= kinds)
 
     def test_regex_graders_tell_good_answers_from_bad_ones(self):
