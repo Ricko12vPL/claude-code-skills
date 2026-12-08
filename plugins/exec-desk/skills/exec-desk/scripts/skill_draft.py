@@ -54,7 +54,7 @@ def front(path):
             meta[current] = raw.strip("'\"")
             if raw[:1] in (">", "|"):
                 meta.setdefault("_block", []).append(current)        # a > or | block scalar, unquoted
-        elif current and line.strip():
+        elif current and line.strip() and not line.lstrip().startswith("#"):
             meta.setdefault("_continued", []).append(current)        # an indented line carries on the key above
     return meta, body.lstrip("-\n")
 

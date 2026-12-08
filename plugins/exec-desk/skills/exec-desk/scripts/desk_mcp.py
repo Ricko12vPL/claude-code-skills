@@ -93,6 +93,39 @@ def log_rows(desk):
     return events, decisions.state(events)
 
 
+# Windows cannot open a folder as a descriptor, so there the briefs are listed and read by path, each one checked with
+# lstat first: a link or other reparse point is never listed or read. A brief swapped for a link between that check and
+# the read is the one gap left there; elsewhere every read goes through the folder's descriptor.
+DIR_FD = os.open in os.supports_dir_fd and os.stat in os.supports_dir_fd and os.name != "nt"
+REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def plain(info):
+    """A regular file or folder, not a link and not a Windows reparse point (a junction or a symbolic link)."""
+    return not stat.S_ISLNK(info.st_mode) and not (getattr(info, "st_file_attributes", 0) & REPARSE)
+
+
+def briefs_by_path(desk):
+    folder = os.path.join(desk, "briefs")
+    try:
+        if not plain(os.lstat(folder)) or not os.path.isdir(folder):
+            return []
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        if not name.endswith(".md"):
+            continue
+        try:
+            info = os.lstat(os.path.join(folder, name))
+        except OSError:
+            continue
+        if plain(info) and stat.S_ISREG(info.st_mode):
+            found.append((name, info.st_size))
+    return found
+
+
 def briefs_folder(desk):
     """A descriptor for .exec/briefs/, opened without following a link, or None when there is no such folder.
     Listing and reading both go through it, so the folder cannot be swapped for another between the two."""
@@ -105,6 +138,10 @@ def briefs_folder(desk):
 def briefs(desk, sizes=False):
     """The briefs, newest first: regular files in .exec/briefs/ itself. A link, a folder or anything else is left out,
     since .exec/ travels with the repository and a link in it could point anywhere on the machine."""
+    if not DIR_FD:
+        found = briefs_by_path(desk)
+        found.sort(reverse=True)
+        return found if sizes else [name for name, _ in found]
     folder = briefs_folder(desk)
     if folder is None:
         return []
@@ -179,6 +216,12 @@ def brief_read(desk, args):
         raise Refused("No brief has been written yet.")
     if name not in names:   # only a file listed in the briefs folder: no path, no `..`, nothing else under .exec/
         raise Refused("No brief named %r; briefs_list gives the names." % name)
+    if not DIR_FD:   # listed just now, so a regular file that is not a link; open it by path
+        try:
+            fd = os.open(os.path.join(desk, "briefs", name), os.O_RDONLY | NOFOLLOW)
+        except OSError as error:
+            raise Refused("The brief %r cannot be read: %s" % (name, error.strerror))
+        return read_brief(fd, name)
     folder = briefs_folder(desk)
     if folder is None:
         raise Refused("The briefs folder cannot be opened.")
@@ -188,6 +231,10 @@ def brief_read(desk, args):
         raise Refused("The brief %r cannot be read: %s" % (name, error.strerror))
     finally:
         os.close(folder)
+    return read_brief(fd, name)
+
+
+def read_brief(fd, name):
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise Refused("The brief %r is not a regular file." % name)
