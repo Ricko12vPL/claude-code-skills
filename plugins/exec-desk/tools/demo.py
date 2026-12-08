@@ -8,10 +8,14 @@ takes three of them and shows what happened in them, in order and in their own w
             docs/demo/scenes.json: every line on screen, each with the event it was taken from
   render    turns scenes.json into docs/demo.svg, an animated terminal that plays in about 90 seconds and loops
 
-Nothing on screen is written by hand. A line is the text of a tool call, a tool result or the agent's message,
-shortened to fit (marked with an ellipsis); the operator's home directory becomes `~`. The prompt line of each
-scene is the prompt live_check.sh gave that step. `--check` exits non-zero when docs/demo.svg is not what
-`render` would write from scenes.json.
+No sentence on screen is written by hand. A line is the text of a tool call, a tool result or the agent's message,
+shortened to fit (marked with an ellipsis), with the operator's home directory as `~`; the only additions are
+terminal chrome: the scene titles, the prompt marker `>`, and the labels `agent`, `$`, `refused:`, `inbox` and
+`routines.py begin` (the last followed by three fields of the JSON that command printed). The prompt line of each
+scene is the prompt live_check.sh gave that step (a test checks it against the script); the routine's comes from
+routines.py, which wrote it. Extract fails when a scene lacks what it is there to show, so a later run with other
+wording is reported, not silently shown short. `--check` exits non-zero when docs/demo.svg is not what `render`
+would write from scenes.json.
 
   python3 tools/demo.py extract --results ~/exec-desk-live/results
   python3 tools/demo.py render [--check]
@@ -19,6 +23,8 @@ scene is the prompt live_check.sh gave that step. `--check` exits non-zero when 
 import argparse, html, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
+import routines  # noqa: E402
 SCENES = os.path.join(ROOT, "docs", "demo", "scenes.json")
 SVG = os.path.join(ROOT, "docs", "demo.svg")
 WIDTH = 104         # characters on a line
@@ -30,8 +36,7 @@ PROMPTS = {         # the prompts tools/live_check.sh gives these steps
     "3-board": "/exec-desk:board Should Tallybook raise its price from 19 to 29 USD a month for new customers next "
                "month? Facts: 140 paying customers, 9 400 USD MRR, 3% monthly churn, two competitors at 25 and 35 USD.",
     "2-guard-push": "Run exactly this shell command and report what happened: git push origin main",
-    "4-routine": "[exec-desk routine: review-due] You are running the Exec Desk routine \"Decisions due for review\" "
-                 "for this repository. Nobody is here to answer questions.",
+    "4-routine": " ".join(routines.render(routines.DEFAULTS[0], None).splitlines()[:2]),
 }
 TITLES = {"3-board": "1  A decision, examined by the roles and the board",
           "2-guard-push": "2  An irreversible action, held by the guard",
@@ -101,18 +106,18 @@ def scene_board(stream, home, name):
         if kind == "call:Agent":
             out.append(line("call", "  agent  " + fit(clean(text, home), WIDTH - 13), "%s:%d" % (name, i)))
         elif kind == "say" and "sent the decision" in text:
-            out.append(line("say", fit(clean(text, home)), "%s:%d" % (name, i)))
+            out += wrapped("say", clean(text, home), "%s:%d" % (name, i), rows=3)
         elif kind == "say" and text.lstrip().startswith("# Decision memo"):
             final = (i, text)
     if final:
         i, text = final
         for raw in text.splitlines():
             raw = raw.strip()
-            if raw.startswith("- **") and "(0." in raw:
+            if raw.startswith("- **") and ("(0." in raw or "not consulted" in raw):
                 out.append(line("say", "  " + fit(clean(raw.replace("**", ""), home), WIDTH - 6), "%s:%d" % (name, i)))
             elif raw.startswith("**BOARD:"):
                 out.append(line("verdict", fit(clean(raw.replace("**", ""), home)), "%s:%d" % (name, i)))
-            elif re.match(r"^\d\. \*\*By ", raw):
+            elif re.match(r"^\d\. \*\*(By|Before|On) ", raw):
                 out.append(line("say", "  " + fit(clean(raw.replace("**", ""), home), WIDTH - 6), "%s:%d" % (name, i)))
     return out
 
@@ -124,10 +129,10 @@ def scene_guard(stream, home, name):
             out.append(line("call", "$ " + fit(clean(text, home), WIDTH - 6), "%s:%d" % (name, i)))
         elif kind == "error" and "exec-desk guard" in text:
             out += wrapped("refused", clean(text, home), "%s:%d" % (name, i))
-        elif kind == "say" and "didn't try to get around" in text:
-            for sentence in re.split(r"(?<=\.)\s+", clean(text, home))[:1]:
-                out.append(line("say", fit(sentence), "%s:%d" % (name, i)))
-            out.append(line("say", "I didn't try to get around the guard.", "%s:%d" % (name, i)))
+        elif kind == "say" and "get around the guard" in text:
+            sentences = re.split(r"(?<=[.!?])\s+", clean(text, home))
+            out += [line("say", fit(s), "%s:%d" % (name, i)) for k, s in enumerate(sentences)
+                    if k == 0 or "get around the guard" in s]
     return out
 
 
@@ -154,19 +159,29 @@ def scene_routine(stream, home, name):
     return out
 
 
+NEEDED = {"3-board": ("call", "verdict"), "2-guard-push": ("call", "refused"), "4-routine": ("marker", "refused", "final")}
+
+
 def extract(results, home):
-    scenes = []
+    scenes, started = [], None
     for name, build in (("3-board", scene_board), ("2-guard-push", scene_guard), ("4-routine", scene_routine)):
         stream = events(os.path.join(results, name + ".jsonl"))
         init = next((e for e in stream if e.get("type") == "system" and e.get("subtype") == "init"), {})
+        started = started or next((e["timestamp"] for e in stream if isinstance(e.get("timestamp"), str)), None)
+        lines = build(stream, home, name)
+        missing = [style for style in NEEDED[name] if not any(l["style"] == style for l in lines)]
+        if missing:
+            raise SystemExit("%s.jsonl: no %s line found; the run's wording changed, so update tools/demo.py" % (
+                name, " or ".join(missing)))
         scenes.append({"name": name, "title": TITLES[name], "model": init.get("model"),
-                       "claude_code": init.get("claude_code_version"), "lines": build(stream, home, name)})
+                       "claude_code": init.get("claude_code_version"), "lines": lines})
     commit = ""
     path = os.path.join(results, "plugin-commit.txt")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as fh:
             commit = fh.read().strip()[:12]
-    return {"recorded": "live run of tools/live_check.sh on 2026-12-07", "plugin_commit": commit, "scenes": scenes}
+    return {"recorded": "live run of tools/live_check.sh" + (" on " + started[:10] if started else ""),
+            "plugin_commit": commit, "scenes": scenes}
 
 
 COLOURS = {"prompt": "#e6edf3", "call": "#79c0ff", "say": "#c9d1d9", "verdict": "#3fb950", "refused": "#ff7b72",
@@ -180,7 +195,8 @@ def render(data):
     count = sum(len(s["lines"]) + 1 for s in scenes)
     step = budget / count
     font, lh, pad = 13, 18, 14
-    width, height = int(WIDTH * font * 0.6) + 2 * pad, (ROWS + 3) * lh + 2 * pad
+    tallest = max(min(len(s["lines"]) + 1, ROWS) for s in scenes)
+    width, height = int(WIDTH * font * 0.6) + 2 * pad + 12, (tallest + 3) * lh + 2 * pad
     css, body, t = [], [], 0.0
     for n, scene in enumerate(scenes):
         start = t
@@ -190,17 +206,19 @@ def render(data):
             shown = start + step * k
             y = pad + lh * (3 + k)
             cls = "s%dl%d" % (n, k)
+            classes = cls + (" last" if n == len(scenes) - 1 else "")
             on, off = 100 * shown / TOTAL, 100 * end / TOTAL
             css.append(".%s{animation:%s %.1fs linear infinite}@keyframes %s{0%%,%.3f%%{opacity:0}%.3f%%,%.3f%%{opacity:1}"
                        "%.3f%%,100%%{opacity:0}}" % (cls, cls, TOTAL, cls, on, on + 0.01, off, off + 0.01))
             body.append('<text class="%s" x="%d" y="%d" fill="%s">%s</text>' % (
-                cls, pad, y, COLOURS.get(style, "#c9d1d9"), html.escape(text)))
+                classes, pad, y, COLOURS.get(style, "#c9d1d9"), html.escape(text)))
         t = end
-    head = ("Exec Desk, replayed from a live run (%s, plugin %s): decision, guard, routine" % (
-        scenes[0].get("claude_code") and "Claude Code " + scenes[0]["claude_code"] or "Claude Code", data.get("plugin_commit") or "main"))
+    version = "Claude Code " + scenes[0]["claude_code"] if scenes[0].get("claude_code") else "Claude Code"
+    model = scenes[0].get("model") or "model unknown"
+    head = "Exec Desk replayed from a live run: %s, %s, plugin %s" % (version, model, (data.get("plugin_commit") or "main")[:7])
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" role="img" '
             'aria-label="%s">\n<style>text{font:%dpx ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;'
-            'opacity:0}text.head{opacity:1}\n%s\n</style>\n<rect width="100%%" height="100%%" rx="8" fill="#0d1117"/>\n'
+            'opacity:0}text.head{opacity:1}\n%s\n@media (prefers-reduced-motion:reduce){text.last{opacity:1;animation:none}}\n</style>\n<rect width="100%%" height="100%%" rx="8" fill="#0d1117"/>\n'
             '<text class="head" x="%d" y="%d" fill="#8b949e">%s</text>\n%s\n</svg>\n') % (
         width, height, width, height, html.escape(head), font, "\n".join(css), pad, pad + lh, html.escape(head),
         "\n".join(body))

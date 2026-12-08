@@ -30,7 +30,17 @@
         },
         {
           "style": "say",
-          "text": "I've opened run `R-20261207-201410` and sent the decision to the CEO, CFO and COO, who are working…",
+          "text": "I've opened run `R-20261207-201410` and sent the decision to the CEO, CFO and COO, who are working",
+          "source": "3-board:93"
+        },
+        {
+          "style": "say",
+          "text": "in parallel. I left out the CTO: switching to a new Stripe price for new sign-ups is a small",
+          "source": "3-board:93"
+        },
+        {
+          "style": "say",
+          "text": "billing change, with no architecture, reliability or security question to weigh. Once the three mem…",
           "source": "3-board:93"
         },
         {
@@ -51,6 +61,11 @@
         {
           "style": "say",
           "text": "  - CFO (0.55): \"Choose A, raising the list price to 29 USD for new customers in January, but only…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  - CTO: not consulted. A new Stripe price for new customers raises no architecture, reliability or…",
           "source": "3-board:339"
         },
         {
@@ -76,6 +91,16 @@
         {
           "style": "say",
           "text": "  4. By 2026-12-21: a Stripe test-mode check shows 29 is a new Price and existing subscriptions kee…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  5. Before 2027-01-01: nothing published says existing customers keep 19 \"forever\" or are \"locked…",
+          "source": "3-board:339"
+        },
+        {
+          "style": "say",
+          "text": "  6. On 2027-03-31: a review applies the rule from condition 3 and records keep, revert or unreadab…",
           "source": "3-board:339"
         }
       ]

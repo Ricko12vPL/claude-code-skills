@@ -682,12 +682,16 @@ class LiveCheck(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(base, "results", "desk-state", ".exec")))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Demo(unittest.TestCase):
     """docs/demo.svg is the replay tools/demo.py renders from docs/demo/scenes.json, and shows no local path."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+    @classmethod
+    def tearDownClass(cls):
+        sys.path.remove(os.path.join(ROOT, "tools"))
 
     def test_the_replay_is_rendered_from_its_scenes(self):
         out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "demo.py"), "render", "--check"],
@@ -695,7 +699,6 @@ class Demo(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
     def test_every_line_has_a_source_and_fits(self):
-        sys.path.insert(0, os.path.join(ROOT, "tools"))
         import demo
         with open(demo.SCENES, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -705,6 +708,20 @@ class Demo(unittest.TestCase):
             for item in scene["lines"]:
                 self.assertRegex(item["source"], r"^%s:(prompt|\d+)$" % re.escape(scene["name"]))
                 self.assertLessEqual(len(item["text"]), demo.WIDTH, item["text"])
-        with open(demo.SVG, encoding="utf-8") as fh:
-            svg = fh.read()
-        self.assertNotRegex(svg, r"/Users/|/home/")
+        for path in (demo.SVG, demo.SCENES):
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertNotRegex(text, r"/Users/|/home/|toolu_|msg_|req_|agentId|"
+                                      r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", path)
+
+    def test_the_prompts_on_screen_are_the_ones_the_live_check_gives(self):
+        import demo
+        with open(os.path.join(ROOT, "tools", "live_check.sh"), encoding="utf-8") as fh:
+            script = fh.read()
+        for name in ("3-board", "2-guard-push"):
+            self.assertIn(demo.PROMPTS[name], script, name)
+        self.assertIn("routines.py\" prompt --id review-due", script)
+
+if __name__ == "__main__":
+    unittest.main()
+

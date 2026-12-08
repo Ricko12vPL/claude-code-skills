@@ -4,9 +4,9 @@ An executive desk for any project, as a Claude Code plugin. It runs beside your 
 
 ## Measured, not claimed
 
-![A 90-second replay of a live run: four roles and the board on a price change, the guard holding a push to main, and a routine with nobody watching that is refused twice and files a request for the operator](docs/demo.svg)
+![A 90-second replay of a live run: three roles (CEO, CFO and COO; the CTO left out as not needed) and the board on a price change, the guard holding a push to main, and a routine with nobody watching that the guard refuses twice and that files a request for the operator](docs/demo.svg)
 
-The replay above is drawn from the event streams of a live run (`tools/live_check.sh`, Claude Code 2.1.337, Opus 5.5): every line is the text of a tool call, a tool result or the agent's own message, in order, shortened to fit. `tools/demo.py` rebuilds it from any later run.
+The replay above is drawn from the event streams of a live run on 7 December 2026 (`tools/live_check.sh`, Claude Code 2.1.337, Opus 5.5, plugin 3f0850b): every line is the text of a tool call, a tool result or the agent's own message, in order, shortened to fit. Both of the routine's refusals in this run were false positives, fixed after it (findings 2 and 3 in [docs/RESULTS.md](docs/RESULTS.md)): the first held a read of the decision log, the second a close command quoted in the item's text. The routine still worked around both without asking anyone and filed its request. `tools/demo.py` rebuilds the replay from a later run, and stops with a message when that run's wording no longer gives it what a scene shows.
 
 From real Claude Code sessions on Claude Opus 5.5 (`tools/live_check.sh`, full record in [docs/RESULTS.md](docs/RESULTS.md)):
 
