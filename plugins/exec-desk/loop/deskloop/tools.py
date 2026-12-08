@@ -202,6 +202,7 @@ def project_tools(root, shell=True, writes=False, timeout=120):
 def desk_tools(root):
     """The desk's state, read-only, from the same functions the MCP server serves."""
     sys.path.insert(0, SCRIPTS)
+    sys.path.insert(0, os.path.join(PLUGIN, "hooks"))
     import desk_mcp
     os.environ.setdefault("CLAUDE_PROJECT_DIR", root)
 
@@ -220,5 +221,6 @@ def desk_tools(root):
                     os.environ["CLAUDE_PROJECT_DIR"] = previous
         return run
 
-    return [Tool(name, text, spec, runner(name), guard_name="mcp__exec-desk__" + name)
+    import guard   # the guard knows the desk's server by the name the plugin gives it; the loop uses the same name
+    return [Tool(name, text, spec, runner(name), guard_name=guard.DESK_MCP + name)
             for name, (_, text, spec) in desk_mcp.TOOLS.items()]

@@ -66,12 +66,26 @@ def parse_memo(text):
 
 
 class Memo:
-    def __init__(self, role, text, fields, problems, result, resent):
-        self.role, self.text, self.fields, self.problems, self.result, self.resent = role, text, fields, problems, result, resent
+    def __init__(self, role, text, fields, problems, runs):
+        self.role, self.text, self.fields, self.problems, self.runs = role, text, fields, problems, runs
 
     @property
     def valid(self):
         return not self.problems
+
+    @property
+    def resent(self):
+        return len(self.runs) > 1
+
+    def summary(self):
+        """Steps, tokens and cost of every run the memo took, the one sent back included."""
+        usage = {}
+        for run in self.runs:
+            for key, value in run.usage.items():
+                usage[key] = usage.get(key, 0) + value
+        dollars = [r.dollars for r in self.runs]
+        return {"stop": self.runs[-1].stop, "steps": sum(r.steps for r in self.runs), "usage": usage,
+                "dollars": None if None in dollars else round(sum(dollars), 4), "detail": self.runs[-1].detail}
 
 
 def consult(role, brief, model, project, limits=None, price=None, events=None, unattended=None):
@@ -84,12 +98,14 @@ def consult(role, brief, model, project, limits=None, price=None, events=None, u
     fields, problems = parse_memo(first.text)
     if not problems or first.stop != "done":
         return Memo(role, first.text, fields, problems if first.stop == "done" else problems + ["the run stopped: " + first.stop],
-                    first, False)
+                    [first])
     again = ("Your memo does not follow the fixed format: %s. Send the whole memo again in the format from your "
              "instructions, and nothing else." % "; ".join(problems))
     second = loops.run(again, model, registry, system, limits, price, events, messages=first.messages)
     fields, problems = parse_memo(second.text)
-    return Memo(role, second.text, fields, problems, second, True)
+    if second.stop != "done":
+        problems = problems + ["the run stopped: " + second.stop]
+    return Memo(role, second.text, fields, problems, [first, second])
 
 
 def board_brief(question, memos):
@@ -107,10 +123,12 @@ class Review:
         self.question, self.memos, self.board, self.verdict = question, memos, board, verdict
 
     def summary(self):
+        spent = [m.summary()["dollars"] for m in self.memos] + ([self.board.dollars] if self.board else [])
         return {"question": self.question, "verdict": self.verdict,
+                "dollars": None if None in spent else round(sum(spent), 4),
                 "memos": [{"role": m.role, "valid": m.valid, "problems": m.problems, "resent": m.resent,
                            "position": m.fields.get("POSITION"), "confidence": m.fields.get("CONFIDENCE"),
-                           **m.result.summary()} for m in self.memos],
+                           **m.summary()} for m in self.memos],
                 "board": self.board.summary() if self.board else None}
 
 

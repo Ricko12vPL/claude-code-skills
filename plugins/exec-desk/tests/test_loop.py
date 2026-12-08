@@ -222,7 +222,8 @@ class TheApi(unittest.TestCase):
         self.assertEqual(reply["content"][0]["text"], "hello")
         self.assertEqual(waits, [3.0, 2.0])
         request = seen[0]
-        self.assertEqual((request["headers"]["x-api-key"], request["headers"]["anthropic-version"]), ("k", "2023-06-01"))
+        headers = {k.lower(): v for k, v in request["headers"].items()}
+        self.assertEqual((headers["x-api-key"], headers["anthropic-version"]), ("k", "2023-06-01"))
         self.assertEqual((request["body"]["model"], request["body"]["system"]), ("claude-opus-5-5", "system text"))
         self.assertEqual(request["body"]["tools"][0]["name"], "t")
 
@@ -362,6 +363,7 @@ class Committed(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         summary = json.loads(done.stdout)
         self.assertEqual(summary["verdict"], "PASS WITH CONDITIONS")
+        self.assertEqual(summary["dollars"], 0.032, "two memos, one sent back, and the board, at the Opus 5.5 price")
         self.assertEqual([m["resent"] for m in summary["memos"]], [False, True])
 
     def test_dollar_limits_need_a_price(self):
