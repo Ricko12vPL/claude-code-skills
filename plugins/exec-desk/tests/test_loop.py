@@ -548,6 +548,17 @@ class Portable(unittest.TestCase):
         self.assertEqual(models.local(json.loads(models.portable(text, places)), places), json.loads(text))
 
 
+class TraceTrouble(Project):
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs links")
+    def test_a_trace_that_cannot_be_written_does_not_stop_the_loop(self):
+        from deskloop import __main__ as cli
+        outside = os.path.join(self.dir, "outside.jsonl")
+        open(outside, "w").close()
+        os.symlink(outside, os.path.join(self.dir, ".exec", "trace.jsonl"))
+        cli.events_for(self.dir, True, "s")("run_start", {"q": "x"})
+        self.assertEqual(os.path.getsize(outside), 0)
+
+
 class SecondReview(Project):
     git = True
 

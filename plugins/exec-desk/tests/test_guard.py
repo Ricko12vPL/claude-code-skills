@@ -675,6 +675,25 @@ class RoleConnectors(DeskCase):
         self.assertEqual(self.run_hook(body), "deny")
         self.assertLess(time.monotonic() - start, 3)
 
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs links")
+    def test_a_linked_desk_folder_gets_no_trace(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, other, True)
+        project = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, project, True)
+        os.symlink(other, os.path.join(project, ".exec"))
+        guard._trace(project, {"session_id": "s"}, {"decision": "deny"})
+        self.assertEqual(os.listdir(other), [])
+
+    def test_a_file_over_the_limit_is_refused_before_it_is_read(self):
+        sys.path.insert(0, os.path.join(ROOT, "skills", "exec-desk", "scripts"))
+        import trace as desk_trace
+        big = os.path.join(self.dir, "big.json")
+        with open(big, "wb") as fh:
+            fh.truncate(64 << 20)   # sparse: refused by its size, not after reading 64 MB
+        with self.assertRaises(ValueError):
+            desk_trace.read_small(big, 1 << 20)
+
     @unittest.skipUnless(os.path.exists("/dev/zero"), "needs /dev/zero")
     def test_a_decision_log_that_never_ends_is_broken_not_read(self):
         log = os.path.join(self.dir, ".exec", "decisions.jsonl")

@@ -38,7 +38,7 @@ Then, once, in a Claude Code session in that project:
     /exec-desk:embed     # optional: copy the whole desk into the repository (see below)
     /exec-desk:routines  # optional: schedule what the desk does on its own
 
-Requirements: `python3` (3.9 or newer) on the PATH, because the hooks are Python scripts, and a current Claude Code (checked with 2.1.337). The guard and the other hooks work only in a project that has a `.exec/` directory, which `/exec-desk:init` creates; before that, and on a machine without `python3`, nothing is held.
+Requirements: `python3` (3.9 or newer; 3.11 or newer, or at least 3.9.14 or 3.10.7, so that the guard parses a crafted huge number in a desk file within its deadline) on the PATH, because the hooks are Python scripts, and a current Claude Code (checked with 2.1.337). The guard and the other hooks work only in a project that has a `.exec/` directory, which `/exec-desk:init` creates; before that, and on a machine without `python3`, nothing is held.
 
 ## Use
 

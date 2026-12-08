@@ -642,7 +642,7 @@ def read_log(project_dir):
     """Rows of the decision log and whether its hash chain verified. A broken log covers nothing."""
     try:
         path = os.path.join(project_dir, ".exec", "decisions.jsonl")   # read bounded: a link could name /dev/zero
-        events = decisions.load(io.StringIO(trace.read_small(path, 32 << 20))) if os.path.lexists(path) else []
+        events = decisions.load(io.StringIO(trace.read_small(path, 8 << 20))) if os.path.lexists(path) else []
         if decisions.verify(events) is None:
             return decisions.state(events), True
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -940,6 +940,8 @@ def _decision(kind, reason):
 
 
 def _trace(project_dir, payload, data):
+    if os.path.islink(os.path.join(project_dir, ".exec")):   # a linked desk folder is not written through, as in the MCP server
+        return
     try:
         trace.append(os.path.join(project_dir, ".exec", "trace.jsonl"), "guard", session=payload.get("session_id"), data=data)
     except Exception:
