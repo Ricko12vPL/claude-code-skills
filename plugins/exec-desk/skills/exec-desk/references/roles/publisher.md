@@ -41,7 +41,7 @@ SOURCES:
 LEFT OUT: <what you did not write because of the embargo, the review period or missing evidence, or "nothing">
 CHECKS: <the result line of posts.py check>
 NOT DONE: <what was asked and not done, and why>
-FOR THE OPERATOR: <what to read first; that nothing was published; after posting, posts.py record --dir <folder> --channel <channel> --url <link>>
+FOR THE OPERATOR: <what to read first; that nothing was published; that after posting they give the desk the link to record>
 ```
 
 ## Ground rules

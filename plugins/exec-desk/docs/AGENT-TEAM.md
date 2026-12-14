@@ -15,8 +15,8 @@ This page shows the team, what it has been measured to do, and how to use it on 
 | **CTO** | architecture, reliability, security, build or buy, technical debt | reads, and runs the desk's scripts and read-only commands |
 | **Board** | independent gate: tests assumptions and evidence, ends with PASS, PASS WITH CONDITIONS or BLOCK | reads only |
 | **Staff** | prepares reversible work from a brief: a change on its own branch in its own git worktree, and a draft pull request | its worktree; never merges, deploys or sends |
-| **Reviewer** | referees a paper, report or drafted post: a claims ledger traced to the files, weaknesses with their location, questions, what must change, scores and a recommendation | reads only |
-| **Publisher** | drafts Substack posts and X posts or threads about the project, one idea each, every claim in `sources.md`, checked by `posts.py` | `.exec/drafts/posts/` only; never posts |
+| **Reviewer** | referees a paper, report or drafted post: a claims ledger traced to the files, weaknesses with their location, questions, what must change, scores and a recommendation | reads; of the desk's scripts runs only what reads |
+| **Publisher** | drafts Substack posts and X posts or threads about the project, one idea each, every claim in `sources.md`, checked by `posts.py` | writes `.exec/drafts/posts/` only; of the desk's scripts runs only what reads; never posts |
 
 Every role answers in one fixed memo format: a position, a confidence, the evidence and its sources, and the data it is missing. A memo that breaks the format is sent back once. The roles do not see each other's memos, so they cannot agree for the wrong reason. Every agent runs on Claude Opus 5.5 at high effort unless you choose otherwise.
 
@@ -94,9 +94,9 @@ The sessions take five to ten minutes on your Claude Code subscription; the eval
 The reviewer and the publisher can follow a research project, such as a paper for NeurIPS 2027, from the first draft to the posts about it.
 
 1. Put the policy in `.exec/config.json`: the venue, the date its review period ends, the terms under embargo, the voice, the channels and their limits (`references/publishing.md`). The guard asks you before any session changes the file and refuses an agent.
-2. `/exec-desk:review paper/draft.md NeurIPS 2027` gives a referee's review before you submit: every claim of the paper against the result files, leakage and selection on the test period, the claims a reader cannot check, and what must change. It is saved in `.exec/reviews/`.
+2. `/exec-desk:review paper/draft.md for NeurIPS 2027` gives a referee's review before you submit: every claim of the paper against the result files, leakage and selection on the test period, the claims a reader cannot check, and what must change. It is saved in `.exec/reviews/`.
 3. `/exec-desk:publish "what this week's ablation showed" x` drafts a post or thread. The publisher reads the policy and what was published before, writes the draft and its sources, and runs `posts.py check`; the reviewer reads the draft before you see it. During the review period nothing names the paper, says it is under review or advertises it, as the venue's rules require.
-4. You post it yourself and record it: `python3 skills/exec-desk/scripts/posts.py record --dir <folder> --channel x --url <link>`. Only you can record: the guard refuses it to every agent and every routine.
+4. You post it yourself, then give the desk the link ("posted, <link>"): it records the post with `posts.py record`, and the guard asks you to confirm first. No agent and no routine can record a post: the guard refuses `posts.py record` to the agents and in routine runs. Drafts and reviews stay out of git (`drafts/posts/` and `reviews/` in `.exec/.gitignore`), since they can name a paper under double-blind review.
 
 ## What it will not do
 

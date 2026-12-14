@@ -115,7 +115,7 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `agents/ceo`, `coo`, `cfo`, `cto` | role agents; each returns a position memo in one fixed format with a confidence and its sources |
 | `agents/board` | independent gate with read-only tools; ends with PASS, PASS WITH CONDITIONS or BLOCK |
 | `agents/staff` | prepares reversible work from a brief: a change in its own worktree and branch, and a draft pull request |
-| `agents/reviewer` | referees a paper, report or drafted post as an outside reviewer would: claims traced to the files, located weaknesses, scores and a recommendation; reads only (`/exec-desk:review`) |
+| `agents/reviewer` | referees a paper, report or drafted post as an outside reviewer would: claims traced to the files, located weaknesses, scores and a recommendation; reads, and of the desk's scripts runs only what reads (`/exec-desk:review`) |
 | `agents/publisher` | drafts Substack posts and X threads about the project into `.exec/drafts/posts/`, every claim sourced, checked against the publishing policy; never publishes (`/exec-desk:publish`) |
 | `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until you approve it (in the default `ask` mode) or a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
 | `hooks/prompt.py` | recognises a routine run by the first line of its prompt and marks the session as unattended |
@@ -123,7 +123,7 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `hooks/session.py` | one line at session start: open decisions, reviews due, live authorisations, the inbox, routines |
 | `scripts/routines.py` | the list of routines, the prompt for each, and the plan to schedule them |
 | `scripts/inbox.py` | append-only inbox: approvals, reviews, drafts, briefs, notes |
-| `scripts/posts.py` | checks drafted posts against the publishing policy (length as X counts it, thread size, emoji, hashtags, banned phrases, embargoed terms, announcements during a review period, sources); only the operator records what was published |
+| `scripts/posts.py` | checks drafted posts against the publishing policy (length as X counts it, thread size, emoji, hashtags, banned phrases, embargoed terms, announcements during a review period, sources); recording what was published is refused to every agent and in routines |
 | `references/routines/` | the rules for every unattended run and a playbook for each built-in routine |
 | `scripts/install_project.py` | copies the desk into a repository, and updates, checks or removes that copy |
 | `scripts/decisions.py` | append-only, hash-chained decision log; Brier score for the log and for each role's own forecasts |

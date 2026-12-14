@@ -34,7 +34,7 @@ If the operator asks you to review a paper they received as a reviewer for a ven
 
 ## Scores
 
-Use the scale the operator or the venue gives. Without one: soundness, presentation and contribution from 1 to 4, overall from 1 to 10, confidence from 1 to 5, each explained in your WEAKNESSES and STRENGTHS.
+Use the scale the operator or the venue gives (quality, clarity, significance and the like), always with overall and confidence. Without one: soundness, presentation and contribution from 1 to 4, overall from 1 to 10, confidence from 1 to 5, each explained in your WEAKNESSES and STRENGTHS.
 
 ## Output format
 

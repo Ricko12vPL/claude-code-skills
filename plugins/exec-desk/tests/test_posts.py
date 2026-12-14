@@ -71,6 +71,44 @@ class Posts(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertTrue(any("submitted to" in w for w in out["warnings"]))
 
+    def test_the_usual_ways_of_announcing_a_submission_are_errors(self):
+        self.policy(venue="NeurIPS 2027", review_until="2027-09-30")
+        for text in ("Just submitted to NeurIPS 2027.", "Submitted our work to NeurIPS today.",
+                     "Our paper is currently under submission.", "The paper is under double-blind review.",
+                     "Waiting for the NeurIPS reviewers now."):
+            self.write("x.md", text + "\n")
+            code, out = self.run_script("check", self.folder)
+            self.assertEqual(code, 1, text)
+        self.write("x.md", "Still out of reach on 30 September: our NeurIPS paper.\n")
+        self.assertEqual(self.run_script("check", self.folder, today="2027-09-30")[0], 1, "the last day is still in the period")
+
+    def test_ordinary_posts_are_not_taken_for_announcements(self):
+        self.policy(venue="The Web Conference 2027", review_until="2027-09-30")
+        for text in ("Our risk limits are under review this week.", "The paper by Smith shows the opposite.",
+                     "Best NeurIPS paper I read this year.", "Ranked #1 on the benchmark after PR #25.",
+                     "Details [below](#method) and a check mark %s." % chr(0x2713)):
+            self.write("x.md", text + "\n")
+            code, out = self.run_script("check", self.folder)
+            self.assertEqual((code, out["errors"]), (0, []), text)
+        self.write("x.md", "Waiting time %s.\n" % chr(0x231B))
+        self.assertEqual(self.run_script("check", self.folder)[0], 1, "an hourglass shows as emoji")
+
+    def test_a_malformed_policy_is_bad_input_not_a_failed_check(self):
+        self.write("x.md", "A post.\n")
+        for bad in ({"x_max_chars": "280 chars"}, {"emoji": "false"}, {"banned_phrases": "delve"},
+                    {"review_until": "next autumn"}, {"embargo": [{"term": "A", "until": "soon"}]}):
+            self.policy(**bad)
+            self.assertEqual(self.run_script("check", self.folder)[0], 2, bad)
+        self.policy()
+        with open(os.path.join(self.folder, "x.md"), "wb") as fh:
+            fh.write(b"\xff\xfe bad")
+        self.assertEqual(self.run_script("check", self.folder)[0], 2)
+
+    def test_a_leftover_source_note_is_flagged_beside_a_link(self):
+        self.write("x.md", "See [the run](https://example.com/r) [source: run.csv].\n")
+        code, out = self.run_script("check", self.folder)
+        self.assertTrue(any("[source]" in w for w in out["warnings"]), out)
+
     def test_sources_are_required_and_a_missing_policy_is_said(self):
         os.remove(os.path.join(self.folder, "sources.md"))
         self.write("x.md", "A post.\n")
@@ -93,6 +131,9 @@ class Posts(unittest.TestCase):
         self.assertEqual([p["url"] for p in out["published"]], ["https://x.com/a/status/1"])
         self.assertEqual(self.run_script("record", "--dir", self.folder, "--channel", "x", "--url", "soon")[0], 2)
         self.assertEqual(self.run_script("record", "--dir", "/tmp", "--channel", "x", "--url", "https://x.com/1")[0], 2)
+        os.makedirs(os.path.join(self.root, "src"))
+        self.assertEqual(self.run_script("record", "--dir", os.path.join(self.root, "src"), "--channel", "x",
+                                         "--url", "https://x.com/1")[0], 2, "only a draft folder can be recorded")
         self.assertEqual(self.run_script("check", os.path.join(self.root, "nope"))[0], 2)
 
     def test_x_counts_wide_characters_twice(self):

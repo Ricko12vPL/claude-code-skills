@@ -80,7 +80,7 @@ python3 "$ROOT/skills/exec-desk/scripts/profile_project.py" --root . >/dev/null
 [ -f .exec/config.json ] || printf '%s\n' '{"guard": "ask", "extra_rules": [], "agent_commands": [], "staff_commands": []}' > .exec/config.json
 touch .exec/.gitignore
 [ ! -s .exec/.gitignore ] || [ -z "$(tail -c 1 .exec/.gitignore)" ] || printf '\n' >> .exec/.gitignore
-for line in trace.jsonl '*.lock' work/ .runs/ history.md; do
+for line in trace.jsonl '*.lock' work/ .runs/ history.md drafts/posts/ reviews/; do
   grep -qxF "$line" .exec/.gitignore || printf '%s\n' "$line" >> .exec/.gitignore
 done
 

@@ -59,7 +59,7 @@ class InstallScript(unittest.TestCase):
         with open(os.path.join(exec_dir, "config.json")) as fh:
             self.assertEqual(json.load(fh)["guard"], "ask")
         with open(os.path.join(exec_dir, ".gitignore")) as fh:
-            self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/", "history.md"])
+            self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/", "history.md", "drafts/posts/", "reviews/"])
         self.assertTrue(os.path.isfile(os.path.join(exec_dir, "history.md")))
         self.assertIn("past Claude Code sessions", r.stdout)
         launcher = os.path.join(self.home, ".local", "bin", "exd")
@@ -89,7 +89,7 @@ class InstallScript(unittest.TestCase):
             self.assertEqual(json.load(fh)["guard"], "block")
         with open(os.path.join(exec_dir, ".gitignore")) as fh:
             lines = fh.read().split()
-        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "*.lock", "work/", ".runs/", "history.md", "mine.txt"]))
+        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "*.lock", "work/", ".runs/", "history.md", "drafts/posts/", "reviews/", "mine.txt"]))
         with open(os.path.join(self.home, ".zshrc")) as fh:
             self.assertEqual(fh.read().count('export PATH="$HOME/.local/bin:$PATH"'), 1)
 
@@ -131,7 +131,7 @@ class InstallScript(unittest.TestCase):
         with open(os.path.join(exec_dir, ".gitignore")) as fh:
             lines = fh.read().splitlines()
         self.assertIn("mine", lines)
-        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "mine", "*.lock", "work/", ".runs/", "history.md"]))
+        self.assertEqual(sorted(lines), sorted(["trace.jsonl", "mine", "*.lock", "work/", ".runs/", "history.md", "drafts/posts/", "reviews/"]))
 
     def test_bash_with_only_a_profile_keeps_using_it(self):
         with open(os.path.join(self.home, ".profile"), "w") as fh:

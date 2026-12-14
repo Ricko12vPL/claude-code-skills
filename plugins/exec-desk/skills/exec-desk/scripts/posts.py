@@ -20,11 +20,27 @@ DEFAULTS = {"x_max_chars": 280, "x_max_posts": 7, "emoji": False, "max_hashtags"
             "embargo": [], "venue": "", "review_until": ""}
 URL = re.compile(r"https?://\S+", re.I)
 LIGHT = ((0, 4351), (8192, 8205), (8208, 8223), (8242, 8247))   # what X counts as one character
-EMOJI = re.compile("[%s-%s%s-%s%s-%s%s]" % (chr(0x1F000), chr(0x1FAFF), chr(0x2600), chr(0x27BF), chr(0x2B00), chr(0x2BFF),
-                                             chr(0xFE0F)))   # most emoji, written as code points
-HASHTAG = re.compile(r"(?<![\w&/])#[^\s#.,;:!?()]+")
-ANNOUNCE = (r"\bunder\s+(?:double[- ]blind\s+)?review\b", r"\bour\s+submission\b")   # errors in the review period
-HINTS = (r"\bsubmitted\s+to\b", r"\bcamera[- ]ready\b")   # warnings: "submitted to arXiv" is fine, "submitted to <venue>" is not
+# Characters shown as emoji by default, written as code points: the emoji planes, the symbols of 2600-26FF but the
+# plain stars, the dingbats that render as emoji (not the check mark 2713), and the few emoji in other blocks.
+_EMOJI_POINTS = [(0x1F000, 0x1FAFF), (0x2600, 0x2604), (0x2607, 0x26FF), (0x2B05, 0x2B07), (0x2B1B, 0x2B1C),
+                 (0x2B50, 0x2B50), (0x2B55, 0x2B55), (0x231A, 0x231B), (0x23E9, 0x23F3), (0x23F8, 0x23FA),
+                 (0x25AA, 0x25AB), (0x25B6, 0x25B6), (0x25C0, 0x25C0), (0x25FB, 0x25FE), (0x2702, 0x2702),
+                 (0x2705, 0x2705), (0x2708, 0x270D), (0x270F, 0x270F), (0x2712, 0x2712), (0x2714, 0x2714),
+                 (0x2716, 0x2716), (0x271D, 0x271D), (0x2721, 0x2721), (0x2728, 0x2728), (0x2733, 0x2734),
+                 (0x2744, 0x2744), (0x2747, 0x2747), (0x274C, 0x274C), (0x274E, 0x274E), (0x2753, 0x2755),
+                 (0x2757, 0x2757), (0x2763, 0x2764), (0x2795, 0x2797), (0x27A1, 0x27A1), (0x27B0, 0x27B0),
+                 (0x27BF, 0x27BF), (0xFE0F, 0xFE0F)]
+EMOJI = re.compile("[%s]" % "".join("%s-%s" % (chr(a), chr(b)) for a, b in _EMOJI_POINTS))
+# A hashtag has a letter in it, as on X: "#1" and "PR #25" are not hashtags, nor is a markdown anchor "(#method)".
+HASHTAG = re.compile(r"(?<![\w&/(])#(?=[^\s#.,;:!?()]*[^\W\d_])[^\s#.,;:!?()]+")
+WORK = r"\b(?:paper|papers|submission|manuscript|preprint|work|results?)\b"
+# errors in the review period: the work said to be under review or submission, or "our submission"
+ANNOUNCE = (WORK + r"[^.\n]{0,40}\bunder\s+(?:double[- ]blind\s+)?(?:review|submission)\b",
+            r"\bunder\s+submission\b", r"\bour\s+submission\b")
+# warnings: "under review" and "submitted to" can be about other things ("submitted to arXiv" is fine)
+HINTS = (r"\bunder\s+review\b", r"\bsubmitted\s+to\b", r"\bcamera[- ]ready\b")
+VENUE_SKIP = {"the", "a", "an", "of", "on", "for", "and", "in", "conference", "workshop", "international", "annual",
+              "proceedings", "journal", "track", "main"}
 WORDS_PER_MINUTE = 230
 
 
@@ -59,6 +75,24 @@ def policy(root):
         return dict(DEFAULTS), False
     merged = dict(DEFAULTS)
     merged.update({k: v for k, v in section.items() if v is not None})
+    for key in ("x_max_chars", "x_max_posts", "max_hashtags"):
+        if isinstance(merged[key], bool) or not isinstance(merged[key], int) or merged[key] < 0:
+            raise Bad("publishing.%s in .exec/config.json must be a whole number" % key)
+    if not isinstance(merged["emoji"], bool):
+        raise Bad("publishing.emoji in .exec/config.json must be true or false")
+    if not isinstance(merged["banned_phrases"], list) or not all(isinstance(p, str) for p in merged["banned_phrases"]):
+        raise Bad("publishing.banned_phrases in .exec/config.json must be a list of phrases")
+    if not isinstance(merged["embargo"], list):
+        raise Bad("publishing.embargo in .exec/config.json must be a list of {term, until}")
+    for item in merged["embargo"]:
+        until = item.get("until", "") if isinstance(item, dict) else ""
+        if until and not re.match(r"\d{4}-\d{2}-\d{2}$", str(until)):
+            raise Bad("publishing.embargo: until must be a date, YYYY-MM-DD")
+    for key in ("venue", "review_until"):
+        if not isinstance(merged[key], str):
+            raise Bad("publishing.%s in .exec/config.json must be text" % key)
+    if merged["review_until"] and not re.match(r"\d{4}-\d{2}-\d{2}$", merged["review_until"]):
+        raise Bad("publishing.review_until must be a date, YYYY-MM-DD")
     return merged, True
 
 
@@ -94,9 +128,8 @@ def text_problems(name, text, rules, errors, warnings):
     if not rules.get("emoji") and EMOJI.search(text):
         errors.append("%s: contains emoji, which the policy does not allow" % name)
     tags = HASHTAG.findall(text)
-    if len(tags) > int(rules.get("max_hashtags") or 0):
-        errors.append("%s: %d hashtags (%s), the policy allows %d" % (name, len(tags), " ".join(tags[:5]),
-                                                                    int(rules.get("max_hashtags") or 0)))
+    if len(tags) > rules["max_hashtags"]:
+        errors.append("%s: %d hashtags (%s), the policy allows %d" % (name, len(tags), " ".join(tags[:5]), rules["max_hashtags"]))
     for phrase in rules.get("banned_phrases") or []:
         if isinstance(phrase, str) and phrase.strip() and phrase.lower() in lower:
             errors.append("%s: uses the banned phrase %r" % (name, phrase))
@@ -104,16 +137,19 @@ def text_problems(name, text, rules, errors, warnings):
     for item in rules.get("embargo") or []:
         term = item.get("term") if isinstance(item, dict) else item
         until = item.get("until", "") if isinstance(item, dict) else ""
-        if isinstance(term, str) and term.strip() and term.lower() in lower and (not until or now < str(until)):
+        if isinstance(term, str) and term.strip() and term.lower() in lower and (not until or now <= str(until)):
             errors.append("%s: names the embargoed %r%s" % (name, term, (" before " + str(until)) if until else ""))
     until = str(rules.get("review_until") or "")
     venue = str(rules.get("venue") or "").strip()
-    if until and now < until:
+    if until and now <= until:
         patterns = list(ANNOUNCE)
-        if venue:
-            first = re.escape(venue.split()[0])
-            patterns.append(r"\b%s\b[^.\n]{0,40}\b(paper|submission|submitted)\b" % first)
-            patterns.append(r"\b(paper|submission)\b[^.\n]{0,40}\b%s\b" % first)
+        name = venue_word(venue)
+        if name:
+            v = re.escape(name)
+            patterns.append(r"\b(?:submitted|submitting|submit|submission)\b[^.\n]{0,40}\b%s\b" % v)
+            patterns.append(r"\b%s\b[^.\n]{0,40}\b(?:submission|submitted|under\s+review|reviewers?|rebuttal)\b" % v)
+            patterns.append(r"\b(?:our|my)\b[^.\n]{0,25}\b%s\b" % v)
+            patterns.append(r"\b%s\b\s+(?:\d{4}\s+)?(?:paper|submission)\b[^.\n]{0,40}\b(?:our|my|we)\b" % v)
         for pattern in patterns:
             match = re.search(pattern, text, re.I)
             if match:
@@ -123,8 +159,24 @@ def text_problems(name, text, rules, errors, warnings):
             match = re.search(pattern, text, re.I)
             if match:
                 warnings.append("%s: %r may announce a submission during the review period; check what it names" % (name, match.group(0)))
-    if "](" not in text and re.search(r"\[[^\]]*source[^\]]*\]", text, re.I):
+    if re.search(r"\[[^\]]*source[^\]]*\](?!\()", text, re.I):
         warnings.append("%s: a [source] note is left in the draft; sources belong in sources.md" % name)
+
+
+def venue_word(venue):
+    """The word of the venue's name that identifies it: NeurIPS in "NeurIPS 2027", Web in "The Web Conference"."""
+    for word in re.findall(r"[^\W\d_][\w-]*", venue or ""):
+        if word.lower() not in VENUE_SKIP and len(word) >= 3:
+            return word
+    return ""
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except UnicodeDecodeError:
+        raise Bad("%s is not UTF-8 text" % path)
 
 
 def check(folder, root=None):
@@ -138,10 +190,9 @@ def check(folder, root=None):
     if not any(os.path.isfile(files[n]) for n in ("x.md", "substack.md")):
         errors.append("no draft: write x.md, substack.md or both")
     if os.path.isfile(files["x.md"]):
-        with open(files["x.md"], encoding="utf-8") as fh:
-            text = fh.read()
+        text = read_text(files["x.md"])
         posts = split_thread(text)
-        limit, most = int(rules.get("x_max_chars") or 280), int(rules.get("x_max_posts") or 7)
+        limit, most = rules["x_max_chars"] or 280, rules["x_max_posts"] or 7
         lengths = [x_length(p) for p in posts]
         if not posts:
             errors.append("x.md is empty")
@@ -152,8 +203,7 @@ def check(folder, root=None):
         text_problems("x.md", text, rules, errors, warnings)
         report["x"] = {"posts": len(posts), "lengths": lengths, "limit": limit}
     if os.path.isfile(files["substack.md"]):
-        with open(files["substack.md"], encoding="utf-8") as fh:
-            text = fh.read()
+        text = read_text(files["substack.md"])
         lines = [l for l in text.splitlines() if l.strip()]
         title = lines[0][2:].strip() if lines and lines[0].startswith("# ") else ""
         subtitle = lines[1][3:].strip() if len(lines) > 1 and lines[1].startswith("## ") else ""
@@ -170,8 +220,7 @@ def check(folder, root=None):
         report["substack"] = {"title": title, "words": words, "minutes": round(words / WORDS_PER_MINUTE, 1)}
     sources = ""
     if os.path.isfile(files["sources.md"]):
-        with open(files["sources.md"], encoding="utf-8") as fh:
-            sources = fh.read().strip()
+        sources = read_text(files["sources.md"]).strip()
     if not sources:
         errors.append("sources.md is missing or empty: list what each claim rests on")
     return {"ok": not errors, "errors": errors, "warnings": warnings, **report}
@@ -200,9 +249,15 @@ def record(root, folder, channel, url, title=None):
         raise Bad("channel must be x, substack or other")
     if not re.match(r"https?://\S+$", url or ""):
         raise Bad("--url must be the link to the published post")
-    rel = os.path.relpath(os.path.realpath(folder), os.path.realpath(root))
-    if rel.startswith(".."):
-        raise Bad("the folder must be inside the project")
+    drafts = os.path.realpath(os.path.join(root, ".exec", "drafts", "posts"))
+    real = os.path.realpath(folder)
+    try:
+        inside = os.path.commonpath([real, drafts]) == drafts and real != drafts
+    except ValueError:   # another drive on Windows
+        inside = False
+    if not inside or not os.path.isdir(real):
+        raise Bad("--dir must be a draft folder under .exec/drafts/posts/")
+    rel = os.path.relpath(real, os.path.realpath(root)).replace(os.sep, "/")
     row = {"date": today(), "dir": rel, "channel": channel, "url": url}
     if title:
         row["title"] = title

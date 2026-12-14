@@ -141,6 +141,13 @@ class Reports(unittest.TestCase):
         self.assertIn("missing section: SCORES", memo.validate(REVIEW.replace("SCORES:", "MARKS:"), "review"))
         self.assertEqual(memo.validate("", "review"), ["empty review"])
 
+    def test_a_review_may_use_the_venue_scale(self):
+        venue = REVIEW.replace("soundness 2, presentation 3, contribution 3, overall 5, confidence 4",
+                               "quality 2, clarity 3, significance 2, originality 2, overall 2, confidence 4")
+        self.assertEqual(memo.validate(venue, "review"), [])
+        self.assertIn("SCORES has no confidence", memo.validate(venue.replace(", confidence 4", ""), "review"))
+        self.assertIn("SCORES: soundness must be from 1 to 4", memo.validate(REVIEW.replace("soundness 2", "soundness 7"), "review"))
+
     def test_a_review_with_no_weakness_is_not_a_review(self):
         no_weak = REVIEW.replace("- Hyperparameters chosen on the test period [Section 4.2]\n", "")
         self.assertIn("WEAKNESSES needs at least one item", memo.validate(no_weak, "review"))

@@ -188,6 +188,20 @@ class Decide(DeskCase):
             self.assertIsNone(decide("Bash", {"command": "python3 %s list" % shlex.quote(os.path.join(ROOT, "skills", "exec-desk", "scripts", "posts.py"))}, agent), agent)
             self.assertEqual(verdict(decide("Bash", {"command": "rm paper/main.tex"}, agent)), "deny", agent)
 
+    def test_the_reviewer_and_the_publisher_change_no_desk_state(self):
+        scripts = os.path.join(ROOT, "skills", "exec-desk", "scripts")
+        verdict = lambda command, agent: (guard.decide(self.payload(tool_input={"command": "python3 %s/%s" % (shlex.quote(scripts), command)},
+                                                                    agent_type=agent), self.dir, TODAY) or {}).get(
+            "hookSpecificOutput", {}).get("permissionDecision")
+        for agent in ("exec-desk:reviewer", "exec-desk:publisher"):
+            for command in ("routines.py remove --id weekly-review", "decisions.py add --title t --decision d --owner o",
+                            "inbox.py add --kind note --title x", "memory.py add --key k --value v --source s",
+                            "trace.py mark --start", "profile_project.py", "history.py"):
+                self.assertEqual(verdict(command, agent), "deny", (agent, command))
+            for command in ("posts.py check .exec/drafts/posts/a", "posts.py list", "decisions.py list", "memory.py list",
+                            "finance.py runway --cash 1 --monthly-burn 1"):
+                self.assertIsNone(verdict(command, agent), (agent, command))
+
     def test_only_the_operator_records_a_publication(self):
         record = "python3 %s record --dir .exec/drafts/posts/a --channel x --url https://x.com/a/status/1" % shlex.quote(os.path.join(ROOT, "skills", "exec-desk", "scripts", "posts.py"))
         verdict = lambda agent, **extra: (guard.decide(self.payload(tool_input={"command": record}, agent_type=agent, **extra),

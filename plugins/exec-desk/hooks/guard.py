@@ -82,6 +82,23 @@ DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts
                 "skills/exec-desk/scripts/inbox.py", "skills/exec-desk/scripts/models.py", "skills/exec-desk/scripts/memory.py",
                 "skills/exec-desk/scripts/repeats.py", "skills/exec-desk/scripts/skill_draft.py", "skills/exec-desk/scripts/history.py",
                 "skills/exec-desk/scripts/posts.py", "scripts/install_launcher.py")
+
+
+# The reviewer and the publisher change none of the desk's state: of the desk's scripts they run only what reads.
+READ_SUBCOMMANDS = {"list", "check", "show", "validate", "stats", "count", "verify", "score", "review-due", "get",
+                    "scan", "runway", "unit", "dupont", "breakeven"}
+DESK_SCRIPT_CALL = re.compile(r"\b(%s)\.py\b['\"]?(?:\s+(\S+))?" % "|".join(
+    sorted({os.path.basename(p)[:-3] for p in DESK_SCRIPTS} | {"desk_mcp"})))
+
+
+def writes_desk_state(command):
+    """The first desk-script call in `command` whose subcommand is not one that only reads."""
+    for match in DESK_SCRIPT_CALL.finditer(command or ""):
+        sub = re.sub(r"[\\'\"]", "", match.group(2) or "")
+        if match.group(1) in ("profile_project", "history", "install_launcher", "desk_mcp") or sub not in READ_SUBCOMMANDS:
+            return "%s.py %s" % (match.group(1), sub)
+    return None
+
 EMBEDDED = os.path.join(".claude", "skills", "exec-desk")   # where /exec-desk:embed puts the desk inside a repository
 BRANCH = re.compile(r"(exec|claude)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 PROTECTED = (".github", ".claude", ".exec", ".git", ".husky")   # inside a worktree: files that run by themselves
@@ -1120,6 +1137,10 @@ def decide(payload, project_dir, today, env=None):
                                          "%s does not look like a read. Say what you would want done; the operator can do it, "
                                          "or allow this tool under agent_tools in .exec/config.json." % tool)
         if tool == "Bash":
+            if role in ("reviewer", "publisher") and writes_desk_state(command):
+                return _decision("deny", "exec-desk %s reads the desk's state and changes none of it: of the desk's scripts "
+                                         "it runs only what reads (list, check, show and the like). %s was refused."
+                                 % (role, writes_desk_state(command)))
             if PUBLISHES.search(command):
                 if role == "desk" and not routine:
                     return _decision("ask", "exec-desk guard: the desk is about to record a post as published. Confirm only "
@@ -1153,7 +1174,8 @@ def decide(payload, project_dir, today, env=None):
         if control:
             refused = "%s, and a routine run does not change who is authorised" % control
         elif RECORDS.search(command) or RESOLVES.search(command) or PUBLISHES.search(command):
-            refused = "recording or closing a decision, resolving an inbox item and settling the memory are the operator's"
+            refused = ("recording or closing a decision, resolving an inbox item, settling the memory and recording a "
+                       "publication are the operator's")
         elif kinds:
             refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
         elif OUTWARD.search(command):

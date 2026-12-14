@@ -108,11 +108,15 @@ def validate_review(text):
     scores = str(f.get("SCORES", ""))
     if "SCORES" in f and not (recommendation in ("publish", "publish after changes", "do not publish")
                               and "not applicable" in scores.lower()):
-        for name, top in SCORE_RANGES.items():
-            match = re.search(r"\b%s\s*[:=]?\s*(\d+)\b" % name, scores, re.I)
-            if not match:
+        # The venue's own scale is welcome (quality, clarity, significance...): overall and confidence are required,
+        # and a score named here must fall in its range.
+        found = {m.group(1).lower(): int(m.group(2)) for m in re.finditer(r"\b([A-Za-z][\w-]*)\s*[:=]?\s*(\d+)\b", scores)}
+        for name in ("overall", "confidence"):
+            if name not in found:
                 errors.append("SCORES has no %s" % name)
-            elif not 1 <= int(match.group(1)) <= top:
+        for name, value in found.items():
+            top = SCORE_RANGES.get(name, 10)
+            if not 1 <= value <= top:
                 errors.append("SCORES: %s must be from 1 to %d" % (name, top))
     return errors
 
