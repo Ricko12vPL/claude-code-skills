@@ -16,5 +16,9 @@
   "board": {"name": "board", "tools": "Read, Grep, Glob", "maxTurns": 20, "color": "red",
             "description": "Use as the independent gate after the other roles have written their memos. Tests assumptions and evidence and ends with PASS, PASS WITH CONDITIONS or BLOCK."},
   "staff": {"name": "staff", "shared": false, "shell": "staff", "tools": "Read, Grep, Glob, Bash, Write, Edit", "maxTurns": 60, "color": "orange",
-            "description": "Use to have reversible work prepared from a written brief: a change on its own branch in its own git worktree, and a draft pull request. Never merges, deploys or sends. Returns a report in a fixed format."}
+            "description": "Use to have reversible work prepared from a written brief: a change on its own branch in its own git worktree, and a draft pull request. Never merges, deploys or sends. Returns a report in a fixed format."},
+  "reviewer": {"name": "reviewer", "shared": false, "tools": "Read, Grep, Glob, Bash", "maxTurns": 40, "color": "pink",
+               "description": "Use for an independent referee's review of a paper, preprint, experiment write-up, report or draft post: checks every claim against its evidence, soundness, novelty and reproducibility, and ends with scores and a recommendation in a fixed format. Reads only; never rewrites the work."},
+  "publisher": {"name": "publisher", "shared": false, "tools": "Read, Grep, Glob, Bash, Write, Edit", "maxTurns": 40,
+                "description": "Use to draft a Substack post or an X post or thread about the project's real progress, in the operator's voice, with every claim sourced and the publishing policy (embargo, venue review period) kept. Writes drafts under .exec/drafts/posts/ only; never posts, schedules or sends. Returns a report in a fixed format."}
 }

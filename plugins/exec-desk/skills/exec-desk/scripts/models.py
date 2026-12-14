@@ -24,7 +24,7 @@ that Claude Code would not accept or a configuration that cannot be read. Standa
 import argparse, json, os, re, sys
 
 DEFAULT = {"model": "claude-opus-5-5", "effort": "high"}
-ROLES = ("ceo", "coo", "cfo", "cto", "board", "staff")   # the roles the desk dispatches
+ROLES = ("ceo", "coo", "cfo", "cto", "board", "staff", "reviewer", "publisher")   # the roles the desk dispatches
 ALIASES = ("opus", "sonnet", "haiku", "fable")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 FULL_ID = re.compile(r"claude-[a-z0-9.-]+")

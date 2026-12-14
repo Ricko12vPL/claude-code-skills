@@ -17,7 +17,7 @@ import decisions  # noqa: E402
 
 REVIEW_DAYS = 90
 ID = re.compile(r"M-(\d{4,})")
-ROLES = ("operator", "desk", "ceo", "coo", "cfo", "cto", "board", "staff", "routine")
+ROLES = ("operator", "desk", "ceo", "coo", "cfo", "cto", "board", "staff", "reviewer", "publisher", "routine")
 
 
 def parse_date(text):

@@ -171,7 +171,7 @@ class Trace(unittest.TestCase):
             path = os.path.join(d, ".exec", "trace.jsonl")
             trace.append(path, "run_start", data={"title": "Raise the price"})
             with open(os.path.join(d, ".exec", ".gitignore")) as fh:
-                self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/", "history.md"])
+                self.assertEqual(fh.read().split(), ["trace.jsonl", "*.lock", "work/", ".runs/", "history.md", "drafts/posts/", "reviews/"])
 
     def test_an_existing_ignore_file_keeps_its_lines_and_gains_the_trace(self):
         with tempfile.TemporaryDirectory() as d:
@@ -220,7 +220,8 @@ class Models(unittest.TestCase):
     def test_without_settings_every_role_runs_on_the_default(self):
         code, roles, _ = self.show({"guard": "ask"})
         self.assertEqual(code, 0)
-        self.assertEqual(set(roles), {"ceo", "coo", "cfo", "cto", "board", "staff"}, "the desk is not dispatched")
+        self.assertEqual(set(roles), {"ceo", "coo", "cfo", "cto", "board", "staff", "reviewer", "publisher"},
+                         "the desk is not dispatched")
         for role, row in roles.items():
             self.assertEqual((row["model"], row["effort"], row["pass"]), ("claude-opus-5-5", "high", {}), role)
 

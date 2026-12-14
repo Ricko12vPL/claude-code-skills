@@ -98,6 +98,82 @@ class Validate(unittest.TestCase):
         self.assertEqual((bad.returncode, json.loads(bad.stdout)["errors"]), (1, ["missing VERDICT line"]))
 
 
+REVIEW = """REVIEW OF: paper/draft.md
+VENUE: NeurIPS 2027 main track
+SUMMARY: The paper claims that pooling seeds halves the calibration error of a volatility forecaster.
+CLAIMS:
+- Calibration error halves | Table 2, results/run.csv | partly
+- Gains hold out of sample | Section 5 | not checkable
+STRENGTHS:
+- Clear ablation of the pooling step [Table 3]
+WEAKNESSES:
+- Hyperparameters chosen on the test period [Section 4.2]
+QUESTIONS FOR THE AUTHORS:
+- How many configurations were tried before the one reported?
+REQUIRED BEFORE SUBMISSION:
+- Report the spread over at least five seeds
+SCORES: soundness 2, presentation 3, contribution 3, overall 5, confidence 4
+RECOMMENDATION: borderline
+"""
+
+POST = """POST: 2027-01-12-calibration in .exec/drafts/posts/2027-01-12-calibration
+CHANNELS: substack, x
+IDEA: Pooling seeds made the calibration error fall, and here is why it is not the whole story.
+SOURCES:
+- error fell from 0.12 to 0.07 | results/run.csv line 4
+LEFT OUT: the paper's title, under the embargo
+CHECKS: {"ok": true}
+NOT DONE: nothing
+FOR THE OPERATOR: read x.md first; nothing was published
+"""
+
+
+class Reports(unittest.TestCase):
+    def test_a_complete_review_passes(self):
+        self.assertEqual(memo.validate(REVIEW, "review"), [])
+
+    def test_a_review_needs_verdicts_locations_scores_and_a_recommendation(self):
+        bad = REVIEW.replace("| partly", "| maybe").replace(" [Section 4.2]", "").replace("overall 5", "overall 12")
+        bad = bad.replace("RECOMMENDATION: borderline", "RECOMMENDATION: great paper")
+        errors = memo.validate(bad, "review")
+        for needle in ("claim 1", "weaknesses item 1 has no [location]", "overall must be a whole number from 1 to 10", "RECOMMENDATION"):
+            self.assertTrue(any(needle in e for e in errors), (needle, errors))
+        self.assertIn("missing section: SCORES", memo.validate(REVIEW.replace("SCORES:", "MARKS:"), "review"))
+        self.assertEqual(memo.validate("", "review"), ["empty review"])
+
+    def test_a_review_may_use_the_venue_scale(self):
+        venue = REVIEW.replace("soundness 2, presentation 3, contribution 3, overall 5, confidence 4",
+                               "quality 2, clarity 3, significance 2, originality 2, overall 2, confidence 4")
+        self.assertEqual(memo.validate(venue, "review"), [])
+        noisy = REVIEW.replace("confidence 4", "confidence 4 (12 of 40 configurations checked)").replace("overall 5", "overall rating 5")
+        self.assertEqual(memo.validate(noisy, "review"), [])
+        self.assertIn("SCORES has no confidence", memo.validate(venue.replace(", confidence 4", ""), "review"))
+        self.assertIn("SCORES: soundness must be a whole number from 1 to 4", memo.validate(REVIEW.replace("soundness 2", "soundness 7"), "review"))
+
+    def test_a_review_with_no_weakness_is_not_a_review(self):
+        no_weak = REVIEW.replace("- Hyperparameters chosen on the test period [Section 4.2]\n", "")
+        self.assertIn("WEAKNESSES needs at least one item", memo.validate(no_weak, "review"))
+
+    def test_a_post_review_may_leave_the_scores_out(self):
+        paper = REVIEW.replace("SCORES: soundness 2, presentation 3, contribution 3, overall 5, confidence 4",
+                               "SCORES: not applicable").replace("RECOMMENDATION: borderline", "RECOMMENDATION: publish after changes")
+        post = paper.replace("REVIEW OF: paper/draft.md", "REVIEW OF: .exec/drafts/posts/2027-01-12-calibration/x.md")
+        self.assertEqual(memo.validate(post, "review"), [])
+        errors = memo.validate(paper, "review")
+        self.assertTrue(any("REVIEW OF names no post" in e for e in errors), errors)
+        self.assertIn("SCORES has no overall", errors, "a paper review keeps its scores")
+
+    def test_a_score_is_a_whole_number_in_range(self):
+        errors = memo.validate(REVIEW.replace("overall 5", "overall 10.5"), "review")
+        self.assertIn("SCORES: overall must be a whole number from 1 to 10", errors)
+
+    def test_a_publisher_report(self):
+        self.assertEqual(memo.validate(POST, "post"), [])
+        errors = memo.validate(POST.replace(" | results/run.csv line 4", ""), "post")
+        self.assertIn("source 1 must be <claim> | <source>", errors)
+        self.assertIn("missing section: LEFT OUT", memo.validate(POST.replace("LEFT OUT:", "OMITTED:"), "post"))
+
+
 class Observe(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -130,6 +206,15 @@ class Observe(unittest.TestCase):
             self.assertEqual(observe.handle({"hook_event_name": "SubagentStart", "agent_type": "exec-desk:cfo",
                                              "agent_id": "a"}, bare), (0, ""))
             self.assertEqual(os.listdir(bare), [])
+
+    def test_the_reviewer_and_the_publisher_are_checked_against_their_own_formats(self):
+        self.assertEqual(self.stop("exec-desk:reviewer", REVIEW, agent_id="r1"), (0, ""))
+        code, message = self.stop("exec-desk:reviewer", GOOD, agent_id="r2")
+        self.assertEqual(code, 2)
+        self.assertIn("missing section: REVIEW OF", message)
+        self.assertEqual(self.stop("exec-desk:publisher", POST, agent_id="p1"), (0, ""))
+        stop = "STOPPED: confidential review material; confirm that the venue allows a language model to read it."
+        self.assertEqual(self.stop("exec-desk:reviewer", stop, agent_id="r3"), (0, ""), "the required stop is not bounced")
 
     def test_invalid_memo_is_sent_back_once(self):
         bad = GOOD.replace("CONFIDENCE: 0.65", "CONFIDENCE: high")

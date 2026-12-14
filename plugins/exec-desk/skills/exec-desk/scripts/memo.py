@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Check a role memo or a board memo against the fixed format in references/roles/_shared.md.
+"""Check a role memo or a board memo against the fixed format in references/roles/_shared.md, and the reports of
+staff, the reviewer and the publisher against the formats in their playbooks.
 
   python3 memo.py validate memo.txt
   python3 memo.py validate --kind board -      (reads standard input)
+  python3 memo.py validate --kind review review.txt
 
 Prints {"ok": ..., "errors": [...]} and exits 0 when the memo is well formed, 1 when it is not.
 """
@@ -53,10 +55,100 @@ def validate_report(text):
     return errors + [label + " is empty" for label in ("BRIEF", "DONE", "CHECKS NOT RUN", "NOT DONE") if label in found and not found[label]]
 
 
+REVIEW_LABELS = ("REVIEW OF", "VENUE", "SUMMARY", "CLAIMS", "STRENGTHS", "WEAKNESSES", "QUESTIONS FOR THE AUTHORS",
+                 "REQUIRED BEFORE SUBMISSION", "SCORES", "RECOMMENDATION")
+REVIEW_LISTS = ("CLAIMS", "STRENGTHS", "WEAKNESSES", "QUESTIONS FOR THE AUTHORS", "REQUIRED BEFORE SUBMISSION")
+CLAIM_VERDICTS = ("supported", "partly", "not supported", "not checkable")
+RECOMMENDATIONS = ("accept", "weak accept", "borderline", "weak reject", "reject", "publish", "publish after changes",
+                   "do not publish")
+SCORE_RANGES = {"soundness": 4, "presentation": 4, "contribution": 4, "overall": 10, "confidence": 5}
+POST_LABELS = ("POST", "CHANNELS", "IDEA", "SOURCES", "LEFT OUT", "CHECKS", "NOT DONE", "FOR THE OPERATOR")
+
+
+def sections(text, labels, lists):
+    """A report's sections: list sections become their items, the rest their text. Repeated labels count once."""
+    found, current = {}, None
+    head = re.compile(r"^\s*(%s):\s*(.*)$" % "|".join(re.escape(label) for label in labels))
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        match = head.match(line)
+        if match and match.group(1) not in found:
+            current = match.group(1)
+            found[current] = [] if current in lists else match.group(2).strip()
+            if current in lists and match.group(2).strip():
+                found[current].append(match.group(2).strip())
+        elif current in lists and line.startswith("- "):
+            found[current].append(line[2:].strip())
+    return found
+
+
+def validate_review(text):
+    """Problems in a reviewer's report: every section present, claims with a verdict, findings with a location,
+    scores in range and a recommendation from the list."""
+    f = sections(text, REVIEW_LABELS, REVIEW_LISTS)
+    errors = ["missing section: " + label for label in REVIEW_LABELS if label not in f]
+    for label in ("REVIEW OF", "SUMMARY"):
+        if label in f and not f[label]:
+            errors.append(label + " is empty")
+    if "CLAIMS" in f:
+        if not f["CLAIMS"]:
+            errors.append("CLAIMS needs at least one claim")
+        for i, claim in enumerate(f["CLAIMS"], 1):
+            verdict = claim.rsplit("|", 1)[-1].strip().lower() if "|" in claim else ""
+            if verdict not in CLAIM_VERDICTS:
+                errors.append("claim %d must end with | supported, partly, not supported or not checkable" % i)
+    for label in ("STRENGTHS", "WEAKNESSES"):
+        errors += ["%s item %d has no [location]" % (label.lower(), i) for i, item in enumerate(f.get(label, []), 1)
+                   if not re.search(r"\[[^\]]+\]", item)]
+    if "WEAKNESSES" in f and not f["WEAKNESSES"]:
+        errors.append("WEAKNESSES needs at least one item")
+    recommendation = str(f.get("RECOMMENDATION", "")).strip().rstrip(".").lower()
+    if "RECOMMENDATION" in f and recommendation not in RECOMMENDATIONS:
+        errors.append("RECOMMENDATION must be one of: " + ", ".join(RECOMMENDATIONS))
+    scores = str(f.get("SCORES", ""))
+    of_post = bool(re.search(r"drafts/posts/|\b(?:x|substack)\.md\b|\bpost\b|\bthread\b", str(f.get("REVIEW OF", "")), re.I))
+    if recommendation in ("publish", "publish after changes", "do not publish") and not of_post:
+        errors.append("RECOMMENDATION: publish, publish after changes and do not publish are for a drafted post; "
+                      "REVIEW OF names no post")
+    if "SCORES" in f and not (of_post and "not applicable" in scores.lower()):
+        # The venue's own scale is welcome (quality, clarity, significance...): overall and confidence are required,
+        # and a score named here must fall in its range.
+        found = {}
+        for part in re.split(r"[,;]", scores):   # "overall 5", "overall rating: 5", "confidence 4 (12 of 40 checked)"
+            m = re.match(r"\s*([A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*)?\s*[:=]?\s*(\d+(?:\.\d+)?)(?![\d.])", part)
+            if m:
+                found[m.group(1).lower()] = float(m.group(2))
+        for name in ("overall", "confidence"):
+            if name not in found:
+                errors.append("SCORES has no %s" % name)
+        for name, value in found.items():
+            top = SCORE_RANGES.get(name, 10)
+            if not 1 <= value <= top or value != int(value):
+                errors.append("SCORES: %s must be a whole number from 1 to %d" % (name, top))
+    return errors
+
+
+def validate_post(text):
+    """Problems in a publisher's report: every section present, the draft named, its sources listed and its check run."""
+    f = sections(text, POST_LABELS, ("SOURCES",))
+    errors = ["missing section: " + label for label in POST_LABELS if label not in f]
+    for label in ("POST", "IDEA", "CHECKS", "FOR THE OPERATOR"):
+        if label in f and not f[label]:
+            errors.append(label + " is empty")
+    if "SOURCES" in f and not f["SOURCES"]:
+        errors.append("SOURCES needs at least one claim with its source")
+    errors += ["source %d must be <claim> | <source>" % i for i, item in enumerate(f.get("SOURCES", []), 1) if "|" not in item]
+    return errors
+
+
 def validate(text, kind="role"):
     """Return a list of problems; an empty list means the memo keeps the format."""
     if kind == "staff":
         return validate_report(text)
+    if kind == "review":
+        return validate_review(text) if str(text or "").strip() else ["empty review"]
+    if kind == "post":
+        return validate_post(text) if str(text or "").strip() else ["empty report"]
     if not str(text or "").strip():
         return ["empty memo"]
     f, errors = parse(text), []
@@ -106,7 +198,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("validate")
-    v.add_argument("--kind", choices=("role", "board", "staff"), default="role")
+    v.add_argument("--kind", choices=("role", "board", "staff", "review", "post"), default="role")
     v.add_argument("file", help="path to the memo, or - for standard input")
     args = ap.parse_args(argv)
     if args.file == "-":
