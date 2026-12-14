@@ -93,11 +93,11 @@ def policy(root):
             raise Bad("publishing.%s in .exec/config.json must be text" % key)
     if merged["post_with"] not in ("", "chrome"):
         raise Bad('publishing.post_with must be "chrome" or left out')
-    if merged["post_with"] and "x" in (merged.get("channels") or ["x"]) and not re.match(r"[A-Za-z0-9_]{1,15}$", merged["x_handle"]):
-        raise Bad("publishing.x_handle must be the X handle, without the @, to publish on X")
-    if merged["post_with"] and "substack" in (merged.get("channels") or ["substack"]) and not re.match(
-            r"https://[A-Za-z0-9.-]+(?:/[\w./-]*)?$", merged["substack_url"]):
-        raise Bad("publishing.substack_url must be the publication's https address, to publish on Substack")
+    if merged["x_handle"] and not re.fullmatch(r"[A-Za-z0-9_]{1,15}", merged["x_handle"]):
+        raise Bad("publishing.x_handle must be the X handle, without the @")
+    merged["substack_url"] = merged["substack_url"].rstrip("/")
+    if merged["substack_url"] and not re.fullmatch(r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", merged["substack_url"]):
+        raise Bad("publishing.substack_url must be the publication's address alone, such as https://name.substack.com")
     if merged["review_until"] and not re.match(r"\d{4}-\d{2}-\d{2}$", merged["review_until"]):
         raise Bad("publishing.review_until must be a date, YYYY-MM-DD")
     return merged, True
@@ -198,6 +198,11 @@ def check(folder, root=None):
     files = {name: os.path.join(folder, name) for name in ("x.md", "substack.md", "sources.md")}
     if not any(os.path.isfile(files[n]) for n in ("x.md", "substack.md")):
         errors.append("no draft: write x.md, substack.md or both")
+    if rules.get("post_with"):   # publishing in Chrome needs to know where each drafted channel lives
+        if os.path.isfile(files["x.md"]) and not rules["x_handle"]:
+            errors.append("x.md is drafted and post_with is set, but publishing.x_handle is missing")
+        if os.path.isfile(files["substack.md"]) and not rules["substack_url"]:
+            errors.append("substack.md is drafted and post_with is set, but publishing.substack_url is missing")
     if os.path.isfile(files["x.md"]):
         text = read_text(files["x.md"])
         posts = split_thread(text)

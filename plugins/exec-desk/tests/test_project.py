@@ -276,13 +276,16 @@ class Structure(unittest.TestCase):
         for name in names:
             self.assertTrue(front(os.path.join(ROOT, "commands", name + ".md"))[0]["description"])
 
-
     def test_publish_asks_once_and_never_retries_a_send(self):
         text = read(os.path.join(ROOT, "commands", "publish.md"))
-        for needle in ("AskUserQuestion", "Ask once, for this post only", "clicks nothing that sends" if False else "click nothing that sends",
-                       "Never click a second time", "never in a routine run", "posts.py record", "\"post_with\"" if False else "`post_with`",
-                       "x.com/compose/post", "/publish/post?type=newsletter", "e-mailed to the subscribers"):
+        for needle in ("AskUserQuestion", "Ask once, for this post only", "click nothing that sends", "Never click a second time",
+                       "never in a routine run", "posts.py record", "`post_with`", "x.com/compose/post",
+                       "/publish/post?type=newsletter", "e-mailed to the subscribers", "always, whoever wrote the drafts",
+                       "exactly \"publish\"", "dispatch the reviewer again", "Only the three publish options count",
+                       "read the composer or editor again", "not in `exd`", "tabs_close_mcp"):
             self.assertIn(needle, text)
+        self.assertIn("mcp__claude-in-chrome__tabs_close_mcp", text.split("---")[1], "the tools it uses are allowed")
+
     def test_hooks_file_points_at_real_scripts(self):
         config = json.loads(read(os.path.join(ROOT, "hooks", "hooks.json")))
         self.assertEqual(sorted(config["hooks"]), ["PreToolUse", "SessionStart", "SubagentStart", "SubagentStop", "UserPromptSubmit"])

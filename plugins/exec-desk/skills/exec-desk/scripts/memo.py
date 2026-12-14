@@ -113,16 +113,19 @@ def validate_review(text):
     if "SCORES" in f and not (of_post and "not applicable" in scores.lower()):
         # The venue's own scale is welcome (quality, clarity, significance...): overall and confidence are required,
         # and a score named here must fall in its range.
-        found = {}
+        found, scales = {}, {}
         for part in re.split(r"[,;]", scores):   # "overall 5", "overall rating: 5", "confidence 4 (12 of 40 checked)"
-            m = re.match(r"\s*([A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*)?\s*[:=]?\s*(\d+(?:\.\d+)?)(?![\d.])", part)
+            # "soundness 8/10" states its own scale, as a venue that rescales a score does
+            m = re.match(r"\s*([A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*)?\s*[:=]?\s*(\d+(?:\.\d+)?)(?![\d.])(?:\s*/\s*(\d+))?", part)
             if m:
                 found[m.group(1).lower()] = float(m.group(2))
+                if m.group(3):
+                    scales[m.group(1).lower()] = int(m.group(3))
         for name in ("overall", "confidence"):
             if name not in found:
                 errors.append("SCORES has no %s" % name)
         for name, value in found.items():
-            top = SCORE_RANGES.get(name, 10)
+            top = scales.get(name) or SCORE_RANGES.get(name, 10)
             if not 1 <= value <= top or value != int(value):
                 errors.append("SCORES: %s must be a whole number from 1 to %d" % (name, top))
     return errors

@@ -34,11 +34,11 @@ Every key is optional; a key of the wrong type (a number as text, `"false"` for 
 
 With `"post_with": "chrome"`, `x_handle` (without the @) and `substack_url`, `/exec-desk:publish` goes on after the drafts pass `posts.py check` and the reviewer:
 
-1. It opens X's composer and Substack's editor in new tabs of the operator's Chrome (through Claude in Chrome: start Claude Code with `claude --chrome`, or run `/chrome`), types the drafts exactly, and reads them back against the files. It clicks nothing that sends.
+1. It opens X's composer and Substack's editor in new tabs of the operator's Chrome (through Claude in Chrome: run it in your own Claude Code session started with `claude --chrome`, or after `/chrome`; the desk's `exd` session has no browser), types the drafts exactly, and reads them back against the files. It clicks nothing that sends.
 2. It asks the operator one question: every X post word for word, the Substack title, subtitle and first paragraph, the check and the reviewer's recommendation, and that a Substack post is also e-mailed to subscribers. The answer covers this post only.
 3. On a yes it clicks Post and Publish, takes the links, and records them with `posts.py record`. A failed click is never retried blind: the first one may have gone through.
 
-The operator signs in to X and Substack in that Chrome once; the desk never types a password. A routine run never publishes: the guard refuses it the browser tools that act on a page, and the agents (publisher and reviewer included) have no browser at all. X and Substack change their pages; when a field or button is not where the command expects, it stops and says what it saw rather than guessing.
+The operator signs in to X and Substack in that Chrome once; the desk never types a password. A routine run never publishes: the guard refuses it every tool that acts on a page or the screen (any server whose name names a browser, Chrome, Playwright, devtools or computer use), even with the guard off, `unattended` set to ask or the tool under `unattended_tools`; the desk's agents are refused the same tools in any session. Tools that only look (reading a page, the tabs, a snapshot) stay allowed. Posting driven from the shell (AppleScript in Chrome, curl with saved cookies) is not recognised as such; it falls under the guard's other rules for routines. X and Substack change their pages; when a field or button is not where the command expects, it stops and says what it saw rather than guessing.
 
 ## NeurIPS, as of the 2026 Main Track Handbook (checked 14 December 2026)
 

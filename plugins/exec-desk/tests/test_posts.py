@@ -110,12 +110,16 @@ class Posts(unittest.TestCase):
         self.write("x.md", "A post.\n")
         self.policy(post_with="chrome", x_handle="b162543", substack_url="https://example.substack.com")
         self.assertEqual(self.run_script("check", self.folder)[0], 0)
-        for bad in ({"post_with": "api"}, {"post_with": "chrome", "x_handle": "@b162543", "substack_url": "https://e.substack.com"},
-                    {"post_with": "chrome", "x_handle": "b162543", "substack_url": "e.substack.com"}):
+        for bad in ({"post_with": "api"}, {"post_with": "chrome", "x_handle": "@b162543"}, {"x_handle": "abc\n"},
+                    {"substack_url": "e.substack.com"}, {"substack_url": "https://a.substack.com/p/old-post"}):
             self.policy(**bad)
             self.assertEqual(self.run_script("check", self.folder)[0], 2, bad)
-        self.policy(post_with="chrome", channels=["x"], x_handle="b162543")
-        self.assertEqual(self.run_script("check", self.folder)[0], 0, "no Substack address needed for X alone")
+        self.policy(post_with="chrome", x_handle="b162543")
+        self.assertEqual(self.run_script("check", self.folder)[0], 0, "no Substack address needed for an X draft alone")
+        self.policy(post_with="chrome", substack_url="https://a.substack.com/")
+        code, out = self.run_script("check", self.folder)
+        self.assertEqual(code, 1)
+        self.assertIn("publishing.x_handle is missing", " ".join(out["errors"]))
 
     def test_a_leftover_source_note_is_flagged_beside_a_link(self):
         self.write("x.md", "See [the run](https://example.com/r) [source: run.csv].\n")
