@@ -79,13 +79,15 @@ class Posts(unittest.TestCase):
             self.write("x.md", text + "\n")
             code, out = self.run_script("check", self.folder)
             self.assertEqual(code, 1, text)
+            self.assertTrue(out["errors"][0].startswith("x.md: "), out["errors"])
         self.write("x.md", "Still out of reach on 30 September: our NeurIPS paper.\n")
         self.assertEqual(self.run_script("check", self.folder, today="2027-09-30")[0], 1, "the last day is still in the period")
 
     def test_ordinary_posts_are_not_taken_for_announcements(self):
         self.policy(venue="The Web Conference 2027", review_until="2027-09-30")
         for text in ("Our risk limits are under review this week.", "The paper by Smith shows the opposite.",
-                     "Best NeurIPS paper I read this year.", "Ranked #1 on the benchmark after PR #25.",
+                     "Best NeurIPS paper I read this year.", "In my Web Conference 2025 paper we showed it.",
+                     "My favourite Web Conference talk.", "Ranked #1 on the benchmark after PR #25.",
                      "Details [below](#method) and a check mark %s." % chr(0x2713)):
             self.write("x.md", text + "\n")
             code, out = self.run_script("check", self.folder)

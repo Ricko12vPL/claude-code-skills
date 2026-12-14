@@ -145,6 +145,8 @@ class Reports(unittest.TestCase):
         venue = REVIEW.replace("soundness 2, presentation 3, contribution 3, overall 5, confidence 4",
                                "quality 2, clarity 3, significance 2, originality 2, overall 2, confidence 4")
         self.assertEqual(memo.validate(venue, "review"), [])
+        noisy = REVIEW.replace("confidence 4", "confidence 4 (12 of 40 configurations checked)").replace("overall 5", "overall rating 5")
+        self.assertEqual(memo.validate(noisy, "review"), [])
         self.assertIn("SCORES has no confidence", memo.validate(venue.replace(", confidence 4", ""), "review"))
         self.assertIn("SCORES: soundness must be from 1 to 4", memo.validate(REVIEW.replace("soundness 2", "soundness 7"), "review"))
 

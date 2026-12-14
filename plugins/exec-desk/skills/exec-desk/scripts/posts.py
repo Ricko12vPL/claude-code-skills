@@ -143,12 +143,14 @@ def text_problems(name, text, rules, errors, warnings):
     venue = str(rules.get("venue") or "").strip()
     if until and now <= until:
         patterns = list(ANNOUNCE)
-        name = venue_word(venue)
-        if name:
-            v = re.escape(name)
+        word = venue_word(venue)
+        if word:
+            v, year = re.escape(word), re.search(r"\b(?:19|20)\d{2}\b", venue)
             patterns.append(r"\b(?:submitted|submitting|submit|submission)\b[^.\n]{0,40}\b%s\b" % v)
-            patterns.append(r"\b%s\b[^.\n]{0,40}\b(?:submission|submitted|under\s+review|reviewers?|rebuttal)\b" % v)
-            patterns.append(r"\b(?:our|my)\b[^.\n]{0,25}\b%s\b" % v)
+            patterns.append(r"\b%s\b[^.\n]{0,40}\b(?:submission|submitted|under\s+review|reviews?|reviewers?|rebuttal)\b" % v)
+            # "our NeurIPS paper", "my NeurIPS 2027 submission"; not "my NeurIPS 2025 paper" or "my favourite NeurIPS talk"
+            patterns.append(r"\b(?:our|my)\s+(?:\w+\s+){0,2}?%s(?:\s+%s)?\s+(?:paper|submission|work|preprint)\b"
+                            % (v, re.escape(year.group(0)) if year else r"(?!\d)"))
             patterns.append(r"\b%s\b\s+(?:\d{4}\s+)?(?:paper|submission)\b[^.\n]{0,40}\b(?:our|my|we)\b" % v)
         for pattern in patterns:
             match = re.search(pattern, text, re.I)

@@ -201,6 +201,9 @@ class Decide(DeskCase):
             for command in ("posts.py check .exec/drafts/posts/a", "posts.py list", "decisions.py list", "memory.py list",
                             "finance.py runway --cash 1 --monthly-burn 1"):
                 self.assertIsNone(verdict(command, agent), (agent, command))
+            for command in ("cat src/models.py", "git log --oneline -- src/trace.py", "grep -n lr models.py"):
+                self.assertIsNone(guard.decide(self.payload(tool_input={"command": command}, agent_type=agent), self.dir, TODAY),
+                                  (agent, command))
 
     def test_only_the_operator_records_a_publication(self):
         record = "python3 %s record --dir .exec/drafts/posts/a --channel x --url https://x.com/a/status/1" % shlex.quote(os.path.join(ROOT, "skills", "exec-desk", "scripts", "posts.py"))

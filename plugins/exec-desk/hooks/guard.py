@@ -87,7 +87,8 @@ DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts
 # The reviewer and the publisher change none of the desk's state: of the desk's scripts they run only what reads.
 READ_SUBCOMMANDS = {"list", "check", "show", "validate", "stats", "count", "verify", "score", "review-due", "get",
                     "scan", "runway", "unit", "dupont", "breakeven"}
-DESK_SCRIPT_CALL = re.compile(r"\b(%s)\.py\b['\"]?(?:\s+(\S+))?" % "|".join(
+# Only where python runs the script: `cat src/models.py` or `git log -- trace.py` in the project under review is a read.
+DESK_SCRIPT_CALL = re.compile(r"(?:^|[;&|(`\s])(?:\S*/)?(?:python3?(?:\.\d+)?|uv\s+run)(?:\s+-\S+)*\s+['\"]?[^\s;&|'\"]*?\b(%s)\.py\b['\"]?(?:\s+(\S+))?" % "|".join(
     sorted({os.path.basename(p)[:-3] for p in DESK_SCRIPTS} | {"desk_mcp"})))
 
 

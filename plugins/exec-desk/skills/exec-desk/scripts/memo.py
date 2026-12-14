@@ -110,7 +110,11 @@ def validate_review(text):
                               and "not applicable" in scores.lower()):
         # The venue's own scale is welcome (quality, clarity, significance...): overall and confidence are required,
         # and a score named here must fall in its range.
-        found = {m.group(1).lower(): int(m.group(2)) for m in re.finditer(r"\b([A-Za-z][\w-]*)\s*[:=]?\s*(\d+)\b", scores)}
+        found = {}
+        for part in re.split(r"[,;]", scores):   # "overall 5", "overall rating: 5", "confidence 4 (12 of 40 checked)"
+            m = re.match(r"\s*([A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*)?\s*[:=]?\s*(\d+)\b", part)
+            if m:
+                found[m.group(1).lower()] = int(m.group(2))
         for name in ("overall", "confidence"):
             if name not in found:
                 errors.append("SCORES has no %s" % name)
