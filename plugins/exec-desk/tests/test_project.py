@@ -276,6 +276,13 @@ class Structure(unittest.TestCase):
         for name in names:
             self.assertTrue(front(os.path.join(ROOT, "commands", name + ".md"))[0]["description"])
 
+
+    def test_publish_asks_once_and_never_retries_a_send(self):
+        text = read(os.path.join(ROOT, "commands", "publish.md"))
+        for needle in ("AskUserQuestion", "Ask once, for this post only", "clicks nothing that sends" if False else "click nothing that sends",
+                       "Never click a second time", "never in a routine run", "posts.py record", "\"post_with\"" if False else "`post_with`",
+                       "x.com/compose/post", "/publish/post?type=newsletter", "e-mailed to the subscribers"):
+            self.assertIn(needle, text)
     def test_hooks_file_points_at_real_scripts(self):
         config = json.loads(read(os.path.join(ROOT, "hooks", "hooks.json")))
         self.assertEqual(sorted(config["hooks"]), ["PreToolUse", "SessionStart", "SubagentStart", "SubagentStop", "UserPromptSubmit"])

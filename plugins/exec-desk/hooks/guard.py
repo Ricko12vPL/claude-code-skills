@@ -65,6 +65,7 @@ CONTROL_FILE = re.compile(r"\bdecisions\.jsonl\b|\.exec\b.*\bconfig\.json\b|\bco
 CONTROL_NAME = re.compile(r"\bdecisions\.jsonl\b|\bconfig\.json\b")
 INBOX_FILE = re.compile(r"\binbox\.jsonl\b")   # written only through inbox.py: a line appended by hand could forge the operator's answer
 MEMORY_FILE = re.compile(r"\bmemory\.jsonl\b")   # written only through memory.py, for the same reason: settling is the operator's
+BROWSER = re.compile(r"mcp__(?:claude-in-chrome|Claude_Browser|remote-devices__Claude_Browser|playwright|puppeteer)\w*__")   # a browser that can click Post
 POSTS_FILE = re.compile(r"\bposts\.jsonl\b")   # written only through posts.py: it is the operator's record of what was published
 RUN_MARKERS = re.compile(r"\.exec/\.runs\b|(?<![\w.])\.runs/|exec-desk-run-")
 MOVERS = {"mv", "rm", "rmdir", "unlink", "ln", "cp", "rsync", "rename", "chmod", "chown", "tar", "shred", "truncate", "dd", "install"}
@@ -1128,6 +1129,9 @@ def decide(payload, project_dir, today, env=None):
         if kinds:
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
+        if BROWSER.match(str(tool)) and not connector_reads(str(tool), (), tool_input):
+            return _decision("deny", "exec-desk agents do not act in a browser: publishing happens in the operator's own "
+                                     "session, through /exec-desk:publish, after the operator's yes. %s was refused." % tool)
         if role == "publisher" and (str(tool).startswith("mcp__") or tool not in ADVISER_TOOLS | set(WRITERS)):
             return _decision("deny", "exec-desk publisher reads the project and writes drafts; it uses no connectors and no "
                                      "other tools, and posting is the operator's. %s was refused." % tool)
@@ -1184,6 +1188,9 @@ def decide(payload, project_dir, today, env=None):
             refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)
         elif OUTWARD.search(command):
             refused = "a routine run sends nothing (no comments, reviews or issues) and opens pull requests only with --draft"
+        elif BROWSER.match(str(tool)) and not connector_reads(str(tool), (), tool_input):
+            refused = ("%s acts on a web page, and a routine run never publishes or posts: publishing waits for the operator "
+                       "in /exec-desk:publish, whatever unattended_tools allows" % tool)
         elif str(tool).startswith("mcp__") and not notifies_operator(config, tool, tool_input) and not connector_reads(str(tool), config.get("unattended_tools") if isinstance(config.get("unattended_tools"), list) else (), tool_input):
             refused = ("%s does not look like a read, and a routine run only reads from connectors (the operator can allow a tool "
                        "under unattended_tools in .exec/config.json)" % tool)

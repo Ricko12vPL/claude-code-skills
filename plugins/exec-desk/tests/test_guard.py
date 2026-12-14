@@ -205,6 +205,17 @@ class Decide(DeskCase):
                 self.assertIsNone(guard.decide(self.payload(tool_input={"command": command}, agent_type=agent), self.dir, TODAY),
                                   (agent, command))
 
+    def test_a_routine_never_publishes_through_the_browser(self):
+        self.config(guard="ask", unattended_tools=["mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__navigate"])
+        for tool in ("mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__navigate", "mcp__claude-in-chrome__form_input"):
+            out = guard.decide(self.payload(tool, {"action": "left_click"}), self.dir, TODAY, env={"EXEC_DESK_UNATTENDED": "1"})
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", tool)
+            self.assertIn("never publishes", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIsNone(guard.decide(self.payload("mcp__claude-in-chrome__get_page_text", {}), self.dir, TODAY, env={"EXEC_DESK_UNATTENDED": "1"}))
+        for agent in ("exec-desk:publisher", "exec-desk:reviewer", "exec-desk:desk"):
+            out = guard.decide(self.payload("mcp__claude-in-chrome__computer", {"action": "left_click"}, agent_type=agent), self.dir, TODAY)
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", agent)
+
     def test_only_the_operator_records_a_publication(self):
         record = "python3 %s record --dir .exec/drafts/posts/a --channel x --url https://x.com/a/status/1" % shlex.quote(os.path.join(ROOT, "skills", "exec-desk", "scripts", "posts.py"))
         verdict = lambda agent, **extra: (guard.decide(self.payload(tool_input={"command": record}, agent_type=agent, **extra),

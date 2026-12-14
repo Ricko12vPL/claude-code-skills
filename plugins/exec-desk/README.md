@@ -116,7 +116,8 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `agents/board` | independent gate with read-only tools; ends with PASS, PASS WITH CONDITIONS or BLOCK |
 | `agents/staff` | prepares reversible work from a brief: a change in its own worktree and branch, and a draft pull request |
 | `agents/reviewer` | referees a paper, report or drafted post as an outside reviewer would: claims traced to the files, located weaknesses, scores and a recommendation; reads, and of the desk's scripts runs only what reads (`/exec-desk:review`) |
-| `agents/publisher` | drafts Substack posts and X threads about the project into `.exec/drafts/posts/`, every claim sourced, checked against the publishing policy; never publishes (`/exec-desk:publish`) |
+| `agents/publisher` | drafts Substack posts and X threads about the project into `.exec/drafts/posts/`, every claim sourced, checked against the publishing policy; never publishes itself |
+| `commands/publish` | drafts, checks and reviews a post, then, with `"post_with": "chrome"`, types it into X and Substack in your Chrome, asks you once and publishes on your yes; never in a routine |
 | `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until you approve it (in the default `ask` mode) or a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
 | `hooks/prompt.py` | recognises a routine run by the first line of its prompt and marks the session as unattended |
 | `hooks/observe.py` | checks every memo and staff report against its format, sends a broken one back once, and traces what the agents did |
