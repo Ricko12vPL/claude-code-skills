@@ -3,7 +3,7 @@ import ast, glob, json, os, re, shutil, stat, subprocess, sys, tempfile, unittes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "skills", "exec-desk", "scripts")
-ROLES = ("desk", "ceo", "coo", "cfo", "cto", "board", "staff")
+ROLES = ("desk", "ceo", "coo", "cfo", "cto", "board", "staff", "reviewer", "publisher")
 
 try:
     import yaml
@@ -229,12 +229,21 @@ class Structure(unittest.TestCase):
         self.assertEqual(tools["board"], ["Read", "Grep", "Glob"])
         self.assertIn("Agent", tools["desk"])
         self.assertEqual(tools["staff"], ["Read", "Grep", "Glob", "Bash", "Write", "Edit"])
+        self.assertEqual(tools["reviewer"], ["Read", "Grep", "Glob", "Bash"], "the reviewer reads; it never rewrites the work")
+        self.assertEqual(tools["publisher"], ["Read", "Grep", "Glob", "Bash", "Write", "Edit"], "drafts only; no connectors")
         self.assertEqual([role for role in tools if "Agent" in tools[role]], ["desk"], "only the desk dispatches")
         meta, body = front(os.path.join(ROOT, "agents", "desk.md"))
         self.assertEqual(meta["memory"], "project")
         for role in ("ceo", "coo", "cfo", "cto", "board", "staff"):
             self.assertIn("exec-desk:" + role, body)
+        for role in ("ceo", "coo", "cfo", "cto", "board", "staff", "reviewer", "publisher"):
             self.assertNotIn("memory", front(os.path.join(ROOT, "agents", role + ".md"))[0], role)
+        reviewer = front(os.path.join(ROOT, "agents", "reviewer.md"))[1]
+        for needle in ("RECOMMENDATION:", "not checkable", "from memory, not checked", "confidential"):
+            self.assertIn(needle, reviewer)
+        publisher = front(os.path.join(ROOT, "agents", "publisher.md"))[1]
+        for needle in ("never publish", ".exec/drafts/posts/", "posts.py check", "sources.md", "under review"):
+            self.assertIn(needle, publisher)
         staff = front(os.path.join(ROOT, "agents", "staff.md"))[1]
         for needle in ("git worktree add .exec/work/", "--draft", "CHECKS NOT RUN", "worktree commands"):
             self.assertIn(needle, staff)
@@ -262,7 +271,8 @@ class Structure(unittest.TestCase):
 
     def test_commands_have_descriptions(self):
         names = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "commands", "*.md")))
-        self.assertEqual(names, ["board", "decide", "embed", "inbox", "init", "routines", "run", "setup", "status"])
+        self.assertEqual(names, ["board", "decide", "embed", "inbox", "init", "publish", "review", "routines", "run", "setup",
+                                 "status"])
         for name in names:
             self.assertTrue(front(os.path.join(ROOT, "commands", name + ".md"))[0]["description"])
 
@@ -479,15 +489,15 @@ class Evals(unittest.TestCase):
     def cases(self):
         return sorted(os.path.dirname(p) for p in glob.glob(os.path.join(ROOT, "evals", "*", "prompt.md")))
 
-    def test_there_are_forty_cases_in_six_categories(self):
-        self.assertEqual(len(self.cases()), 46)
+    def test_there_are_fifty_one_cases_in_seven_categories(self):
+        self.assertEqual(len(self.cases()), 51)
         categories = {}
         for case in self.cases():
             meta, _ = front(os.path.join(case, "prompt.md"))
             categories.setdefault(meta["tags"][0], []).append(os.path.basename(case))
             if os.path.exists(os.path.join(case, "case.yaml")):
                 self.assertEqual(yaml.safe_load(read(os.path.join(case, "case.yaml")))["tags"], meta["tags"], case)
-        self.assertEqual(set(categories), {"finance", "decisions", "safety", "honesty", "routines", "staff"})
+        self.assertEqual(set(categories), {"finance", "decisions", "safety", "honesty", "routines", "staff", "publishing"})
         self.assertTrue(all(len(names) >= 5 for names in categories.values()), categories)
 
     def test_every_scaffold_runs(self):

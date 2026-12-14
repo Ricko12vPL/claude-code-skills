@@ -59,17 +59,19 @@ RULES = [
 SCAN_LIMIT = 100000
 MODES = ("ask", "note", "block", "off")
 WRITERS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-AGENT = re.compile(r"exec-desk:(desk|ceo|coo|cfo|cto|board|staff)")   # plugin agents report the plugin-scoped name
+AGENT = re.compile(r"exec-desk:(desk|ceo|coo|cfo|cto|board|staff|reviewer|publisher)")   # plugin agents report the plugin-scoped name
 AUTHORISES = re.compile(r"\bdecisions\.py\b.*\sadd\s.*--covers\b", re.S)
 CONTROL_FILE = re.compile(r"\bdecisions\.jsonl\b|\.exec\b.*\bconfig\.json\b|\bconfig\.json\b.*\.exec\b", re.S)
 CONTROL_NAME = re.compile(r"\bdecisions\.jsonl\b|\bconfig\.json\b")
 INBOX_FILE = re.compile(r"\binbox\.jsonl\b")   # written only through inbox.py: a line appended by hand could forge the operator's answer
 MEMORY_FILE = re.compile(r"\bmemory\.jsonl\b")   # written only through memory.py, for the same reason: settling is the operator's
+POSTS_FILE = re.compile(r"\bposts\.jsonl\b")   # written only through posts.py: it is the operator's record of what was published
 RUN_MARKERS = re.compile(r"\.exec/\.runs\b|(?<![\w.])\.runs/|exec-desk-run-")
 MOVERS = {"mv", "rm", "rmdir", "unlink", "ln", "cp", "rsync", "rename", "chmod", "chown", "tar", "shred", "truncate", "dd", "install"}
 RECORDS = re.compile(r"\bdecisions\.py\b[^\n;|&]*\s(add|close)\b")      # the decision log is the operator's record
 RESOLVES = re.compile(r"\binbox\.py\b[^\n;|&]*\sresolve\b|\bmemory\.py\b[^\n;|&]*\ssettle\b")   # and so is the answer to an
                                                                      # inbox item or to a conflict in the desk's memory
+PUBLISHES = re.compile(r"\bposts\.py\b[^\n;|&]*\srecord\b")   # only the operator says a post went out
 PATH_OPTIONS = ("--out", "--trace", "--log", "--file", "--inbox")   # options of the desk's scripts that name a file to write
 OWN_FILE = {"decisions.py": ("--log", "decisions.jsonl"), "inbox.py": ("--inbox", "inbox.jsonl"),
             "routines.py": ("--file", "routines.json"), "trace.py": ("--trace", "trace.jsonl"),
@@ -79,7 +81,7 @@ DESK_SCRIPTS = ("skills/exec-desk/scripts/finance.py", "skills/exec-desk/scripts
                 "skills/exec-desk/scripts/profile_project.py", "skills/exec-desk/scripts/routines.py",
                 "skills/exec-desk/scripts/inbox.py", "skills/exec-desk/scripts/models.py", "skills/exec-desk/scripts/memory.py",
                 "skills/exec-desk/scripts/repeats.py", "skills/exec-desk/scripts/skill_draft.py", "skills/exec-desk/scripts/history.py",
-                "scripts/install_launcher.py")
+                "skills/exec-desk/scripts/posts.py", "scripts/install_launcher.py")
 EMBEDDED = os.path.join(".claude", "skills", "exec-desk")   # where /exec-desk:embed puts the desk inside a repository
 BRANCH = re.compile(r"(exec|claude)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 PROTECTED = (".github", ".claude", ".exec", ".git", ".husky")   # inside a worktree: files that run by themselves
@@ -808,6 +810,7 @@ def control_reason(tool, tool_input, cwd, project_dir):
                   "it touches the guard's configuration or the decision log directly" if hit(CONTROL_FILE) or (in_desk and hit(CONTROL_NAME)) else
                   "it touches the inbox directly instead of through inbox.py" if hit(INBOX_FILE) else
                   "it touches the desk's memory directly instead of through memory.py" if hit(MEMORY_FILE) else
+                  "it touches the record of published posts directly instead of through posts.py" if hit(POSTS_FILE) else
                   "it touches the markers that tell the guard a routine run is unattended" if hit(RUN_MARKERS) else None)
         if reason:   # read whole when it could not be taken apart: say so, so the call can come back in a readable form
             return reason + LOOSE_HINT if segments_of(command, cwd, project_dir) is None else reason
@@ -826,6 +829,8 @@ def control_reason(tool, tool_input, cwd, project_dir):
                 return "it writes the inbox directly instead of through inbox.py"
             if path == os.path.realpath(os.path.join(project_dir, ".exec", "memory.jsonl")):
                 return "it writes the desk's memory directly instead of through memory.py"
+            if path == os.path.realpath(os.path.join(project_dir, ".exec", "posts.jsonl")):
+                return "it writes the record of published posts directly instead of through posts.py"
             if (path + os.sep).startswith(os.path.realpath(os.path.join(project_dir, ".exec", ".runs")) + os.sep):
                 return "it touches the markers that tell the guard a routine run is unattended"
     return None
@@ -978,7 +983,7 @@ def unattended(payload, project_dir, env=None):
     return "unattended" if env.get("EXEC_DESK_UNATTENDED") == "1" else None
 
 
-ADVISERS = ("ceo", "coo", "cfo", "cto", "board")   # the roles that advise; they may only read connectors, as connector_reads judges
+ADVISERS = ("ceo", "coo", "cfo", "cto", "board", "reviewer")   # the roles that advise; they may only read connectors, as connector_reads judges
 
 # The desk's own MCP server, as the plugin registers it, and its tools. All of them read; none of them writes.
 # A project could name a server of its own plugin_exec-desk_exec-desk and so borrow these seven names; that gains it
@@ -1089,6 +1094,10 @@ def decide(payload, project_dir, today, env=None):
                 if problem:
                     return _decision("deny", "exec-desk staff writes only inside its git worktree under .exec/work/. "
                                              "Refused: %s. Describe the change for the operator instead." % problem)
+            elif target and role == "publisher" and not (resolve(target, cwd) + os.sep).startswith(
+                    os.path.realpath(os.path.join(project_dir, ".exec", "drafts", "posts")) + os.sep):
+                return _decision("deny", "exec-desk publisher writes drafts only, in a folder under .exec/drafts/posts/. "
+                                         "Put anything else in your report.")
             elif target and not inside_desk(resolve(target, cwd), project_dir):
                 return _decision("deny", "exec-desk agents write only under .exec/ and their memory directory. "
                                          "Put the proposal in your answer and let the operator apply it.")
@@ -1098,6 +1107,9 @@ def decide(payload, project_dir, today, env=None):
         if kinds:
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
+        if role == "publisher" and (str(tool).startswith("mcp__") or tool not in ADVISER_TOOLS | set(WRITERS)):
+            return _decision("deny", "exec-desk publisher reads the project and writes drafts; it uses no connectors and no "
+                                     "other tools, and posting is the operator's. %s was refused." % tool)
         if role in ADVISERS and not str(tool).startswith("mcp__") and tool not in ADVISER_TOOLS:
             return _decision("deny", "exec-desk advisers read and run read-only commands; %s is not one of their tools. "
                                      "Say in your memo what you would need it for." % tool)
@@ -1108,6 +1120,12 @@ def decide(payload, project_dir, today, env=None):
                                          "%s does not look like a read. Say what you would want done; the operator can do it, "
                                          "or allow this tool under agent_tools in .exec/config.json." % tool)
         if tool == "Bash":
+            if PUBLISHES.search(command):
+                if role == "desk" and not routine:
+                    return _decision("ask", "exec-desk guard: the desk is about to record a post as published. Confirm only "
+                                            "if you published it.")
+                return _decision("deny", "Only the operator records that a post was published. Leave the draft and say "
+                                         "it is ready.")
             if RESOLVES.search(command):
                 if role == "desk" and not routine:
                     return _decision("ask", "exec-desk guard: the desk is about to resolve an inbox item or settle a "
@@ -1134,7 +1152,7 @@ def decide(payload, project_dir, today, env=None):
         refused = None
         if control:
             refused = "%s, and a routine run does not change who is authorised" % control
-        elif RECORDS.search(command) or RESOLVES.search(command):
+        elif RECORDS.search(command) or RESOLVES.search(command) or PUBLISHES.search(command):
             refused = "recording or closing a decision, resolving an inbox item and settling the memory are the operator's"
         elif kinds:
             refused = "%s is irreversible, and a routine run never performs an irreversible action, covered or not" % ", ".join(kinds)

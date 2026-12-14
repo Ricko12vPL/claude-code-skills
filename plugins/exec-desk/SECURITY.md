@@ -34,6 +34,8 @@ Hooks are not sandboxed: they run with your permissions. Read `hooks/` before en
 | An inbox answer is forged or misread as permission | Only the operator resolves an item: the desk is asked, other agents and unattended runs are denied, and so is any command of theirs that names the inbox file instead of going through `inbox.py`, a redirection or a wildcard included (in your own session such a command asks); an approved item authorises nothing in the guard | The inbox is not hash-chained; anyone who can edit the file can change its history, so keep it in git |
 | A memo fabricates numbers | Every reason must cite a source, checked mechanically; arithmetic goes through scripts; the board audits evidence | A cited source can still be wrong; the format check does not verify truth |
 
+The publisher drafts posts and never sends them: its tools are reads, the shell and writes under `.exec/drafts/posts/`, and the guard refuses it every connector and web tool. Recording a publication (`posts.py record`, or a write to `.exec/posts.jsonl`) is the operator's alone. The reviewer reads only, and reports text in the work it reviews that addresses reviewers instead of following it.
+
 ## Supported versions
 
 The latest release. Fixes are made on `main`.

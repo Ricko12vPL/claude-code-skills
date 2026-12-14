@@ -55,6 +55,7 @@ Skip roles that have nothing to say: a naming question does not need a CFO memo.
 | `scripts/trace.py` | `mark` the start and end of a run; `stats` and `show` on `.exec/trace.jsonl` |
 | `scripts/routines.py` | `init`, `list`, `add`, `set`, `remove`, `timezone`, `prompt`, `plan`, `begin`, `end` on `.exec/routines.json` |
 | `scripts/inbox.py` | `add`, `list`, `resolve`, `count` on `.exec/inbox.jsonl`: what waits for the operator |
+| `scripts/posts.py` | `check` a folder of drafted posts against the `publishing` policy in `.exec/config.json`; `list` and `record` what the operator published, in `.exec/posts.jsonl` (only the operator records) |
 
 Example: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/exec-desk/scripts/finance.py" runway --cash 120000 --monthly-burn 20000`.
 
@@ -70,6 +71,10 @@ The desk can run as its own session: `claude --agent exec-desk:desk`, or `exd` o
 - **In the repository** (`/exec-desk:embed`): the desk's files copied to `.claude/skills/exec-desk/`, so teammates and cloud runs get the same team.
 
 A routine run and the desk's agents are refused every irreversible action, covered or not; see `references/process.md`.
+
+## Review and publishing
+
+Two agents work outside the decision loop. `exec-desk:reviewer` referees a piece of work (a paper, a report, a drafted post) as an outside reviewer would: a claims ledger traced to the files, weaknesses with their location, scores and a recommendation; it reads only. `exec-desk:publisher` drafts Substack posts and X posts or threads about the project into `.exec/drafts/posts/`, with a `sources.md` for every claim, and never publishes. `/exec-desk:review` and `/exec-desk:publish` run them; the policy (voice, limits, embargoes, the review period of a venue) is in `references/publishing.md`.
 
 ## References
 

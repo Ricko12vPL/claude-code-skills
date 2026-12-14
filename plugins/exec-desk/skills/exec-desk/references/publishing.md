@@ -1,0 +1,48 @@
+# Publishing: the policy, the venues, the channels
+
+The publisher drafts posts and the reviewer checks them; the operator publishes. This file says what the policy in `.exec/config.json` holds, what the publisher assumes when it is silent, and what was known about venues when this file was written. Rules of a venue change every year: before a submission, read the venue's own call for papers and author guide, and put what matters into the policy.
+
+## The policy
+
+A `publishing` section in `.exec/config.json`. The configuration is the operator's: the guard asks before any session changes it and refuses an agent outright.
+
+```json
+"publishing": {
+  "channels": ["substack", "x"],
+  "language": "en",
+  "voice": "First person singular. Plain, specific, numbers with their spread. No hype words. No emoji, no hashtags.",
+  "x_max_chars": 280,
+  "x_max_posts": 7,
+  "emoji": false,
+  "max_hashtags": 0,
+  "banned_phrases": ["game changer", "revolutionary"],
+  "venue": "NeurIPS 2027",
+  "review_until": "2027-09-30",
+  "embargo": [{"term": "the paper's working title", "until": "2027-09-30"}],
+  "disclosure": "Drafted with Exec Desk and edited by me."
+}
+```
+
+Every key is optional. `posts.py check` enforces the lengths, the number of posts, emoji, hashtags, the banned phrases, the embargo terms before their date, and, before `review_until`, phrases that announce a submission ("under review", "submitted to", the venue's name next to "paper" or "submission"). It cannot judge meaning: a draft that describes an embargoed result in other words passes the script and must be caught by the reviewer and the operator.
+
+`.exec/posts.jsonl` records what was published, one line per post, written by `posts.py record` when the operator says a post is out. Only the operator records a publication; the guard refuses it to every agent.
+
+## NeurIPS, as of the 2026 Main Track Handbook (checked 14 December 2026)
+
+- Submissions are double blind: they must be anonymised and contain no identifying information, or they are desk rejected.
+- A preprint is allowed: anonymised work already available on arXiv or elsewhere may be submitted without citing it. The public version must not say "Under review at NeurIPS" or anything similar.
+- Aggressive advertising of a paper under submission may be deemed a violation. The handbook does not define it, so the publisher treats any post that names, links or promotes the submission during the review period as advertising, and leaves the decision to the operator.
+- Authors are responsible for the whole paper; language models cannot be authors. Use of agents or models that is an important, original or non-standard part of the method is described in the experimental setup; spell checking, editing aid and basic code assistance need not be.
+- Attempts to manipulate reviewing, prompt injection included, are prohibited.
+
+Source: https://neurips.cc/Conferences/2026/MainTrackHandbook and https://neurips.cc/Conferences/2026/CallForPapers. The 2027 versions will differ; check them when they appear.
+
+## X
+
+- A post holds 280 characters on a standard account; X counts every link as 23 characters, and most emoji and characters of East Asian scripts as two. Longer posts need a paid account: set `x_max_chars` to match.
+- The first post of a thread is the one most people see: it carries the finding, not a teaser.
+
+## Substack
+
+- The title and subtitle are what the e-mail and the preview show. Keep the title under about 60 characters, so it is not cut off.
+- A post reads at about 230 words a minute; `posts.py check` reports the length and the minutes.

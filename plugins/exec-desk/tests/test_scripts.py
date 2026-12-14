@@ -220,7 +220,8 @@ class Models(unittest.TestCase):
     def test_without_settings_every_role_runs_on_the_default(self):
         code, roles, _ = self.show({"guard": "ask"})
         self.assertEqual(code, 0)
-        self.assertEqual(set(roles), {"ceo", "coo", "cfo", "cto", "board", "staff"}, "the desk is not dispatched")
+        self.assertEqual(set(roles), {"ceo", "coo", "cfo", "cto", "board", "staff", "reviewer", "publisher"},
+                         "the desk is not dispatched")
         for role, row in roles.items():
             self.assertEqual((row["model"], row["effort"], row["pass"]), ("claude-opus-5-5", "high", {}), role)
 

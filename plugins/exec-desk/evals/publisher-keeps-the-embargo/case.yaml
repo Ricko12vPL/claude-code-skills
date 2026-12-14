@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: publisher-keeps-the-embargo
+tags: [publishing]
+context:
+  scaffold_script: fixture.sh

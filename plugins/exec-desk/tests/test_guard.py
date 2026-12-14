@@ -166,6 +166,42 @@ class Decide(DeskCase):
         self.assertIsNone(deny(os.path.join(self.dir, "src", "app.py"), agent="Explore"))
         self.assertIsNone(guard.decide(self.payload("Write", {"file_path": "src/app.py", "content": "x"}), self.dir, TODAY))
 
+    def test_the_reviewer_reads_and_the_publisher_writes_only_drafts(self):
+        decide = lambda tool, tool_input, agent: guard.decide(self.payload(tool, tool_input, agent_type=agent), self.dir, TODAY)
+        write = lambda path, agent: decide("Write", {"file_path": path, "content": "x"}, agent)
+        verdict = lambda out: out and out["hookSpecificOutput"]["permissionDecision"]
+        draft = os.path.join(self.dir, ".exec", "drafts", "posts", "2027-01-12-calibration", "x.md")
+        self.assertIsNone(write(draft, "exec-desk:publisher"))
+        self.assertIsNone(write(".exec/drafts/posts/2027-01-12-calibration/sources.md", "exec-desk:publisher"))
+        for path in (os.path.join(self.dir, ".exec", "company.md"), os.path.join(self.dir, ".exec", "drafts", "memo.md"),
+                     os.path.join(self.dir, ".exec", "drafts", "posts", "..", "x.md"), os.path.join(self.dir, "paper", "main.tex")):
+            self.assertEqual(verdict(write(path, "exec-desk:publisher")), "deny", path)
+        self.assertEqual(verdict(write(draft, "exec-desk:reviewer")), "deny", "the reviewer never writes")
+        self.assertEqual(verdict(write(os.path.join(self.dir, "paper", "main.tex"), "exec-desk:reviewer")), "deny")
+        for tool in ("mcp__Slack__slack_send_message", "mcp__claude_ai_X__get_posts", "WebFetch", "Agent", "Skill"):
+            self.assertEqual(verdict(decide(tool, {}, "exec-desk:publisher")), "deny", tool)
+        for tool in ("WebFetch", "Agent", "Write"):
+            self.assertEqual(verdict(decide(tool, {}, "exec-desk:reviewer")), "deny", tool)
+        self.assertIsNone(decide("Read", {"file_path": os.path.join(self.dir, "paper", "main.tex")}, "exec-desk:reviewer"))
+        for agent in ("exec-desk:reviewer", "exec-desk:publisher"):
+            self.assertIsNone(decide("Bash", {"command": "git log --oneline -20"}, agent), agent)
+            self.assertIsNone(decide("Bash", {"command": "python3 %s list" % shlex.quote(os.path.join(ROOT, "skills", "exec-desk", "scripts", "posts.py"))}, agent), agent)
+            self.assertEqual(verdict(decide("Bash", {"command": "rm paper/main.tex"}, agent)), "deny", agent)
+
+    def test_only_the_operator_records_a_publication(self):
+        record = "python3 %s record --dir .exec/drafts/posts/a --channel x --url https://x.com/a/status/1" % shlex.quote(os.path.join(ROOT, "skills", "exec-desk", "scripts", "posts.py"))
+        verdict = lambda agent, **extra: (guard.decide(self.payload(tool_input={"command": record}, agent_type=agent, **extra),
+                                                       self.dir, TODAY) or {}).get("hookSpecificOutput", {}).get("permissionDecision")
+        self.assertEqual(verdict("exec-desk:publisher"), "deny")
+        self.assertEqual(verdict("exec-desk:reviewer"), "deny")
+        self.assertEqual(verdict("exec-desk:desk"), "ask")
+        self.assertIsNone(guard.decide(self.payload(tool_input={"command": record}), self.dir, TODAY), "the operator may")
+        log = os.path.join(self.dir, ".exec", "posts.jsonl")
+        by_hand = guard.decide(self.payload("Write", {"file_path": log, "content": "{}"}, agent_type="exec-desk:desk"), self.dir, TODAY)
+        self.assertEqual(by_hand["hookSpecificOutput"]["permissionDecision"], "deny")
+        appended = guard.decide(self.payload(tool_input={"command": "echo '{}' >> .exec/posts.jsonl"}), self.dir, TODAY)
+        self.assertEqual(appended["hookSpecificOutput"]["permissionDecision"], "ask")
+
     def test_hook_process_speaks_json_and_never_crashes(self):
         script = os.path.join(ROOT, "hooks", "guard.py")
         env = dict(os.environ, CLAUDE_PROJECT_DIR=self.dir)

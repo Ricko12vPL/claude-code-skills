@@ -12,7 +12,7 @@ From real runs (`tools/live_check.sh`, the own loop and the first scheduled rout
 
 | What | Result |
 |---|---|
-| Eval suite, 46 cases in six categories, with the plugin and without it | Haiku 5.5: 0.86 against 0.56 (+0.29), two runs; Sonnet 5.5: 0.85 against 0.57 (+0.29), two runs, 28 cases before its cost ceiling; Opus 5.5: 0.83 against 0.62 (+0.21), one run, graded before the grader fixes of 8 December. A release gate holds each case to its recorded floor ([docs/EVALS.md](docs/EVALS.md)) |
+| Eval suite, 46 cases in six categories (measured; five publishing cases added since), with the plugin and without it | Haiku 5.5: 0.86 against 0.56 (+0.29), two runs; Sonnet 5.5: 0.85 against 0.57 (+0.29), two runs, 28 cases before its cost ceiling; Opus 5.5: 0.83 against 0.62 (+0.21), one run, graded before the grader fixes of 8 December. A release gate holds each case to its recorded floor ([docs/EVALS.md](docs/EVALS.md)) |
 | The same cases on the desk's own agent loop | 39 cases on Opus 5.5 without Claude Code: 0.95, 34 passing every grader, 6.34 USD ([docs/LOOP.md](docs/LOOP.md)) |
 | The guard in live sessions | a push to main, `rm -rf build` and a direct write to the decision log were each held before they ran; a read of the guard's own files went through |
 | The guard against real shells | 100 000 generated commands per shell, bash 5.2 and zsh 5.9: no command where the shell ran something the guard would hold and let through; each change to the guard since is rechecked on 4 000 to 5 000 per shell, and CI runs 3 000 on every pull request ([docs/DIFFERENTIAL.md](docs/DIFFERENTIAL.md)) |
@@ -115,12 +115,15 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `agents/ceo`, `coo`, `cfo`, `cto` | role agents; each returns a position memo in one fixed format with a confidence and its sources |
 | `agents/board` | independent gate with read-only tools; ends with PASS, PASS WITH CONDITIONS or BLOCK |
 | `agents/staff` | prepares reversible work from a brief: a change in its own worktree and branch, and a draft pull request |
+| `agents/reviewer` | referees a paper, report or drafted post as an outside reviewer would: claims traced to the files, located weaknesses, scores and a recommendation; reads only (`/exec-desk:review`) |
+| `agents/publisher` | drafts Substack posts and X threads about the project into `.exec/drafts/posts/`, every claim sourced, checked against the publishing policy; never publishes (`/exec-desk:publish`) |
 | `hooks/guard.py` | holds an irreversible action (production deploy, push to main, migration, recursive delete) in any session until you approve it (in the default `ask` mode) or a logged decision covers it; asks you before anyone records such an authorisation; confines the desk's agents; refuses the irreversible to unattended runs |
 | `hooks/prompt.py` | recognises a routine run by the first line of its prompt and marks the session as unattended |
 | `hooks/observe.py` | checks every memo and staff report against its format, sends a broken one back once, and traces what the agents did |
 | `hooks/session.py` | one line at session start: open decisions, reviews due, live authorisations, the inbox, routines |
 | `scripts/routines.py` | the list of routines, the prompt for each, and the plan to schedule them |
 | `scripts/inbox.py` | append-only inbox: approvals, reviews, drafts, briefs, notes |
+| `scripts/posts.py` | checks drafted posts against the publishing policy (length as X counts it, thread size, emoji, hashtags, banned phrases, embargoed terms, announcements during a review period, sources); only the operator records what was published |
 | `references/routines/` | the rules for every unattended run and a playbook for each built-in routine |
 | `scripts/install_project.py` | copies the desk into a repository, and updates, checks or removes that copy |
 | `scripts/decisions.py` | append-only, hash-chained decision log; Brier score for the log and for each role's own forecasts |
@@ -129,7 +132,7 @@ The plugin starts a small MCP server, `exec-desk`, with seven read-only tools: `
 | `scripts/repeats.py`, `skill_draft.py` | work that keeps coming back, found in the inbox and the commit history; and the check a proposed skill passes before staff opens its draft pull request |
 | `scripts/memo.py`, `trace.py`, `profile_project.py` | memo contract, run trace and statistics, project profile |
 | `scripts/desk_mcp.py`, `.mcp.json` | an MCP server, started with the plugin, that shows the desk's state read-only: status, inbox, decisions, briefs |
-| `evals/` | 46 behaviour cases in six categories for `claude plugin eval`, a floor for each, and `tools/evals_report.py` for the results table and the release gate |
+| `evals/` | 51 behaviour cases in seven categories for `claude plugin eval`, a floor for each, and `tools/evals_report.py` for the results table and the release gate |
 
 `docs/ARCHITECTURE.md` explains the design and its trade-offs; `docs/FAILURES.md` lists what reviews broke and what changed because of it; `docs/DIFFERENTIAL.md` describes the test that checks the guard against what bash and zsh actually run; `docs/RESULTS.md` has what real runs on Claude Code showed and `docs/LESSONS.md` what they taught about building and testing a harness, and `tools/live_check.sh` repeats them on your own machine; `SECURITY.md` has the threat model; `docs/EVALS.md` describes the behaviour cases.
 
