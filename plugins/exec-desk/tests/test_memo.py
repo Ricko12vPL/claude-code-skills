@@ -149,6 +149,7 @@ class Reports(unittest.TestCase):
         self.assertEqual(memo.validate(noisy, "review"), [])
         self.assertIn("SCORES has no confidence", memo.validate(venue.replace(", confidence 4", ""), "review"))
         self.assertEqual(memo.validate(REVIEW.replace("soundness 2", "soundness 8/10"), "review"), [], "a stated scale counts")
+        self.assertIn("SCORES: confidence must be a whole number from 1 to 5", memo.validate(REVIEW.replace("confidence 4", "confidence 50/50"), "review"))
         self.assertIn("SCORES: soundness must be a whole number from 1 to 4", memo.validate(REVIEW.replace("soundness 2", "soundness 7"), "review"))
 
     def test_a_review_with_no_weakness_is_not_a_review(self):

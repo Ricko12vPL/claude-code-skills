@@ -95,9 +95,8 @@ def policy(root):
         raise Bad('publishing.post_with must be "chrome" or left out')
     if merged["x_handle"] and not re.fullmatch(r"[A-Za-z0-9_]{1,15}", merged["x_handle"]):
         raise Bad("publishing.x_handle must be the X handle, without the @")
-    merged["substack_url"] = merged["substack_url"].rstrip("/")
     if merged["substack_url"] and not re.fullmatch(r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", merged["substack_url"]):
-        raise Bad("publishing.substack_url must be the publication's address alone, such as https://name.substack.com")
+        raise Bad("publishing.substack_url must be the publication's address alone, such as https://name.substack.com, with no slash at the end")
     if merged["review_until"] and not re.match(r"\d{4}-\d{2}-\d{2}$", merged["review_until"]):
         raise Bad("publishing.review_until must be a date, YYYY-MM-DD")
     return merged, True

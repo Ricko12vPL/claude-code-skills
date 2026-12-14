@@ -72,7 +72,7 @@ MEMORY_FILE = re.compile(r"\bmemory\.jsonl\b")   # written only through memory.p
 BROWSER = re.compile(r"(?i)^mcp__(?:[^_]|_(?!_))*?(?:chrome|browser|playwright|puppeteer|devtools|computer[-_]?use|stagehand"
                      r"|browserbase|selenium|webdriver)(?:[^_]|_(?!_))*__|^mcp__remote-devices__(?:computer_|claude_browser__)")
 # Of those, the tools that only look: reading a page, its text, the tabs, a snapshot or a screenshot.
-BROWSER_READ = re.compile(r"(?i)__(?:[\w-]*_)?(?:read_page|get_page_text|page_text|tabs_context(?:_mcp)?|list_tabs|tabs_list|snapshot"
+BROWSER_READ = re.compile(r"(?i)__(?:(?:browser|computer|puppeteer|playwright|take|app)_)?(?:read_page|get_page_text|page_text|tabs_context(?:_mcp)?|list_tabs|tabs_list|snapshot"
                           r"|screenshot|read_console_messages|read_network_requests|list_connected_browsers|get_device_info"
                           r"|list_apps|list_granted_applications|cursor_position|find)$")
 
@@ -1190,7 +1190,7 @@ def decide(payload, project_dir, today, env=None):
                                          "Refused: %s. Say what you need; the operator can run it or allow it under "
                                          "agent_commands in .exec/config.json." % problem)
     if routine and browser_acts(tool):   # before "off" and before unattended "ask": a routine never publishes
-        _trace(project_dir, payload, {"action": "deny", "routine": routine, "kinds": ["browser"]})
+        _trace(project_dir, payload, {"action": "refused", "routine": routine, "kinds": ["browser"]})
         return _decision("deny", "%s acts on a web page or a screen, and a routine run never publishes or posts: publishing "
                                  "waits for the operator in /exec-desk:publish, whatever unattended_tools, unattended or "
                                  "guard say. File the draft in the inbox instead." % tool)

@@ -119,8 +119,9 @@ def validate_review(text):
             m = re.match(r"\s*([A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*)?\s*[:=]?\s*(\d+(?:\.\d+)?)(?![\d.])(?:\s*/\s*(\d+))?", part)
             if m:
                 found[m.group(1).lower()] = float(m.group(2))
-                if m.group(3):
-                    scales[m.group(1).lower()] = int(m.group(3))
+                if m.group(3):   # a stated scale from 3 to 10, as review forms use; anything else is checked as unstated
+                    if 3 <= int(m.group(3)) <= 10:
+                        scales[m.group(1).lower()] = int(m.group(3))
         for name in ("overall", "confidence"):
             if name not in found:
                 errors.append("SCORES has no %s" % name)

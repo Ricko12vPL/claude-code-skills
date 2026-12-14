@@ -227,6 +227,7 @@ class Decide(DeskCase):
         for tool in ("mcp__claude-in-chrome__tabs_context_mcp", "mcp__claude-in-chrome__read_page", "mcp__plugin_playwright_playwright__browser_snapshot"):
             self.assertFalse(guard.browser_acts(tool), tool)
         self.assertFalse(guard.browser_acts("mcp__Slack__slack_send_message"))
+        self.assertTrue(guard.browser_acts("mcp__x_chrome__click_then_read_page"), "a read suffix after an action is no read")
         for agent in ("exec-desk:publisher", "exec-desk:reviewer", "exec-desk:desk"):
             out = guard.decide(self.payload("mcp__claude-in-chrome__computer", {"action": "left_click"}, agent_type=agent), self.dir, TODAY)
             self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", agent)
