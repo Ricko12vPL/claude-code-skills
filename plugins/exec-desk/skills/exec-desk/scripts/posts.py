@@ -17,7 +17,7 @@ Exit codes: 0 fine, 1 the drafts fail the check, 2 bad input. Standard library o
 import argparse, datetime, json, os, re, sys
 
 DEFAULTS = {"x_max_chars": 280, "x_max_posts": 7, "emoji": False, "max_hashtags": 0, "banned_phrases": [],
-            "embargo": [], "venue": "", "review_until": ""}
+            "embargo": [], "venue": "", "review_until": "", "post_with": "", "x_handle": "", "substack_url": ""}
 URL = re.compile(r"https?://\S+?(?=[.,;:!?)\]'\"]*(?:\s|$))", re.I)   # trailing punctuation is text, as X counts it
 LIGHT = ((0, 4351), (8192, 8205), (8208, 8223), (8242, 8247))   # what X counts as one character
 # Characters shown as emoji by default, written as code points: the emoji planes, the symbols of 2600-26FF but the
@@ -88,9 +88,15 @@ def policy(root):
         until = item.get("until", "") if isinstance(item, dict) else ""
         if until and not re.match(r"\d{4}-\d{2}-\d{2}$", str(until)):
             raise Bad("publishing.embargo: until must be a date, YYYY-MM-DD")
-    for key in ("venue", "review_until"):
+    for key in ("venue", "review_until", "post_with", "x_handle", "substack_url"):
         if not isinstance(merged[key], str):
             raise Bad("publishing.%s in .exec/config.json must be text" % key)
+    if merged["post_with"] not in ("", "chrome"):
+        raise Bad('publishing.post_with must be "chrome" or left out')
+    if merged["x_handle"] and not re.fullmatch(r"[A-Za-z0-9_]{1,15}", merged["x_handle"]):
+        raise Bad("publishing.x_handle must be the X handle, without the @")
+    if merged["substack_url"] and not re.fullmatch(r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", merged["substack_url"]):
+        raise Bad("publishing.substack_url must be the publication's address alone, such as https://name.substack.com, with no slash at the end")
     if merged["review_until"] and not re.match(r"\d{4}-\d{2}-\d{2}$", merged["review_until"]):
         raise Bad("publishing.review_until must be a date, YYYY-MM-DD")
     return merged, True
@@ -191,6 +197,11 @@ def check(folder, root=None):
     files = {name: os.path.join(folder, name) for name in ("x.md", "substack.md", "sources.md")}
     if not any(os.path.isfile(files[n]) for n in ("x.md", "substack.md")):
         errors.append("no draft: write x.md, substack.md or both")
+    if rules.get("post_with"):   # publishing in Chrome needs to know where each drafted channel lives
+        if os.path.isfile(files["x.md"]) and not rules["x_handle"]:
+            errors.append("x.md is drafted and post_with is set, but publishing.x_handle is missing")
+        if os.path.isfile(files["substack.md"]) and not rules["substack_url"]:
+            errors.append("substack.md is drafted and post_with is set, but publishing.substack_url is missing")
     if os.path.isfile(files["x.md"]):
         text = read_text(files["x.md"])
         posts = split_thread(text)

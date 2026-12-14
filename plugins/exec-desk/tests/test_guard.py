@@ -205,6 +205,33 @@ class Decide(DeskCase):
                 self.assertIsNone(guard.decide(self.payload(tool_input={"command": command}, agent_type=agent), self.dir, TODAY),
                                   (agent, command))
 
+    def test_a_routine_never_publishes_through_the_browser(self):
+        self.config(guard="ask", unattended_tools=["mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__navigate"])
+        for tool in ("mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__navigate", "mcp__claude-in-chrome__form_input"):
+            out = guard.decide(self.payload(tool, {"action": "left_click"}), self.dir, TODAY, env={"EXEC_DESK_UNATTENDED": "1"})
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", tool)
+            self.assertIn("never publishes", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIsNone(guard.decide(self.payload("mcp__claude-in-chrome__get_page_text", {}), self.dir, TODAY, env={"EXEC_DESK_UNATTENDED": "1"}))
+        acting = ("mcp__remote-devices__computer_left_click", "mcp__remote-devices__computer_type", "mcp__remote-devices__computer_batch",
+                  "mcp__computer-use__left_click", "mcp__plugin_playwright_playwright__browser_click", "mcp__playwright-mcp__browser_type",
+                  "mcp__Playwright__browser_click", "mcp__claude_in_chrome__computer", "mcp__chrome-devtools__click",
+                  "mcp__chrome-devtools__evaluate_script", "mcp__browsermcp__browser_click", "mcp__Claude_Browser__browser_repl",
+                  "mcp__remote-devices__Claude_Browser__browser_repl", "mcp__claude-in-chrome__javascript_tool",
+                  "mcp__claude-in-chrome__tabs_create_mcp", "mcp__claude-in-chrome__upload_image")
+        for config in ({"guard": "ask", "unattended": "ask", "unattended_tools": list(acting)}, {"guard": "off"}):
+            self.config(**config)
+            for tool in acting:
+                out = guard.decide(self.payload(tool, {"action": "left_click"}), self.dir, TODAY, env={"EXEC_DESK_UNATTENDED": "1"})
+                self.assertEqual((out or {}).get("hookSpecificOutput", {}).get("permissionDecision"), "deny", (config, tool))
+        self.config(guard="ask")
+        for tool in ("mcp__claude-in-chrome__tabs_context_mcp", "mcp__claude-in-chrome__read_page", "mcp__plugin_playwright_playwright__browser_snapshot"):
+            self.assertFalse(guard.browser_acts(tool), tool)
+        self.assertFalse(guard.browser_acts("mcp__Slack__slack_send_message"))
+        self.assertTrue(guard.browser_acts("mcp__x_chrome__click_then_read_page"), "a read suffix after an action is no read")
+        for agent in ("exec-desk:publisher", "exec-desk:reviewer", "exec-desk:desk"):
+            out = guard.decide(self.payload("mcp__claude-in-chrome__computer", {"action": "left_click"}, agent_type=agent), self.dir, TODAY)
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", agent)
+
     def test_only_the_operator_records_a_publication(self):
         record = "python3 %s record --dir .exec/drafts/posts/a --channel x --url https://x.com/a/status/1" % shlex.quote(os.path.join(ROOT, "skills", "exec-desk", "scripts", "posts.py"))
         verdict = lambda agent, **extra: (guard.decide(self.payload(tool_input={"command": record}, agent_type=agent, **extra),

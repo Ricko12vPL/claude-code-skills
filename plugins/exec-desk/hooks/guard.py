@@ -28,6 +28,9 @@ For a routine run, which nobody attends:
    a decision or resolving an inbox item. The run files a request in the inbox instead.
 8. It is kept from sending: connector tools that do not look like reads are refused, and so are gh comments,
    reviews, issues and pull requests that are not drafts.
+9. It never acts in a browser or on the screen (navigate, click, type, run script): refused outright, even with the
+   guard off, unattended set to ask, or the tool listed under unattended_tools. The desk's agents are refused the
+   same tools in any session; publishing is the operator's /exec-desk:publish.
 
 This is a seat belt, not a sandbox. It recognises commands by pattern; see SECURITY.md.
 """
@@ -65,6 +68,18 @@ CONTROL_FILE = re.compile(r"\bdecisions\.jsonl\b|\.exec\b.*\bconfig\.json\b|\bco
 CONTROL_NAME = re.compile(r"\bdecisions\.jsonl\b|\bconfig\.json\b")
 INBOX_FILE = re.compile(r"\binbox\.jsonl\b")   # written only through inbox.py: a line appended by hand could forge the operator's answer
 MEMORY_FILE = re.compile(r"\bmemory\.jsonl\b")   # written only through memory.py, for the same reason: settling is the operator's
+# A tool that can drive a browser and so click Post: any server whose name names a browser, desktop control included.
+BROWSER = re.compile(r"(?i)^mcp__(?:[^_]|_(?!_))*?(?:chrome|browser|playwright|puppeteer|devtools|computer[-_]?use|stagehand"
+                     r"|browserbase|selenium|webdriver)(?:[^_]|_(?!_))*__|^mcp__remote-devices__(?:computer_|claude_browser__)")
+# Of those, the tools that only look: reading a page, its text, the tabs, a snapshot or a screenshot.
+BROWSER_READ = re.compile(r"(?i)__(?:(?:browser|computer|puppeteer|playwright|take|app)_)?(?:read_page|get_page_text|page_text|tabs_context(?:_mcp)?|list_tabs|tabs_list|snapshot"
+                          r"|screenshot|read_console_messages|read_network_requests|list_connected_browsers|get_device_info"
+                          r"|list_apps|list_granted_applications|cursor_position|find)$")
+
+
+def browser_acts(tool):
+    """Does this tool act on a page or a screen (navigate, click, type, run script), rather than only look?"""
+    return bool(BROWSER.search(str(tool))) and not BROWSER_READ.search(str(tool))
 POSTS_FILE = re.compile(r"\bposts\.jsonl\b")   # written only through posts.py: it is the operator's record of what was published
 RUN_MARKERS = re.compile(r"\.exec/\.runs\b|(?<![\w.])\.runs/|exec-desk-run-")
 MOVERS = {"mv", "rm", "rmdir", "unlink", "ln", "cp", "rsync", "rename", "chmod", "chown", "tar", "shred", "truncate", "dd", "install"}
@@ -1128,6 +1143,9 @@ def decide(payload, project_dir, today, env=None):
         if kinds:
             return _decision("deny", "exec-desk agents advise and never run irreversible actions (%s). "
                                      "Name the action in your answer; the operator runs it." % ", ".join(kinds))
+        if browser_acts(tool):
+            return _decision("deny", "exec-desk agents do not act in a browser: publishing happens in the operator's own "
+                                     "session, through /exec-desk:publish, after the operator's yes. %s was refused." % tool)
         if role == "publisher" and (str(tool).startswith("mcp__") or tool not in ADVISER_TOOLS | set(WRITERS)):
             return _decision("deny", "exec-desk publisher reads the project and writes drafts; it uses no connectors and no "
                                      "other tools, and posting is the operator's. %s was refused." % tool)
@@ -1171,6 +1189,11 @@ def decide(payload, project_dir, today, env=None):
                                          "(ls, cat, grep, find, git log and the like), on one line, without redirection. "
                                          "Refused: %s. Say what you need; the operator can run it or allow it under "
                                          "agent_commands in .exec/config.json." % problem)
+    if routine and browser_acts(tool):   # before "off" and before unattended "ask": a routine never publishes
+        _trace(project_dir, payload, {"action": "refused", "routine": routine, "kinds": ["browser"]})
+        return _decision("deny", "%s acts on a web page or a screen, and a routine run never publishes or posts: publishing "
+                                 "waits for the operator in /exec-desk:publish, whatever unattended_tools, unattended or "
+                                 "guard say. File the draft in the inbox instead." % tool)
     if mode == "off":
         return None
     if routine:
