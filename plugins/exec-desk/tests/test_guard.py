@@ -218,6 +218,9 @@ class Decide(DeskCase):
         self.assertEqual(by_hand["hookSpecificOutput"]["permissionDecision"], "deny")
         appended = guard.decide(self.payload(tool_input={"command": "echo '{}' >> .exec/posts.jsonl"}), self.dir, TODAY)
         self.assertEqual(appended["hookSpecificOutput"]["permissionDecision"], "ask")
+        open(log, "w").close()
+        wildcard = guard.decide(self.payload(tool_input={"command": "echo '{}' >> .exec/po*.jsonl"}), self.dir, TODAY)
+        self.assertEqual(wildcard["hookSpecificOutput"]["permissionDecision"], "ask", "a wildcard reaches the record too")
 
     def test_hook_process_speaks_json_and_never_crashes(self):
         script = os.path.join(ROOT, "hooks", "guard.py")

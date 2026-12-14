@@ -57,7 +57,10 @@ def handle(payload, project_dir, now=None):
     known = isinstance(agent_id, str) and bool(agent_id)   # without an id, runs cannot be told apart
     mine = [e for e in events if known and (e.get("data") or {}).get("agent_id") == agent_id]
     kinds = {"board": "board", "staff": "staff", "reviewer": "review", "publisher": "post"}
-    errors = [] if role == "desk" else memo.validate(payload.get("last_assistant_message"), kind=kinds.get(role, "role"))
+    message = payload.get("last_assistant_message")
+    errors = [] if role == "desk" else memo.validate(message, kind=kinds.get(role, "role"))
+    if role == "reviewer" and isinstance(message, str) and message.lstrip().startswith("STOPPED: confidential"):
+        errors = []   # the reviewer's required stop before reading someone else's submission is not a broken review
     starts = [i for i, e in enumerate(mine) if e["event"] == "agent_start"]
     this_run = mine[starts[-1]:] if starts else mine      # a resumed role keeps its id; each run gets one correction
     bounced = any(e["event"] == "memo_bounce" for e in this_run) or (known and os.path.exists(_marker(project_dir, agent_id)))

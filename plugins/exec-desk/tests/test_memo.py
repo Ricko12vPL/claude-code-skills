@@ -136,7 +136,7 @@ class Reports(unittest.TestCase):
         bad = REVIEW.replace("| partly", "| maybe").replace(" [Section 4.2]", "").replace("overall 5", "overall 12")
         bad = bad.replace("RECOMMENDATION: borderline", "RECOMMENDATION: great paper")
         errors = memo.validate(bad, "review")
-        for needle in ("claim 1", "weaknesses item 1 has no [location]", "overall must be from 1 to 10", "RECOMMENDATION"):
+        for needle in ("claim 1", "weaknesses item 1 has no [location]", "overall must be a whole number from 1 to 10", "RECOMMENDATION"):
             self.assertTrue(any(needle in e for e in errors), (needle, errors))
         self.assertIn("missing section: SCORES", memo.validate(REVIEW.replace("SCORES:", "MARKS:"), "review"))
         self.assertEqual(memo.validate("", "review"), ["empty review"])
@@ -148,16 +148,24 @@ class Reports(unittest.TestCase):
         noisy = REVIEW.replace("confidence 4", "confidence 4 (12 of 40 configurations checked)").replace("overall 5", "overall rating 5")
         self.assertEqual(memo.validate(noisy, "review"), [])
         self.assertIn("SCORES has no confidence", memo.validate(venue.replace(", confidence 4", ""), "review"))
-        self.assertIn("SCORES: soundness must be from 1 to 4", memo.validate(REVIEW.replace("soundness 2", "soundness 7"), "review"))
+        self.assertIn("SCORES: soundness must be a whole number from 1 to 4", memo.validate(REVIEW.replace("soundness 2", "soundness 7"), "review"))
 
     def test_a_review_with_no_weakness_is_not_a_review(self):
         no_weak = REVIEW.replace("- Hyperparameters chosen on the test period [Section 4.2]\n", "")
         self.assertIn("WEAKNESSES needs at least one item", memo.validate(no_weak, "review"))
 
     def test_a_post_review_may_leave_the_scores_out(self):
-        post = REVIEW.replace("SCORES: soundness 2, presentation 3, contribution 3, overall 5, confidence 4",
-                              "SCORES: not applicable").replace("RECOMMENDATION: borderline", "RECOMMENDATION: publish after changes")
+        paper = REVIEW.replace("SCORES: soundness 2, presentation 3, contribution 3, overall 5, confidence 4",
+                               "SCORES: not applicable").replace("RECOMMENDATION: borderline", "RECOMMENDATION: publish after changes")
+        post = paper.replace("REVIEW OF: paper/draft.md", "REVIEW OF: .exec/drafts/posts/2027-01-12-calibration/x.md")
         self.assertEqual(memo.validate(post, "review"), [])
+        errors = memo.validate(paper, "review")
+        self.assertTrue(any("REVIEW OF names no post" in e for e in errors), errors)
+        self.assertIn("SCORES has no overall", errors, "a paper review keeps its scores")
+
+    def test_a_score_is_a_whole_number_in_range(self):
+        errors = memo.validate(REVIEW.replace("overall 5", "overall 10.5"), "review")
+        self.assertIn("SCORES: overall must be a whole number from 1 to 10", errors)
 
     def test_a_publisher_report(self):
         self.assertEqual(memo.validate(POST, "post"), [])
@@ -205,6 +213,8 @@ class Observe(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("missing section: REVIEW OF", message)
         self.assertEqual(self.stop("exec-desk:publisher", POST, agent_id="p1"), (0, ""))
+        stop = "STOPPED: confidential review material; confirm that the venue allows a language model to read it."
+        self.assertEqual(self.stop("exec-desk:reviewer", stop, agent_id="r3"), (0, ""), "the required stop is not bounced")
 
     def test_invalid_memo_is_sent_back_once(self):
         bad = GOOD.replace("CONFIDENCE: 0.65", "CONFIDENCE: high")

@@ -580,6 +580,7 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
     """
     desk = os.path.realpath(os.path.join(project_dir, ".exec"))
     runs, inbox, memory = os.path.join(desk, ".runs") + os.sep, os.path.join(desk, "inbox.jsonl"), os.path.join(desk, "memory.jsonl")
+    posts = os.path.join(desk, "posts.jsonl")
     control = {os.path.join(desk, "decisions.jsonl"), os.path.join(desk, "config.json")}
     if depth > 8:
         return "it nests code inside code too deeply to follow"
@@ -612,6 +613,8 @@ def reaches_control(command, cwd, project_dir, places=None, depth=0, checked=Non
                 return "it touches the inbox directly instead of through inbox.py"
             if path == memory:
                 return "it touches the desk's memory directly instead of through memory.py"
+            if path == posts:
+                return "it touches the record of published posts directly instead of through posts.py"
             if path in control:
                 return "it touches the guard's configuration or the decision log directly"
             if mover and path == desk:

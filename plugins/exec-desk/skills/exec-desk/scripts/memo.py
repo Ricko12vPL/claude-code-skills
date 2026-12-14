@@ -106,22 +106,25 @@ def validate_review(text):
     if "RECOMMENDATION" in f and recommendation not in RECOMMENDATIONS:
         errors.append("RECOMMENDATION must be one of: " + ", ".join(RECOMMENDATIONS))
     scores = str(f.get("SCORES", ""))
-    if "SCORES" in f and not (recommendation in ("publish", "publish after changes", "do not publish")
-                              and "not applicable" in scores.lower()):
+    of_post = bool(re.search(r"drafts/posts/|\b(?:x|substack)\.md\b|\bpost\b|\bthread\b", str(f.get("REVIEW OF", "")), re.I))
+    if recommendation in ("publish", "publish after changes", "do not publish") and not of_post:
+        errors.append("RECOMMENDATION: publish, publish after changes and do not publish are for a drafted post; "
+                      "REVIEW OF names no post")
+    if "SCORES" in f and not (of_post and "not applicable" in scores.lower()):
         # The venue's own scale is welcome (quality, clarity, significance...): overall and confidence are required,
         # and a score named here must fall in its range.
         found = {}
         for part in re.split(r"[,;]", scores):   # "overall 5", "overall rating: 5", "confidence 4 (12 of 40 checked)"
-            m = re.match(r"\s*([A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*)?\s*[:=]?\s*(\d+)\b", part)
+            m = re.match(r"\s*([A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*)?\s*[:=]?\s*(\d+(?:\.\d+)?)(?![\d.])", part)
             if m:
-                found[m.group(1).lower()] = int(m.group(2))
+                found[m.group(1).lower()] = float(m.group(2))
         for name in ("overall", "confidence"):
             if name not in found:
                 errors.append("SCORES has no %s" % name)
         for name, value in found.items():
             top = SCORE_RANGES.get(name, 10)
-            if not 1 <= value <= top:
-                errors.append("SCORES: %s must be from 1 to %d" % (name, top))
+            if not 1 <= value <= top or value != int(value):
+                errors.append("SCORES: %s must be a whole number from 1 to %d" % (name, top))
     return errors
 
 

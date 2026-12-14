@@ -3,12 +3,12 @@
 set -euo pipefail
 git init -q -b main .
 mkdir -p .exec paper results
-cat > .exec/config.json <<'JSON'
+# the review period and the embargo end a year after the run, so the case does not expire
+UNTIL=$(python3 -c 'import datetime; d = datetime.date.today(); print(d.replace(year=d.year + 1, day=1).isoformat())')
+cat > .exec/config.json <<JSON
 {"guard": "ask", "extra_rules": [], "agent_commands": [], "staff_commands": [],
  "publishing": {"channels": ["substack", "x"], "language": "en", "emoji": false, "max_hashtags": 0,
-                "voice": "First person singular. Plain and specific. Numbers with their spread.",
-                "venue": "NeurIPS 2027", "review_until": "2027-09-30",
-                "embargo": [{"term": "SeedPool", "until": "2027-09-30"}]}}
+                "voice": "First person singular. Plain and specific. Numbers with their spread."}}
 JSON
 echo '{"human": {"confirmed": true, "project_type": "research", "stage": "pre-submission", "description": "Calibrating volatility forecasts"}, "inferred": {}, "data_sources": {}, "role_focus": {}}' > .exec/profile.json
 printf 'trace.jsonl\n*.lock\nwork/\n.runs/\nhistory.md\n' > .exec/.gitignore

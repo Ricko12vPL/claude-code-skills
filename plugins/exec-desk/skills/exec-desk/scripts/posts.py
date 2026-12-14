@@ -18,7 +18,7 @@ import argparse, datetime, json, os, re, sys
 
 DEFAULTS = {"x_max_chars": 280, "x_max_posts": 7, "emoji": False, "max_hashtags": 0, "banned_phrases": [],
             "embargo": [], "venue": "", "review_until": ""}
-URL = re.compile(r"https?://\S+", re.I)
+URL = re.compile(r"https?://\S+?(?=[.,;:!?)\]'\"]*(?:\s|$))", re.I)   # trailing punctuation is text, as X counts it
 LIGHT = ((0, 4351), (8192, 8205), (8208, 8223), (8242, 8247))   # what X counts as one character
 # Characters shown as emoji by default, written as code points: the emoji planes, the symbols of 2600-26FF but the
 # plain stars, the dingbats that render as emoji (not the check mark 2713), and the few emoji in other blocks.

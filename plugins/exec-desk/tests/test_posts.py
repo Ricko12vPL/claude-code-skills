@@ -142,6 +142,8 @@ class Posts(unittest.TestCase):
         self.assertEqual(posts.x_length("abc"), 3)
         self.assertEqual(posts.x_length(chr(0x4E2D) * 3), 6)
         self.assertEqual(posts.x_length("see https://example.com/a/very/long/path"), 4 + 23)
+        self.assertEqual(posts.x_length("see https://example.com/foo."), 4 + 23 + 1, "a closing period is text")
+        self.assertEqual(posts.x_length("(https://example.com/foo)"), 1 + 23 + 1)
 
 
 if __name__ == "__main__":
